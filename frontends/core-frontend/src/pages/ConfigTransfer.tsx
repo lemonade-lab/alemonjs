@@ -1,0 +1,278 @@
+import { useState } from 'react';
+import { admin, type Plugin } from '@/api/console';
+import { Dialog, useConsole } from './shared';
+
+export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: string; select: (name: string) => void }) {
+  const { state, token, busy, save } = useConsole();
+  const location = state.apps.find(app => app.name === name)?.location;
+  const files = location ? [...(location.main ? ['alemon.config.yaml'] : []), ...location.fragments] : [];
+  const [pending, setPending] = useState(false);
+  const [error, setError] = useState('');
+  const scope = name || '全部配置';
+  const disabled = busy || pending || dirty;
+
+  const [picker, setPicker] = useState<{ names: string[]; file?: string; yaml?: string }>();
+  const [chosen, setChosen] = useState<string[]>([]);
+
+  function closePicker() {
+    setPicker(undefined);
+    setChosen([]);
+    setError('');
+  }
+
+  async function preview(file: File) {
+    setError('');
+    setPending(true);
+    try {
+      if (file.size > 1024 * 1024) throw Error('导入文件不能超过 1 MiB');
+      const yaml = await file.text();
+      const { names } = await admin<{ names: string[] }>(token, 'import-preview', state.revision, { yaml });
+      setPicker({ names, file: file.name, yaml });
+      setChosen(name && names.includes(name) ? [name] : []);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '无法读取文件');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  async function transfer(names?: string[]) {
+    setError('');
+    setPending(true);
+    const range = names ? `所选 ${names.length} 个插件` : scope;
+    const selection = names ? { names } : { name };
+    try {
+      if (picker?.file) {
+        if (!confirm(`将「${picker.file}」合并到「${range}」？同名值和数组将被覆盖，未提供的字段保留。请仅导入可信文件。`)) return;
+        if (await save('import', { ...selection, yaml: picker.yaml })) closePicker();
+      } else {
+        if (!confirm(`导出「${range}」将包含明文密钥，请妥善保管文件。继续导出？`)) return;
+        const { yaml } = await admin<{ yaml: string }>(token, 'export', state.revision, selection);
+        const link = document.createElement('a');
+        link.href = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml' }));
+        link.download = names ? 'alemon-plugins.yaml' : name ? 'alemon.config.' + name.replace('/', '.') + '.yaml' : 'alemon.config.yaml';
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+        closePicker();
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : '配置操作失败');
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className='stack'>
+      <h2>配置文件管理</h2>
+      <div className='actions'>
+        <select
+          aria-label='配置范围'
+          value={name}
+          disabled={disabled}
+          onChange={e => {
+            select(e.target.value);
+            setError('');
+          }}
+        >
+          <option value=''>全部配置</option>
+          {state.apps.map(app => (
+            <option key={app.name} value={app.name}>
+              {app.name}
+            </option>
+          ))}
+        </select>
+        <button disabled={disabled} onClick={() => transfer()}>
+          {name ? '导出 YAML' : '导出全部 YAML'}
+        </button>
+        <button
+          disabled={disabled || !state.exportablePlugins?.length}
+          onClick={() => {
+            setError('');
+            setChosen(name && state.exportablePlugins.includes(name) ? [name] : []);
+            setPicker({ names: state.exportablePlugins });
+          }}
+        >
+          选择插件导出
+        </button>
+        <button
+          disabled={disabled}
+          onClick={() => {
+            const input = document.createElement('input');
+            input.type = 'file';
+            input.accept = '.yaml,.yml';
+            input.onchange = () => {
+              if (input.files?.[0]) void preview(input.files[0]);
+            };
+            input.click();
+          }}
+        >
+          导入 YAML
+        </button>
+      </div>
+      <p>
+        {dirty ? '请先保存或撤销下方更改。' : name ? '仅处理该插件的业务配置。切换到「全部配置」可批量管理。' : '包括主文件和分文件的合并值，不含启动参数。'}{' '}
+        导入后部分设置需重启生效。
+      </p>
+      {name && location && (
+        <div className='stack'>
+          <p style={{ overflowWrap: 'anywhere' }}>{files.length ? '当前文件 · ' + files.join('、') : '此插件尚无业务配置，可先导入 YAML。'}</p>
+          {files.length > 0 && (
+            <div className='actions'>
+              {location.main && (
+                <button
+                  className='primary'
+                  disabled={disabled}
+                  onClick={() => {
+                    setError('');
+                    void save('split', { name });
+                  }}
+                >
+                  拆分到独立文件
+                </button>
+              )}
+              {location.fragments.length > 0 && (
+                <button
+                  disabled={disabled}
+                  onClick={() => {
+                    setError('');
+                    void save('merge', { name });
+                  }}
+                >
+                  合并回主文件
+                </button>
+              )}
+            </div>
+          )}
+          {location.main && <p style={{ overflowWrap: 'anywhere' }}>拆分目标 · alemon.config.{name.replace('/', '.')}.yaml</p>}
+          {files.length > 1 && <p>将按当前优先级合并该插件的全部字段，仅保留生效值。</p>}
+        </div>
+      )}
+      {name && !location && <p>仅标准主文件 alemon.config.yaml 下的插件业务配置支持拆分与合并。</p>}
+      {!name && <BatchConfig disabled={disabled} />}
+      {picker && (
+        <Dialog title={picker.file ? '选择要导入的插件' : '选择要导出的插件'} close={closePicker}>
+          <div className='stack'>
+            {picker.file && <p>文件 · {picker.file}</p>}
+            <p>
+              {picker.file
+                ? '仅列出文件中与当前插件匹配的配置。导入所选时，其他插件和框架设置保持不变。'
+                : '所选插件的业务配置将保存到一份 YAML 文件，不含框架设置和加载策略。'}
+            </p>
+            {picker.names.length ? (
+              <div className='config-batch'>
+                <div className='row'>
+                  <b>
+                    已选 {chosen.length}/{picker.names.length}
+                  </b>
+                  <button disabled={disabled} onClick={() => setChosen(chosen.length === picker.names.length ? [] : picker.names)}>
+                    {chosen.length === picker.names.length ? '取消全选' : '全选插件'}
+                  </button>
+                </div>
+                <div className='config-choices'>
+                  {picker.names.map(key => (
+                    <label key={key}>
+                      <input
+                        type='checkbox'
+                        disabled={disabled}
+                        checked={chosen.includes(key)}
+                        onChange={event => setChosen(event.target.checked ? [...chosen, key] : chosen.filter(item => item !== key))}
+                      />
+                      <span>{key}</span>
+                    </label>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <p>未找到可导入的插件业务配置。</p>
+            )}
+            <div className='actions'>
+              <button className='primary' disabled={disabled || !chosen.length} onClick={() => transfer(chosen)}>
+                {picker.file ? '导入所选' : '导出所选'} · {chosen.length}
+              </button>
+              {picker.file && !name && (
+                <button disabled={disabled || !!chosen.length} onClick={() => transfer()}>
+                  导入整个文件（含框架配置）
+                </button>
+              )}
+            </div>
+            {error && <p role='alert'>{error}</p>}
+          </div>
+        </Dialog>
+      )}
+      {!picker && error && <p role='alert'>{error}</p>}
+    </div>
+  );
+}
+
+function BatchConfig({ disabled }: { disabled: boolean }) {
+  const { state } = useConsole();
+  const available = state.apps.filter(app => app.location?.main);
+  const separated = state.apps.filter(app => app.location?.fragments.length);
+
+  if (!available.length && !separated.length) return null;
+
+  return (
+    <section className='config-batch' aria-label='插件配置批量管理'>
+      <BatchSection action='split' apps={available} disabled={disabled} />
+      <BatchSection action='merge' apps={separated} disabled={disabled} />
+      <small>跨文件的同名字段只保留当前生效值，加载策略保持不变。</small>
+    </section>
+  );
+}
+
+function BatchSection({ action, apps, disabled }: { action: 'split' | 'merge'; apps: Plugin[]; disabled: boolean }) {
+  const { save } = useConsole();
+  const [selected, setSelected] = useState<string[]>([]);
+  const split = action === 'split';
+  const label = split ? '拆分' : '合并';
+  const all = selected.length === apps.length;
+
+  return (
+    <section aria-label={`批量${label}`}>
+      <div className='row'>
+        <b>批量{label}</b>
+        {apps.length > 0 && (
+          <button disabled={disabled} onClick={() => setSelected(all ? [] : apps.map(app => app.name))}>
+            {all ? '取消全选' : `全选可${label}插件`}
+          </button>
+        )}
+      </div>
+      {apps.length ? (
+        <>
+          <div className='config-choices'>
+            {apps.map(({ name, location }) => (
+              <label key={name}>
+                <input
+                  type='checkbox'
+                  disabled={disabled}
+                  checked={selected.includes(name)}
+                  onChange={event => setSelected(event.target.checked ? [...selected, name] : selected.filter(key => key !== name))}
+                />
+                <span>
+                  {name}
+                  {split && !!location?.fragments.length && <small> · 已有分文件</small>}
+                </span>
+              </label>
+            ))}
+          </div>
+          <div className='actions'>
+            <button className='primary' disabled={disabled || !selected.length} onClick={() => save(action, { names: selected })}>
+              {label}所选 · {selected.length}/{apps.length}
+            </button>
+            {split ? (
+              <small>每个插件写入一个独立 YAML 文件。</small>
+            ) : (
+              <button disabled={disabled} onClick={() => save('merge', { all: true })}>
+                全部合并回主文件 · {apps.length}
+              </button>
+            )}
+          </div>
+          {!split && <small>合并所选只移回勾选的插件。全部合并会移回上方列表中的所有插件。</small>}
+        </>
+      ) : (
+        <p>{split ? '主文件中没有可拆分的插件配置。' : '暂无已拆分的插件配置。'}</p>
+      )}
+    </section>
+  );
+}

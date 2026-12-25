@@ -5,6 +5,7 @@ import { runtimeScope, scopedResource } from './runtime-scope.js';
 import type { ConversationOptions } from '../application/conversation.js';
 import type { RateLimitOptions } from '../application/rate-limit.js';
 import type { TypingOptions } from '../application/typing.js';
+import { readConfigFiles, writeConfigFiles, isFragment } from './config-files.js';
 import { readFileSync, existsSync, watch, writeFileSync, mkdirSync, FSWatcher } from 'fs';
 import { basename, dirname, isAbsolute, join } from 'path';
 import YAML from 'yaml';
@@ -75,13 +76,15 @@ class ConfigCore<T extends ConfigValue = ConfigValue> {
     }
 
     try {
-      const data = readFileSync(this.#resolvedDir, 'utf-8');
+      const { data: value } = readConfigFiles(this.#resolvedDir);
 
-      const value = YAML.parse(data);
       validateAccessConfig(value);
+
       return (value ?? {}) as T;
     } catch (err) {
-      if (strict) throw err;
+      if (strict) {
+        throw err;
+      }
       logger.error({
         code: ResultCode.FailInternal,
         message: 'Config reload rejected',
@@ -139,8 +142,11 @@ class ConfigCore<T extends ConfigValue = ConfigValue> {
     }
 
     const configFile = basename(this.#resolvedDir);
+
     this.#watcher = watch(dirname(this.#resolvedDir), (_event, filename) => {
-      if (filename && filename !== configFile) return;
+      if (filename && filename !== configFile && !isFragment(configFile, filename)) {
+        return;
+      }
       const newValue = this.#readConfig();
 
       if (newValue !== null) {
@@ -156,9 +162,8 @@ class ConfigCore<T extends ConfigValue = ConfigValue> {
     }
 
     if (!existsSync(this.#resolvedDir)) {
-      this.saveValue(this.#initValue);
-
-      return;
+      mkdirSync(dirname(this.#resolvedDir), { recursive: true });
+      writeFileSync(this.#resolvedDir, YAML.stringify(this.#initValue), { flag: 'wx', mode: 0o600 });
     }
 
     this.#applyValue(this.#readConfig(true));
@@ -219,16 +224,14 @@ class ConfigCore<T extends ConfigValue = ConfigValue> {
       return;
     }
 
-    const dirPath = dirname(this.#resolvedDir);
-
     if (!existsSync(this.#resolvedDir)) {
-      mkdirSync(dirPath, { recursive: true });
+      this.#init();
     }
+    const snapshot = readConfigFiles(this.#resolvedDir);
+    const next = YAML.parse(YAML.stringify(value));
 
-    const data = YAML.stringify(value);
-
-    writeFileSync(this.#resolvedDir, data, 'utf-8');
-    this.#applyValue(value);
+    writeConfigFiles(snapshot, next);
+    this.#applyValue(next);
     this.#ensureWatcher();
   }
 

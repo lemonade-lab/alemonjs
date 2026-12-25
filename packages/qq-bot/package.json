@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/qq-bot",
-  "version": "2.1.47",
+  "version": "2.1.49",
   "description": "QQ官方平台",
   "author": "lemonade",
   "license": "MIT",
@@ -108,6 +108,5 @@
   "repository": {
     "type": "git",
     "url": "https://github.com/lemonade-lab/alemonjs.git"
-  },
-  "gitHead": "c6aa5616afe091a37610dad22fbb2d2618d943b8"
+  }
 }

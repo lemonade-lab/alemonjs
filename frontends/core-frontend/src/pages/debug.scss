@@ -1,0 +1,157 @@
+.permission {
+  display: grid;
+  gap: 19px;
+  margin-top: 18px;
+}
+.permission .actions {
+  gap: 18px;
+}
+.permission label,
+.sim label {
+  font-size: 14px;
+}
+.fieldgrid,
+.debugGrid {
+  display: grid;
+  gap: 15px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.debugGrid {
+  align-items: start;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+}
+.sim .fieldgrid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  margin: 15px 0;
+}
+.sim > label {
+  display: block;
+  margin-bottom: 8px;
+}
+.permission select,
+.fieldgrid select,
+.fieldgrid input {
+  display: block;
+  width: 100%;
+  margin-top: 5px;
+}
+.debugGrid .card,
+.debugGrid label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.timeline ol {
+  margin: 18px 0 0;
+  padding: 0 0 0 6px;
+  max-height: 550px;
+  overflow: auto;
+}
+.timeline li {
+  position: relative;
+  list-style: none;
+  border-left: 1px solid #dae2df;
+  padding: 0 0 18px 15px;
+}
+.timeline li:before {
+  content: '';
+  width: 9px;
+  height: 9px;
+  background: #76a599;
+  position: absolute;
+  left: -5px;
+  top: 6px;
+  border-radius: 50%;
+}
+.timeline li span {
+  font-size: 13px;
+  color: #23634e;
+  font-weight: 500;
+}
+.timeline .skip:before {
+  background: #b8c3c1;
+}
+.timeline .error:before,
+.timeline .deny:before {
+  background: #c85830;
+}
+.timeline .probe:before {
+  background: #d1a044;
+}
+.timeline .error p,
+.timeline .deny p {
+  color: #b14831;
+}
+.diagnosis {
+  background: #fff1df;
+  border-radius: 9px;
+  padding: 12px;
+  margin: 14px 0;
+  color: #8b511d;
+}
+.diagnosis.good {
+  background: #e4f4eb;
+  color: #176950;
+}
+.chat,
+.events {
+  max-height: 530px;
+  overflow: auto;
+  margin: 14px 0;
+}
+.chat {
+  background: #eff4f2;
+  border-radius: 12px;
+  padding: 12px;
+  position: relative;
+  min-height: 240px;
+}
+.turn {
+  margin: 0 0 16px;
+}
+.turn button,
+.suggest button {
+  font-size: 12px;
+  padding: 6px 10px;
+  margin-top: 8px;
+  text-align: left;
+}
+.turn img {
+  max-height: 360px;
+  object-fit: contain;
+}
+.events button {
+  width: 100%;
+  display: grid;
+  justify-content: stretch;
+  text-align: left;
+  margin: 8px 0;
+  gap: 4px;
+}
+.conversation form {
+  display: flex;
+  gap: 8px;
+  margin-top: 16px;
+}
+.conversation form input {
+  min-width: 0;
+  flex: 1;
+}
+@media (max-width: 1050px) {
+  .debugGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 600px) {
+  .sim .fieldgrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .permission .fieldgrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .debugGrid .row {
+    gap: 6px;
+  }
+  .debugGrid .card {
+    padding: 14px;
+  }
+}

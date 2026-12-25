@@ -1,3 +1,4 @@
+import { delivery, finishTrace } from './console/diagnostics.js';
 import { currentAppContext, withAppContext } from './app-context.js';
 import { runtimeExecution, trackRuntimeTask } from '../../common/runtime-scope.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
@@ -108,6 +109,7 @@ const createEventTrace = <T extends EventKeys>(select: T): EventTrace<T> => {
         return;
       }
 
+      finishTrace(event, reason);
       if (shouldShowLog(event)) {
         if (process.env.NODE_ENV === 'development') {
           logger.debug({
@@ -246,6 +248,9 @@ export const markEventSendAttempt = <T extends EventKeys>(event?: Events[T]) => 
     return;
   }
 
+  if (!target._sendAttempted) {
+    delivery(target, 'attempt', getCurrentAppName());
+  }
   setSendAttempted(target);
 };
 
@@ -260,6 +265,7 @@ export const markEventSendSuccess = <T extends EventKeys>(event?: Events[T]) => 
   }
 
   setSendAttempted(target);
+  delivery(target, 'ok', getCurrentAppName());
   setSendSucceeded(target);
   setLastSendError(target, null);
 };
@@ -267,7 +273,7 @@ export const markEventSendSuccess = <T extends EventKeys>(event?: Events[T]) => 
 /**
  * 标记当前事件最近一次消息发送失败。
  */
-export const markEventSendFailure = <T extends EventKeys>(error: unknown, event?: Events[T]) => {
+export const markEventSendFailure = <T extends EventKeys>(error: unknown, event?: Events[T], code?: number) => {
   const target = getTargetEvent(event);
 
   if (!target) {
@@ -275,6 +281,7 @@ export const markEventSendFailure = <T extends EventKeys>(error: unknown, event?
   }
 
   setSendAttempted(target);
+  delivery(target, 'failed', getCurrentAppName(), code);
   setLastSendError(target, error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown send error');
 };
 
@@ -290,10 +297,16 @@ export const recordEventSendResults = <T extends EventKeys>(results: Result[], e
     return;
   }
 
-  const firstError = Array.isArray(results) ? results.find(item => item?.code !== ResultCode.Ok)?.message : null;
+  const failed = Array.isArray(results) ? results.find(item => item?.code !== ResultCode.Ok) : undefined;
 
-  if (firstError) {
-    markEventSendFailure(firstError, event);
+  if (failed?.message) {
+    markEventSendFailure(failed.message, event, failed.code);
+  } else {
+    const target = getTargetEvent(event);
+
+    if (target) {
+      delivery(target, 'failed', getCurrentAppName(), failed?.code);
+    }
   }
 };
 

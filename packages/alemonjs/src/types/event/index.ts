@@ -118,6 +118,10 @@ export type defineMiddlewareFunc = (middleware: ResponseRoute[]) => { current: R
 
 export type childrenCallbackRes =
   | {
+      /** Dynamic values exposed to console message and image templates. */
+      consoleVariables?: Record<string, import('../console.js').ConsoleVariable>;
+      /** Explicitly opt in to console automation. */
+      consoleActions?: Record<string, import('../workflow.js').WorkflowAction>;
       response?: ReturnType<DefineResponseFunc>;
       middleware?: ReturnType<defineMiddlewareFunc>;
       // 完整的路由机制。

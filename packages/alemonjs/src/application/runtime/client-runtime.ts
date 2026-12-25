@@ -1,3 +1,4 @@
+import { startFlows, stopFlows } from './console/workflow.js';
 import '../define-children.js';
 import '../define-response.js';
 import '../define-middleware.js';
@@ -26,6 +27,7 @@ export const disposeClientRuntime = async () => {
     return;
   }
   runtimeDisposed = true;
+  stopFlows();
   await dispatchDisposeAllApps();
   clearActiveContexts();
   const apps = disposeAllRuntimeApps();
@@ -84,6 +86,9 @@ export const startClientRuntime = async () => {
   }
   mainServer();
   await loadModels();
+  if (!runtimeDisposed) {
+    startFlows();
+  }
 
   if (process.send) {
     process.send({ type: 'app_ready', protocolVersion: 'v2' });

@@ -1,0 +1,99 @@
+import { useState } from 'react';
+import type { CommandPermission } from '@/api/console';
+import { Dialog, useConsole } from './shared';
+
+const defaults: CommandPermission = {
+  enabled: true,
+  scope: 'all',
+  master: false,
+  mention: false,
+  users: [],
+  deniedUsers: [],
+  channels: [],
+  deniedChannels: [],
+  bots: [],
+  platforms: []
+};
+const lists = {
+  users: '允许用户 ID',
+  deniedUsers: '拒绝用户 ID',
+  channels: '允许群或频道 ID',
+  deniedChannels: '拒绝群或频道 ID',
+  platforms: '允许平台',
+  bots: '允许机器人 ID'
+};
+type Props = { id?: string; index?: number; title: string; policy?: CommandPermission };
+export function PermissionButton(props: Props) {
+  const [open, show] = useState(false);
+  return (
+    <>
+      <button className={props.policy ? 'selected' : ''} onClick={() => show(true)}>
+        {props.policy ? (props.policy.enabled ? '权限 · 已设置' : '权限 · 禁用') : '权限'}
+      </button>
+      {open && <Form {...props} close={() => show(false)} />}
+    </>
+  );
+}
+function Form({ id, index, title, policy, close }: Props & { close: () => void }) {
+  const { state, busy, save } = useConsole();
+  const [value, update] = useState(policy ?? defaults);
+  const keys = Object.keys(lists) as (keyof typeof lists)[];
+  const [fields, edit] = useState(Object.fromEntries(keys.map(k => [k, value[k].join(', ')])));
+  const submit = async (reset = false) => {
+    const permission = reset ? null : { ...value, ...Object.fromEntries(keys.map(k => [k, fields[k].split(/[,，\s]+/).filter(Boolean)])) };
+    const result = id
+      ? await save('permission', { id, permission })
+      : await save(
+          'rules',
+          state.rules.map((r, i) => (i === index ? { ...r, permission } : r))
+        );
+    if (result) close();
+  };
+  return (
+    <Dialog title={'指令权限 · ' + title} close={close}>
+      <div className='permission'>
+        <p>{id ? '同一应用内相同匹配方式与路径共用此策略。' : '同一指令的全部别名共用此策略。'} 权限只能在已有访问限制内进一步收紧。</p>
+        <div className='actions'>
+          <label>
+            <input type='checkbox' checked={value.enabled} onChange={e => update({ ...value, enabled: e.target.checked })} /> 允许执行
+          </label>
+          <label>
+            <input type='checkbox' checked={value.master} onChange={e => update({ ...value, master: e.target.checked })} /> 仅机器人主人
+          </label>
+          <label>
+            <input type='checkbox' checked={value.mention} onChange={e => update({ ...value, mention: e.target.checked })} /> 群聊必须 @
+          </label>
+        </div>
+        <label>
+          会话范围
+          <select value={value.scope} onChange={e => update({ ...value, scope: e.target.value as CommandPermission['scope'] })}>
+            <option value='all'>群聊和私聊</option>
+            <option value='channel'>仅群聊 / 频道</option>
+            <option value='private'>仅私聊</option>
+          </select>
+        </label>
+        <div className='fieldgrid'>
+          {keys.map(key => (
+            <label key={key}>
+              {lists[key]}
+              <input
+                placeholder={key === 'platforms' ? '例如 qq-bot, onebot' : '留空不限制'}
+                value={fields[key]}
+                onChange={e => edit({ ...fields, [key]: e.target.value })}
+              />
+            </label>
+          ))}
+        </div>
+        <p>多个值用逗号或空格分隔。拒绝名单优先，各项限制需同时满足。群或频道名单仅在群聊生效。受限指令不会显示在对应用户的自动帮助中。</p>
+        <div className='row'>
+          <button disabled={busy || !policy} onClick={() => submit(true)}>
+            恢复默认权限
+          </button>
+          <button className='primary' disabled={busy} onClick={() => submit()}>
+            保存权限
+          </button>
+        </div>
+      </div>
+    </Dialog>
+  );
+}

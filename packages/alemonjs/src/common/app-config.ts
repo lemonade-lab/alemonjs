@@ -159,7 +159,7 @@ export class AppConfig<T extends ConfigValue = ConfigValue> {
 
       return;
     }
-    this.#config.saveValue({ ...this.#config.value, [this.name]: value });
+    this.#config.saveValue({ ...this.#config.storedValue, [this.name]: value });
   }
 
   reload(): void {

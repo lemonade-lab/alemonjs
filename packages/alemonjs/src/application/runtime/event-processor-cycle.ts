@@ -1,3 +1,5 @@
+import { onFlowMessage } from './console/workflow.js';
+import { matchReply, sendReply } from './console/replies.js';
 import { trackRuntimeTask } from '../../common/runtime-scope.js';
 /**
  * @fileoverview 消息处理快
@@ -35,6 +37,23 @@ export const expendCycle = <T extends EventKeys>(valueEvent: Events[T], select: 
   const nextEvent: Next = (cn, ...cns) => {
     if (cn) {
       nextUnMount(...cns);
+
+      return;
+    }
+    const workflows = onFlowMessage(valueEvent, select);
+
+    if (workflows !== undefined) {
+      void trackRuntimeTask(workflows.then(dispatchResponses));
+
+      return;
+    }
+    dispatchResponses();
+  };
+  const dispatchResponses = () => {
+    const rule = matchReply(valueEvent, select);
+
+    if (rule) {
+      void trackRuntimeTask(sendReply(rule, valueEvent, select).then(() => nextUnMount()));
 
       return;
     }

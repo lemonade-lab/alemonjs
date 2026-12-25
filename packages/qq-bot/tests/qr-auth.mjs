@@ -237,6 +237,20 @@ const encryptSecret = (plain, keyBase64) => {
   delete global.__options;
 }
 
+// 拆分配置后，凭据仍写回插件文件，主配置和其他字段保持原样。
+{
+  const fragment = join(configDir, 'alemon.config.@alemonjs.qq-bot.yaml');
+  const main = 'apps: []\n';
+  writeFileSync(configPath, main);
+  writeFileSync(fragment, '"@alemonjs/qq-bot":\n  port: 8080\n  app_id: old\n  secret: old\n');
+  assert.ok(saveBotCredentials('APP_4', 'SEC_4'));
+  const YAML = (await import('yaml')).default;
+  assert.equal(readFileSync(configPath, 'utf8'), main);
+  assert.deepEqual(YAML.parse(readFileSync(fragment, 'utf8')), {
+    '@alemonjs/qq-bot': { port: 8080, app_id: 'APP_4', secret: 'SEC_4' }
+  });
+}
+
 rmSync(configDir, { recursive: true, force: true });
 console.log('扫码登录流程验证通过（解密 / 流程 / 配置保注释写入）');
 process.exit(0);

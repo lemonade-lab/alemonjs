@@ -33,17 +33,17 @@ export default function WebsoketForm() {
           sandbox: db.sandbox || false,
           master_key: Array.isArray(db?.master_key) ? db.master_key.join(',') : '',
           markdownToText: db.markdownToText || false,
-          hideUnsupported: db?.hideUnsupported ?? ''
+          hideUnsupported: String(db?.hideUnsupported ?? '')
         });
       }
     });
   }, []);
 
-  const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLSelectElement>) => {
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const { name, value, type } = e.target;
     setFormData({
       ...formData,
-      [name]: type === 'checkbox' ? e.target.checked : value
+      [name]: type === 'checkbox' && 'checked' in e.target ? e.target.checked : value
     });
   };
 
@@ -130,17 +130,17 @@ export default function WebsoketForm() {
         <label className='block text-sm font-medium '>Hide Unsupported</label>
         <Select
           id='hideUnsupported'
-          name='hideUnsupported'
           value={formData.hideUnsupported}
-          onChange={handleChange as any}
+          onChange={value => setFormData(prev => ({ ...prev, hideUnsupported: value }))}
           className='mt-1 w-full p-2 rounded-md border focus:outline-none'
-        >
-          <option value=''>关闭</option>
-          <option value='1'>1 - 一级隐藏</option>
-          <option value='2'>2 - 二级隐藏</option>
-          <option value='3'>3 - 三级隐藏</option>
-          <option value='4'>4 - 四级隐藏</option>
-        </Select>
+          options={[
+            { value: '', label: '关闭' },
+            { value: '1', label: '1 - 一级隐藏' },
+            { value: '2', label: '2 - 二级隐藏' },
+            { value: '3', label: '3 - 三级隐藏' },
+            { value: '4', label: '4 - 四级隐藏' }
+          ]}
+        />
       </div>
       <Button type='submit' className='w-full  p-2 rounded-md  transition duration-200'>
         保存

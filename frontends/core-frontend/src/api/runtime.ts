@@ -1,7 +1,7 @@
 const API_BASE = String(import.meta.env.VITE_ALEMONJS_API_BASE ?? '').replace(/\/$/, '');
 const REQUEST_TIMEOUT = 8_000;
 
-const resolveAPIUrl = (path: string) => {
+export const resolveAPIUrl = (path: string) => {
   if (API_BASE) {
     return `${API_BASE}/${path.replace(/^\/+/, '')}`;
   }

@@ -1,3 +1,4 @@
+import { step } from './runtime/console/diagnostics.js';
 import { scopedMap, runtimeNow, runtimeExecution } from '../common/runtime-scope.js';
 import type { EventKeys, Events } from '../types/index.js';
 import { showErrorModule } from '../common/utils.js';
@@ -460,6 +461,7 @@ export const expendContext = async <T extends EventKeys>(event: Events[T], selec
         return;
       }
 
+      step(event, '会话', '进入活跃会话处理器', active.appName);
       const handler = active.definition.handlers[active.handler];
 
       if (!handler) {

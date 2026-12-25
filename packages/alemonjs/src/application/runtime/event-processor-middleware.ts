@@ -33,7 +33,7 @@ export const expendMiddleware = <T extends EventKeys>(valueEvent: Events[T], sel
   // 创建处理函数（路由）
   const callRouteHandler = createCallHandler(valueEvent);
   // 创建 children 处理函数（路由）
-  const processChildren = createRouteProcessChildren(valueEvent, select, nextMiddleware, callRouteHandler, 'route');
+  const processChildren = createRouteProcessChildren(valueEvent, select, nextMiddleware, callRouteHandler, 'route', true);
 
   // 优先route系统。再到files系统
   void processChildren(routes, [], nextMiddleware);

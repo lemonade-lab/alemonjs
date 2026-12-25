@@ -1,3 +1,5 @@
+import { prepareEvents, publishEvent, subscribeEvent, describeEvents, disposeEvents } from './expose-events.js';
+import type { ExposeEvent, ExposeEventFilter, ExposeEventDescriptor } from '../types/expose/index.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { scopedMap, scopedSet } from '../common/runtime-scope.js';
@@ -21,6 +23,7 @@ interface ProviderEntry {
   appName: string;
   active: boolean;
   config: ExposeProvideConfig;
+  source: ExposeProvideConfig;
   calls: Set<AbortController>;
 }
 type WatchCallback = (event: ExposeWatchEvent) => unknown;
@@ -165,7 +168,7 @@ export function registerExpose(appName: string, configs: ExposeProvideConfig[]) 
       actions[name] = action;
     }
 
-    return { ...config, actions };
+    return { ...config, actions, events: prepareEvents(config.events) };
   });
 
   // 整批先失效，防止一个协议的取消回调调用同批其他旧协议。
@@ -176,7 +179,7 @@ export function registerExpose(appName: string, configs: ExposeProvideConfig[]) 
       previous.active = false;
     }
   }
-  for (const config of prepared) {
+  for (const [index, config] of prepared.entries()) {
     const protocol = config.name;
 
     if (!storeExpose.has(protocol)) {
@@ -188,7 +191,7 @@ export function registerExpose(appName: string, configs: ExposeProvideConfig[]) 
     if (previous) {
       retire(previous);
     }
-    providers.set(appName, { appName, active: true, config, calls: new Set() });
+    providers.set(appName, { appName, active: true, config, source: configs[index], calls: new Set() });
   }
 }
 
@@ -471,6 +474,48 @@ export class Expose {
     }));
   }
 
+  listEvents(filter: ExposeEventFilter = {}): ExposeEventDescriptor[] {
+    const events: ExposeEventDescriptor[] = [];
+
+    for (const providers of storeExpose.values()) {
+      for (const entry of providers.values()) {
+        if (entry.active) {
+          events.push(...describeEvents(entry, filter, currentCallerApp()));
+        }
+      }
+    }
+
+    return events;
+  }
+
+  subscribe(filter: string | ExposeEventFilter, callback: (event: ExposeEvent) => unknown): () => void {
+    const owner = currentCallerApp();
+
+    if (!owner) {
+      throw new ExposeError('FORBIDDEN', 'Subscription requires a plugin context');
+    }
+
+    return subscribeEvent(owner, filter, callback);
+  }
+
+  emit(protocol: string, event: string, data: unknown) {
+    const owner = currentCallerApp();
+
+    if (!owner) {
+      throw new ExposeError('FORBIDDEN', 'Publishing requires a plugin context');
+    }
+    const entry = resolveEntry(protocol, owner);
+
+    if (!this.#configs.includes(entry.source)) {
+      throw new ExposeError('STALE_PROVIDER', 'Publisher is not registered');
+    }
+    const call = getExposeContext();
+
+    const trace = call ? { correlationId: call.parentCallId ?? call.callId, causationId: call.callId } : {};
+
+    return callContext.run(undefined, () => publishEvent(entry, event, data, trace));
+  }
+
   watch(protocolOrCallback: string | WatchCallback, callback?: WatchCallback): () => void {
     const cb = typeof protocolOrCallback === 'function' ? protocolOrCallback : callback;
 
@@ -510,6 +555,7 @@ export function disposeExpose(appName: string) {
       storeExpose.delete(protocol);
     }
   }
+  disposeEvents(appName);
   for (const watcher of watchers) {
     if (watcher.owner === appName) {
       watchers.delete(watcher);
@@ -530,4 +576,5 @@ export function clearAllExpose() {
   }
   storeExpose.clear();
   watchers.clear();
+  disposeEvents();
 }

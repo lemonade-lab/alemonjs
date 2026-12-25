@@ -24,3 +24,22 @@ void result;
 // @ts-expect-error Object schemas must explicitly reject undeclared fields.
 const unsafe: ExposeValueSchema = { type: 'object', properties: {} };
 void unsafe;
+
+const events = Expose.create().provide({
+  name: 'demo.events',
+  description: 'Events',
+  actions: {},
+  events: {
+    changed: { description: 'Changed', visibility: 'restricted', schema: amount, authorizeSubscribe: ctx => ctx.callerApp === 'consumer' }
+  }
+});
+const stop: () => void = events.subscribe({ protocol: 'demo.events', event: 'changed' }, event => {
+  // @ts-expect-error Event identity belongs to the registered publisher.
+  event.provider = 'other';
+  // @ts-expect-error Dynamic event data must be narrowed by the consumer.
+  const quantity: number = event.data;
+  void quantity;
+});
+void stop;
+const queued: number = events.emit('demo.events', 'changed', 1).queued;
+void queued;

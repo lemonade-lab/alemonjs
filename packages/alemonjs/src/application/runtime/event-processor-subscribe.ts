@@ -1,3 +1,4 @@
+import { step } from './console/diagnostics.js';
 import { trackRuntimeTask } from '../../common/runtime-scope.js';
 /**
  * @fileoverview 观察者
@@ -120,6 +121,7 @@ export const expendSubscribe = <T extends EventKeys>(valueEvent: Events[T], sele
     };
 
     try {
+      step(valueEvent, '订阅', '执行订阅 ' + choose, item.data.appName);
       const result = withEventContext(valueEvent, Continue, () => item.data.current(valueEvent, Continue), {
         appName: item.data.appName,
         phase: 'subscribe'

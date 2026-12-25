@@ -795,3 +795,128 @@ test('cleanup uses the captured native signal even if caller options or signal m
   controller.abort();
   assert.equal(internalSignal.aborted, false);
 });
+
+test('business events are explicit, scoped, authorized per delivery and independent from legacy watch', async t => {
+  const app = createTestApp();
+  t.after(() => app.dispose());
+  const client = Expose.create();
+  let grant = true;
+  const config = {
+    name: 'game.events',
+    description: 'game changes',
+    version: '1',
+    actions: {},
+    events: {
+      public: { description: 'world', schema: text, visibility: 'public' },
+      personal: { description: 'private', schema: text, visibility: 'restricted', authorizeSubscribe: ({ callerApp }) => grant && callerApp === 'observer' }
+    }
+  };
+  const game = Expose.create().provide(config);
+  const received = [];
+  const legacy = [];
+  const run = (owner, fn) => app.invoke(app.events.privateMessage(), fn, owner);
+  await app.mount({}, undefined, 'observer');
+  await run('observer', () => {
+    client.subscribe({ protocol: config.name, provider: 'game' }, event => {
+      received.push([getCurrentAppName(), getCurrentEvent(), getExposeContext(), event.data]);
+    });
+    client.watch(e => legacy.push(e));
+  });
+  await app.mount({ expose: game }, undefined, 'game');
+  assert.equal(app.run(() => client.listEvents({ provider: 'game' })).length, 1);
+  await run('observer', () => assert.equal(client.listEvents({ provider: 'game' }).length, 2));
+  assert.throws(() => app.run(() => game.emit(config.name, 'public', 'x')), { code: 'FORBIDDEN' });
+  await run('observer', () => assert.throws(() => game.emit(config.name, 'public', 'spoof')));
+  await run('game', () => {
+    assert.throws(() => game.emit(config.name, 'public', 1));
+    assert.throws(() => game.emit(config.name, 'undeclared', 'x'));
+    game.emit(config.name, 'personal', 'first');
+    game.emit(config.name, 'public', 'second');
+  });
+  grant = false;
+  await run('game', () => game.emit(config.name, 'personal', 'revoked'));
+  await app.unmount('observer');
+  await run('game', () => game.emit(config.name, 'public', 'after unload'));
+  assert.deepEqual(
+    received,
+    ['first', 'second'].map(value => ['observer', undefined, undefined, value])
+  );
+  assert.deepEqual(legacy, []);
+  await app.unmount('game');
+  await app.mount({ expose: Expose.create().provide({ ...config }) }, undefined, 'game');
+  await run('game', () => assert.throws(() => game.emit(config.name, 'public', 'old'), { code: 'STALE_PROVIDER' }));
+});
+
+test('event queues are bounded, immutable, cancellable and have no implicit write notifications', async t => {
+  const app = createTestApp();
+  t.after(() => app.dispose());
+  const game = Expose.create().provide({
+    name: 'market',
+    description: 'trade',
+    actions: { buy: action(() => 'rejected', { effect: 'write' }) },
+    events: { listed: { description: 'listing', visibility: 'public', schema: { type: 'object', properties: { name: text }, additionalProperties: false } } }
+  });
+  await app.mount({ expose: game }, undefined, 'game');
+  const seen = [];
+  const done = deferred();
+  let cancel;
+  await app.invoke(
+    app.events.privateMessage(),
+    () => {
+      cancel = game.subscribe('market', async e => {
+        seen.push([e.data.name, Object.isFrozen(e.data)]);
+        await done.promise;
+      });
+    },
+    'observer'
+  );
+  await app.invoke(
+    app.events.privateMessage(),
+    async () => {
+      await game.call('market', 'game', 'buy', 'x');
+      const data = { name: 'original' };
+      for (let i = 0; i < 128; i++) assert.equal(game.emit('market', 'listed', data).queued, 1);
+      assert.equal(game.emit('market', 'listed', data).dropped, 1);
+      data.name = 'mutated';
+    },
+    'game'
+  );
+  app.run(cancel);
+  done.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, [['original', true]]);
+});
+
+test('event subscription is independent of chat context and carries the originating call id only as metadata', async t => {
+  const app = createTestApp();
+  t.after(() => app.dispose());
+  const seen = [];
+  const game = Expose.create().provide({
+    name: 'world',
+    description: 'state',
+    events: { updated: { description: 'changed', visibility: 'public', schema: text } },
+    actions: {
+      update: action(
+        value => {
+          game.emit('world', 'updated', value);
+          return value;
+        },
+        { effect: 'write' }
+      )
+    }
+  });
+  await app.mount({ expose: game }, undefined, 'game');
+  const client = Expose.create();
+  await app.invoke(
+    app.events.privateMessage(),
+    () => {
+      assert.throws(() => client.subscribe([], () => {}));
+      client.subscribe({ event: 'updated', provider: 'wrong' }, () => seen.push('wrong'));
+      client.subscribe('world', event => seen.push([event.causationId, event.provider, getCurrentAppName(), getCurrentEvent(), getExposeContext()]));
+    },
+    'reader'
+  );
+  const response = await app.invoke(app.events.privateMessage(), () => client.call('world', 'game', 'update', 'ok'), 'writer');
+  assert.equal(response.value.ok, true);
+  assert.deepEqual(seen, [[response.value.callId, 'game', 'reader', undefined, undefined]]);
+});

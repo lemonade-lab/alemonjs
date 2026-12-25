@@ -1,124 +1,243 @@
-import { Button, PrimaryDiv, SecondaryDiv } from '@alemonjs/react-ui';
-import { useCallback, useEffect, useState } from 'react';
+import Workflows from './Workflows';
+import { Simulator, Traces } from './Debug';
+import { useEffect, useState } from 'react';
 import { getRuntimeOverview, type RuntimeApp } from '@/api/runtime';
+import { admin, type State } from '@/api/console';
+import { ConsoleContext, Dialog, Gallery, Upload } from './shared';
+import Commands from './Commands';
+import { Apps, Settings } from './Settings';
 
-const statusText: Record<RuntimeApp['status'], string> = {
-  discovered: '已发现',
-  loading: '加载中',
-  ready: '就绪',
-  failed: '失败',
-  disposed: '已停止'
-};
-
-const resolveAppURL = (path: string) => {
-  const baseURL = new URL(document.baseURI);
-
-  if (!baseURL.pathname.endsWith('/')) {
-    baseURL.pathname += '/';
-  }
-
-  return new URL(path.replace(/^\/+/, ''), baseURL).toString();
-};
-
-export default function App() {
-  const [apps, setApps] = useState<RuntimeApp[]>([]);
-  const [error, setError] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [online, setOnline] = useState(false);
-  const [lastUpdated, setLastUpdated] = useState<Date | null>(null);
-
-  const loadApps = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError('');
-    try {
-      const overview = await getRuntimeOverview(signal);
-
-      setOnline(overview.online);
-      setApps(overview.apps);
-      setLastUpdated(new Date());
-    } catch (cause) {
-      if (signal?.aborted) {
-        return;
-      }
-      setOnline(false);
-      setError(cause instanceof Error ? cause.message : '加载运行时应用失败');
-    } finally {
-      if (!signal?.aborted) {
-        setLoading(false);
-      }
-    }
-  }, []);
-
-  useEffect(() => {
-    const controller = new AbortController();
-
-    void loadApps(controller.signal);
-    const timer = window.setInterval(() => void loadApps(), 10_000);
-
-    return () => {
-      controller.abort();
-      window.clearInterval(timer);
-    };
-  }, [loadApps]);
-
+const pages = ['运行概览', '应用管理', '指令中心', '帮助菜单', '素材库', '框架配置', '模拟对话', '事件追踪', '自动化工作流'];
+const paths = [
+  'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
+  'M12 2 2 7l10 5 10-5z M2 12l10 5 10-5 M2 17l10 5 10-5',
+  'M4 5l7 7-7 7 M13 19h7',
+  'M3 4h6l3 2 3-2h6v15h-6l-3 2-3-2H3z M12 6v15',
+  'M3 3h18v18H3z M3 17l6-6 4 4 3-3 5 5 M15 7h1v1h-1z',
+  'M4 6h16 M4 12h16 M4 18h16 M9 3v6 M16 9v6 M8 15v6',
+  'M4 4h16v13H9l-5 4z M8 9h8 M8 13h5',
+  'M2 12h5l3-8 4 16 3-8h5',
+  'M3 3h6v6H3z M15 15h6v6h-6z M9 6h9v9 M3 15h6v6H3z M6 9v6'
+];
+function Icon({ i }: { i: number }) {
   return (
-    <SecondaryDiv className='min-h-screen p-4 sm:p-6'>
-      <PrimaryDiv className='mx-auto w-full max-w-3xl rounded-lg p-5 shadow-inner sm:p-8'>
-        <header className='flex flex-col gap-4 border-b pb-5 sm:flex-row sm:items-center sm:justify-between'>
-          <div>
-            <p className='text-sm text-gray-500'>ALemonJS / Server</p>
-            <h1 className='text-2xl sm:text-3xl'>应用</h1>
+    <svg width='19' height='19' viewBox='0 0 24 24' fill='none' stroke='currentColor' strokeWidth='1.8' strokeLinecap='round' strokeLinejoin='round'>
+      <path d={paths[i]} />
+    </svg>
+  );
+}
+export default function App() {
+  const [testText, fill] = useState('');
+  const [page, go] = useState(0);
+  const [runtime, setRuntime] = useState<RuntimeApp[]>([]);
+  const [online, status] = useState(false);
+  const [token, setToken] = useState('');
+  const [configScope, setConfigScope] = useState('');
+  const [destination, target] = useState(0);
+  const [login, prompt] = useState(false);
+  const [state, update] = useState<State>();
+  const [busy, pending] = useState(false);
+  const [notice, notify] = useState('');
+  const [error, fail] = useState('');
+  async function overview() {
+    try {
+      const result = await getRuntimeOverview();
+      status(true);
+      setRuntime(result.apps);
+    } catch {
+      status(false);
+    }
+  }
+  useEffect(() => {
+    void overview();
+    const timer = setInterval(overview, 10000);
+    return () => clearInterval(timer);
+  }, []);
+  useEffect(() => {
+    if (notice) {
+      const timer = setTimeout(() => notify(''), 3200);
+      return () => clearTimeout(timer);
+    }
+  }, [notice]);
+  async function save(action: string, body?: unknown) {
+    pending(true);
+    fail('');
+    try {
+      const result = await admin(token, action, state?.revision, body);
+      if (login) go(destination);
+      update(result);
+      setRuntime(result.runtime);
+      status(true);
+      prompt(false);
+      if (action === 'split') notify(`已拆分 ${result.movedCount} 个插件的配置`);
+      else if (action === 'merge') notify(`已将 ${result.movedCount} 个插件的配置合并回主文件`);
+      else notify(action === 'state' ? '已同步运行状态' : action === 'upload' ? '图片已入库' : '已保存');
+      return result;
+    } catch (e) {
+      fail(e instanceof Error ? e.message : '请求失败');
+      if (action === 'plugin' && state && (body as { operation?: string })?.operation !== 'options') {
+        try {
+          const latest = await admin(token);
+          update(latest);
+          setRuntime(latest.runtime);
+        } catch {
+          void overview();
+        }
+      } else void overview();
+    } finally {
+      pending(false);
+    }
+  }
+  function navigate(i: number) {
+    if (i > 1 && !state) {
+      target(i);
+      prompt(true);
+    } else {
+      fill('');
+      go(i);
+    }
+  }
+  const ready = runtime.filter(a => a.status === 'ready').length;
+  return (
+    <ConsoleContext.Provider value={{ state: state!, token, busy, save }}>
+      <div className='shell'>
+        <nav>
+          <div className='brand'>
+            <img src='./assets/lemon.svg' width={34} height={34} alt='' />
+            ALemonJS
           </div>
-          <div className='flex items-center gap-3'>
-            <span
-              className={`rounded-full px-3 py-1 text-sm ${online ? 'bg-green-100 text-green-700' : 'bg-red-100 text-red-700'}`}
-              title={lastUpdated?.toLocaleTimeString()}
-            >
-              {online ? '服务在线' : '服务离线'}
-            </span>
-            <Button type='button' onClick={() => void loadApps()} disabled={loading}>
-              {loading ? '刷新中…' : '刷新'}
-            </Button>
+          <small>CONSOLE　v{import.meta.env.FRAMEWORK_VERSION}</small>
+          <div className='links'>
+            {pages.map((p, i) => (
+              <button key={p} onClick={() => navigate(i)} className={page === i ? 'active' : ''}>
+                <Icon i={i} />
+                {p}
+              </button>
+            ))}
           </div>
-        </header>
-
-        {error ? <p className='mt-6 rounded-md bg-red-50 p-4 text-red-600'>{error}</p> : null}
-        {!error && !loading && apps.length === 0 ? <p className='mt-6 text-gray-500'>暂无运行时应用。</p> : null}
-
-        <ul className='mt-6 space-y-3'>
-          {apps.map(app => {
-            const href = resolveAppURL(app.kind === 'main' ? 'app/' : `apps/${encodeURIComponent(app.name)}/`);
-
-            return (
-              <li key={app.name} className='flex flex-col gap-4 rounded-md border p-4 sm:flex-row sm:items-center sm:justify-between'>
-                <div className='min-w-0'>
-                  <div className='flex flex-wrap items-center gap-2'>
-                    <h2 className='text-lg'>{app.name}</h2>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-xs ${
-                        app.status === 'ready'
-                          ? 'bg-green-100 text-green-700'
-                          : app.status === 'failed'
-                          ? 'bg-red-100 text-red-700'
-                          : 'bg-gray-100 text-gray-600'
-                      }`}
-                    >
-                      {statusText[app.status]}
-                    </span>
+        </nav>
+        <main>
+          <header className='row'>
+            <div>
+              <small>ALemonJS　/　Console</small>
+              <h1>{pages[page]}</h1>
+            </div>
+            <div className='actions'>
+              <span className={'tag ' + (online ? 'ready' : 'failed')}>{online ? '● 服务在线' : '服务离线'}</span>
+              <button disabled={busy} onClick={() => (state ? save('state') : overview())}>
+                刷新
+              </button>
+              <button
+                disabled={busy}
+                onClick={() => {
+                  if (state) {
+                    update(undefined);
+                    setToken('');
+                    fail('');
+                    go(0);
+                  } else {
+                    target(page);
+                    prompt(true);
+                  }
+                }}
+              >
+                {state ? '退出管理' : '管理登录'}
+              </button>
+            </div>
+          </header>
+          {page === 0 && (
+            <>
+              <div className='stats'>
+                {['运行应用', '异常应用', '已启用自定义指令', '图片素材'].map((title, i) => (
+                  <button key={title} onClick={() => navigate([1, 1, 2, 4][i])}>
+                    <small>{title} ↗</small>
+                    <strong>
+                      {[ready, runtime.filter(a => a.status === 'failed').length, state?.rules.filter(r => r.enabled).length, state?.assets.length][i] ?? '—'}
+                    </strong>
+                  </button>
+                ))}
+              </div>
+              {!state && (
+                <section className='welcome row'>
+                  <div>
+                    <h2>管理你的机器人</h2>
+                    <p>登录后可编辑配置、发布图文指令和定制帮助菜单。</p>
                   </div>
-                  <p className='mt-1 text-sm text-gray-500'>{app.kind === 'main' ? '主应用' : '插件应用'}</p>
-                  {app.error?.message ? <p className='mt-2 truncate text-sm text-red-600'>{app.error.message}</p> : null}
-                </div>
-                {app.capabilities.web && app.status === 'ready' ? (
-                  <a className='inline-block w-full rounded-md border px-3 py-2 text-center text-sm sm:w-auto' href={href}>
-                    打开 Web 应用
-                  </a>
-                ) : null}
-              </li>
-            );
-          })}
-        </ul>
-      </PrimaryDiv>
-    </SecondaryDiv>
+                  <button
+                    className='primary'
+                    onClick={() => {
+                      target(0);
+                      prompt(true);
+                    }}
+                  >
+                    进入管理 →
+                  </button>
+                </section>
+              )}
+            </>
+          )}
+          {page < 2 && <Apps runtime={runtime} />}
+          {page === 2 && (
+            <Commands
+              test={trigger => {
+                fill(trigger);
+                go(6);
+              }}
+            />
+          )}
+          {page === 3 && <Commands help key={state?.revision} />}
+          {page === 4 && (
+            <section className='card'>
+              <div className='row'>
+                <h2>图片素材 · {state?.assets.length}</h2>
+                <Upload />
+              </div>
+              <p>PNG、JPEG、GIF、WebP，每张最多 5 MB。上传后可在指令与帮助菜单中复用。</p>
+              <Gallery />
+            </section>
+          )}
+          {page === 6 && <Simulator initial={testText} />}
+          {page === 7 && <Traces />}
+          {page === 8 && <Workflows />}
+          {page === 5 && <Settings key={state?.revision} scope={configScope} select={setConfigScope} />}
+        </main>
+      </div>
+      {login && (
+        <Dialog
+          title='管理登录'
+          close={() => {
+            prompt(false);
+            setToken('');
+            fail('');
+          }}
+        >
+          <form
+            className='stack'
+            onSubmit={e => {
+              e.preventDefault();
+              void save('state');
+            }}
+          >
+            <p>输入服务环境变量 ALEMONJS_CONSOLE_TOKEN 设置的令牌，至少 16 位。仅在当前页面内存中保留。</p>
+            <input type='password' autoFocus autoComplete='off' placeholder='管理令牌' value={token} onChange={e => setToken(e.target.value)} />
+            <button className='primary' disabled={busy || !token}>
+              登录
+            </button>
+          </form>
+        </Dialog>
+      )}
+      {(error || notice) && (
+        <button
+          className={'toast ' + (error ? 'bad' : '')}
+          role='status'
+          onClick={() => {
+            fail('');
+            notify('');
+          }}
+        >
+          {error || notice}　×
+        </button>
+      )}
+    </ConsoleContext.Provider>
   );
 }

@@ -104,6 +104,7 @@ export type AppMatchResult =
     };
 
 export type DispatchStopReason =
+  | 'permission_denied'
   | 'unmatched'
   | 'validation_failed'
   | 'handler_returned_false'

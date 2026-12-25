@@ -1,4 +1,6 @@
-import { withEventContext, getCurrentNext } from '../runtime/hook-event-context.js';
+import { commandId, denied } from '../runtime/console/permission.js';
+import { step } from '../runtime/console/diagnostics.js';
+import { withEventContext, getCurrentNext, getCurrentAppName } from '../runtime/hook-event-context.js';
 import type { Events, EventKeys } from '../../types/index.js';
 import { EventMessageText } from '../../common/variable.js';
 import { forcedRouteText, formatPolicyCommand } from '../command-policy.js';
@@ -626,6 +628,7 @@ export class Router<P extends string = string, E extends string = string> {
         const result = this.match(event, id);
         if (result.matched) return result;
       }
+
       return { matched: false };
     }
     const eventName = String(event.name ?? '');
@@ -722,7 +725,11 @@ export class Router<P extends string = string, E extends string = string> {
     inheritedRemaining?: number
   ): Promise<AppDispatchResult> {
     const match = this.match(event, scopeId);
+    const owner = getCurrentAppName();
+
     if (!match.matched) {
+      step(event, '指令路由', '指令或前缀不匹配', owner, 'skip');
+
       return {
         matched: false,
         stopped: false,
@@ -735,9 +742,30 @@ export class Router<P extends string = string, E extends string = string> {
       };
     }
 
+    const key = match.route.config.path;
+
+    step(event, '指令路由', '匹配 ' + key, owner);
+    if (owner && denied(event, owner, commandId(owner, 'dsl', key))) {
+      return {
+        matched: true,
+        stopped: true,
+        reason: 'permission_denied',
+        eventName: match.eventName,
+        commandKey: key,
+        matchedPath: match.matchedPath,
+        rawArgs: [],
+        parsedArgs: [],
+        importerCount: 0,
+        importerLabels: []
+      };
+    }
+    if (!match.validation.valid) {
+      step(event, '参数校验', '指令参数校验失败', owner, 'deny');
+    }
     const configuredLimit = this.scopes.get(match.route.scopeId)?.options.redispatch?.maxDepth ?? 3;
     // The first route sets the chain budget; later routes may only tighten it.
     const remaining = inheritedRemaining === undefined ? configuredLimit - depth : Math.min(inheritedRemaining, configuredLimit);
+
     if (remaining < 0) {
       return {
         matched: false,
@@ -852,10 +880,14 @@ export class Router<P extends string = string, E extends string = string> {
     }
 
     const eventName = String(event.name ?? '');
+    const owner = getCurrentAppName();
     const routeMetas = this.inspect()
       .filter(item => item.eventName === eventName)
       .flatMap(item => item.routes)
       .filter(route => {
+        if (owner && denied(event, owner, commandId(owner, 'dsl', route.path), true)) {
+          return false;
+        }
         const routeEntry = this.routes.get(eventName)?.one.get(route.path) ?? this.routes.get(eventName)?.two.get(route.path);
 
         return routeEntry ? applicableScopeIds.includes(routeEntry.scopeId) : false;
@@ -951,13 +983,16 @@ export class Router<P extends string = string, E extends string = string> {
               : undefined;
             if (hasText && (text === null || (regular && !new RegExp(regular.source, regular.flags).test(text!)))) {
               next();
+
               return;
             }
             // Import only after route conditions pass; preserve selected handler arrays.
             const imported = await importer();
             const handlers = toExecutableList(imported, String(event.name ?? ''));
+
             if (!handlers.length) {
               next();
+
               return;
             }
             const previous = event.__route;
@@ -976,17 +1011,21 @@ export class Router<P extends string = string, E extends string = string> {
                 params: {}
               });
             let forwarded = false;
-            const forward = (...args: boolean[]) => {
-              if (forwarded) return;
+            const forward = (...args: boolean[]): undefined => {
+              if (forwarded) {
+                return;
+              }
               forwarded = true;
               restore();
               next(...args);
             };
+
             try {
               for (const handler of handlers) {
                 const result = await withEventContext(event as Events[EventKeys], forward, () => handler(event, forward));
                 if (forwarded || result !== true) return result;
               }
+
               return true;
             } finally {
               // Forwarding hands ownership to the downstream route.
@@ -1017,6 +1056,19 @@ export class Router<P extends string = string, E extends string = string> {
     const selects = (scope.options.events ?? this.defaults.events ?? Array.from(this.routes.keys())) as readonly E[];
     const platforms = scope.options.platforms;
     const base = {
+      [Symbol.for('alemonjs.console.probe')]: (event: Record<string, unknown>) => this.match(event, scopeId),
+      [Symbol.for('alemonjs.console.routes')]: () =>
+        Array.from(this.routes, ([event, routes]) =>
+          [...routes.one.values(), ...routes.two.values()]
+            .filter(route => route.scopeId === scopeId)
+            .map(({ config }) => ({
+              event,
+              path: config.path,
+              description: config.description,
+              platforms: config.platforms,
+              routeText: scope.options.routeText
+            }))
+        ).flat(),
       selects,
       handler: () => {
         return Promise.resolve(async (event: Record<string, unknown>, next: () => void | Promise<void>) => {
@@ -1124,6 +1176,7 @@ export class Router<P extends string = string, E extends string = string> {
       let downstream: Promise<Outcome> | undefined;
       const next = () => {
         downstream ??= visit(index + 1);
+
         return downstream.then(() => undefined);
       };
       const outerNext = getCurrentNext();
@@ -1135,26 +1188,32 @@ export class Router<P extends string = string, E extends string = string> {
           outerNext?.(...args);
         }
       };
+
       for (const executable of executableList) {
         const result = await withEventContext(event as Events[EventKeys], hookNext, () => executable(event, next));
         if (passedToOuter) return { stopped: false, reason: 'handler_completed' };
         if (downstream) {
           const outcome = await downstream;
           const afterMessageText = String(event.MessageText ?? '');
+
           if (index === importers.length - 1 && afterMessageText && afterMessageText !== beforeMessageText) {
             if (remaining <= 0) return { stopped: true, reason: 'redispatch_limit' };
             // A rewritten message must be parsed afresh, never through the old route text.
             delete event.__route;
             const result = await this.dispatchResolved(event, undefined, depth + 1, remaining - 1);
+
             return { stopped: result.stopped, reason: result.reason };
           }
+
           return outcome;
         }
         if (result === false) return { stopped: true, reason: 'handler_returned_false' };
         if (result !== true) return { stopped: true, reason: 'handler_completed' };
       }
+
       return visit(index + 1);
     };
+
     return visit(0);
   }
 }

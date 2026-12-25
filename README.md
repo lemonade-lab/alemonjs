@@ -230,3 +230,7 @@ frontends/     前端与桌面相关界面
 <a href="https://github.com/lemonade-lab/docs/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=lemonade-lab/alemonjs" alt="contributors" />
 </a>
+
+## ALemonJS Console
+
+[控制台设计、使用与兼容说明](docs/console.md)

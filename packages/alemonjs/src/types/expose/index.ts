@@ -41,6 +41,7 @@ export interface ExposeProvideConfig {
   description: string;
   version?: string;
   actions: Record<string, ExposeActionMeta>;
+  events?: Record<string, ExposeEventMeta>;
 }
 
 export type ExposeActionDescription = Pick<ExposeActionMeta, 'description' | 'params' | 'returns' | 'inputSchema' | 'outputSchema' | 'effect'>;
@@ -97,3 +98,33 @@ export interface ExposeCallOptions {
 export type ExposeCallResult =
   | { ok: true; callId: string; data: unknown }
   | { ok: false; callId: string; error: { code: ExposeErrorCode; message: string; outcome: 'not_started' | 'unknown' } };
+
+/** Public means every plugin can receive the payload. Restricted events must explicitly grant each delivery. */
+export interface ExposeEventMeta {
+  description: string;
+  schema: ExposeValueSchema;
+  visibility: 'public' | 'restricted';
+  authorizeSubscribe?: (context: { callerApp: string; provider: string; protocol: string; event: string }, data: unknown) => boolean;
+}
+export interface ExposeEventFilter {
+  protocol?: string;
+  provider?: string;
+  event?: string;
+}
+export interface ExposeEventDescriptor extends Omit<ExposeEventMeta, 'authorizeSubscribe'> {
+  protocol: string;
+  provider: string;
+  event: string;
+  version?: string;
+}
+export interface ExposeEvent {
+  readonly id: string;
+  readonly protocol: string;
+  readonly provider: string;
+  readonly event: string;
+  readonly version?: string;
+  readonly timestamp: number;
+  readonly data: unknown;
+  readonly correlationId?: string;
+  readonly causationId?: string;
+}

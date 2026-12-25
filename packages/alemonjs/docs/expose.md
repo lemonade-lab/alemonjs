@@ -134,3 +134,40 @@ const execute = createBackgroundRunner((authorization: string, operationId: stri
 2.1.120 的 CommonJS 根入口与 ESM 入口共同指向 `lib/index.js`，`alemonjs/testing` 同样提供 require 条件。使用支持同步 require(ESM) 的 Node.js 22.13+；仓库安装指南使用 Node.js 22 系列。此方式不会创建第二份插件注册表或异步上下文。Node.js 禁用 require(ESM) 或较旧运行时不在该接入方案的支持范围内；模块依赖不能加入顶层 await。
 
 `background-package.mjs` 对真实 npm 包分别执行 ESM 与 CommonJS 后台场景，检查全部可执行公共子路径的导出对象一致，并编译 ESM `.ts` 和 CommonJS `.cts` 消费者。当前实际验收 Node.js 为 22.22.3，不据此宣称测试了所有 Node.js 版本。同步加载约束参见 [Node.js 模块文档](https://nodejs.org/download/release/v22.14.0/docs/api/modules.html#loading-ecmascript-modules-using-require)。
+
+## 业务事件
+
+提供方在业务提交后显式发布事件。普通动作返回不会自动发布事件，发布也不会触发旧的 `watch`。同一运行实例中，插件可以在提供方加载之前注册监听器。
+
+```ts
+const market = Expose.create().provide({
+  name: 'market.v1',
+  description: '交易动态',
+  version: '1.0.0',
+  actions: {},
+  events: {
+    listed: {
+      description: '新挂单编号',
+      visibility: 'restricted',
+      schema: { type: 'integer', minimum: 1 },
+      authorizeSubscribe: ({ callerApp }) => callerApp === 'reader'
+    }
+  }
+});
+// 通过 register 返回 { expose: market }，在提供方上下文中提交后发布
+const { id, queued, dropped } = market.emit('market.v1', 'listed', 123);
+```
+
+```ts
+const client = Expose.create();
+const catalog = client.listEvents({ protocol: 'market.v1' });
+const stop = client.subscribe({ protocol: 'market.v1', provider: 'market', event: 'listed' }, item => {
+  if (typeof item.data === 'number') console.log(item.id, item.data);
+});
+// 不再接收时调用 stop()
+```
+
+- 事件协议允许 `actions: {}`。发布需要当前插件身份及实际注册的协议配置。框架校验并冻结 JSON 快照，生成事件编号、发布时间及可用的调用关联信息。
+- `public` 对同实例插件公开。`restricted` 必须提供同步授权函数，目录发现阶段第二个参数为空，投递前传入事件数据并重新检查。仅显式返回 true 放行。插件授权并不代表玩家委托，业务插件仍须验证具体玩家范围，避免发布原始调用参数、凭据和私人消息。
+- 每个监听器串行处理，最多暂存 128 条，满后丢弃新事件。`queued` 统计符合过滤条件的入队数，包含后续可能因权限或卸载而跳过的事件。回调不继承聊天事件、上游调用或玩家权限，回调失败不会重试。停止订阅清除待处理项，不中止已进入的回调。
+- 这是一条进程内尽力通知通道。进程退出不补发。需要恢复或核账的业务应在业务侧保存稳定记录，并用业务编号去重或重新查询。

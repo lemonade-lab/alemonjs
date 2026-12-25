@@ -10,3 +10,4 @@ node_modules
 !/docs
 /docs/*
 !/docs/testing.md
+!/docs/expose.md

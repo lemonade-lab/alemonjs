@@ -48,6 +48,8 @@ export type TestRunResult<T = unknown> = {
   context: { claimed: boolean };
 };
 export type TestAppOptions = {
+  /** Retain lifetime action records in addition to per-run results. */
+  retainCalls?: boolean;
   config?: ConfigValue;
   /** Real milliseconds; never controlled by the virtual clock. */
   timeoutMs?: number;
@@ -146,7 +148,9 @@ export function createTestApp(options: TestAppOptions = {}) {
     const name = kind === 'api' ? (request as Apis).payload.key : request.action;
     const record: TestActionRecord = { kind, name, request: snapshot(request) };
 
-    records.push(record);
+    if (options.retainCalls !== false) {
+      records.push(record);
+    }
     let index = -1;
 
     if (execution) {

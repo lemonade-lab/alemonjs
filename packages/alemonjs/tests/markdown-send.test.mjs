@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test, { after, mock } from 'node:test';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -91,15 +92,18 @@ test('QQ media fallback preserves quote boundaries and honors hiding', async () 
   assert.equal(calls[0].media.file_info, 'uploaded');
 });
 
-test('all adapter manifests require the core release containing the markdown entry', () => {
+test('every adapter resolves the workspace markdown entry and the packaged ESM export loads', () => {
   const packages = new URL('../../', import.meta.url);
   const core = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   const [major, minor, patch] = core.version.split('.').map(Number);
   assert.ok(major === 2 && (minor > 1 || (minor === 1 && patch >= 108)));
-  for (const name of readdirSync(packages)) {
-    if (name === 'alemonjs') continue;
-    const manifest = JSON.parse(readFileSync(new URL(`${name}/package.json`, packages), 'utf8'));
-    assert.equal(manifest.peerDependencies?.alemonjs, '^2.1.108', name);
+  const markdown = createRequire(import.meta.url).resolve('alemonjs/markdown');
+  for (const entry of readdirSync(packages, { withFileTypes: true })) {
+    const name = entry.name;
+    if (!entry.isDirectory() || name === 'alemonjs') continue;
+    // Adapters can rely on the host framework without declaring a peer.
+    const adapter = createRequire(new URL(`${name}/package.json`, packages));
+    assert.equal(adapter.resolve('alemonjs/markdown'), markdown, name);
   }
   const fixture = join(directory, 'exports');
   const installed = join(fixture, 'node_modules', 'alemonjs');

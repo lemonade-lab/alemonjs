@@ -1,0 +1,208 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { providers } from './variables.js';
+import type { Predicate, WorkflowAction, Workflow, Operation, Destination, Condition } from '../../../types/workflow.js';
+import { atomic, check, home, ConsoleError, validateBlocks } from './storage.js';
+import { listChildrenApps, isRuntimeAppEventReady } from '../store.js';
+
+export function outputText(value: unknown): string {
+  if (typeof value === 'string') {
+    return value;
+  }
+  check(
+    value &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      Object.getPrototypeOf(value) === Object.prototype &&
+      Object.entries(value).every(
+        ([key, v]) => /^[\w-]{1,64}$/.test(key) && ['string', 'boolean', 'number'].includes(typeof v) && (typeof v !== 'number' || Number.isFinite(v))
+      ),
+    '动作返回字段无效'
+  );
+
+  return JSON.stringify(value);
+}
+export function capabilities() {
+  const entries: { id: string; app: string; title: string; example: string; action?: WorkflowAction }[] = [];
+
+  for (const [id, { app, provider }] of providers()) {
+    entries.push({ id, app, title: '读取变量 · ' + provider.title, example: String(provider.example).slice(0, 2000) });
+  }
+  for (const child of listChildrenApps()) {
+    if (!isRuntimeAppEventReady(child.name)) {
+      continue;
+    }
+    for (const [key, action] of Object.entries(child.register?.consoleActions ?? {})) {
+      if (!/^[\w.-]{1,64}$/.test(key) || typeof action?.run !== 'function' || typeof action.title !== 'string') {
+        continue;
+      }
+      try {
+        const example = outputText(action.example);
+
+        entries.push({ id: child.name + ':' + key, app: child.name, title: action.title.slice(0, 100), example: example.slice(0, 2000), action });
+      } catch {
+        continue;
+      }
+    }
+  }
+
+  return entries;
+}
+export function field(v: unknown, label: string, max = 128, optional = false) {
+  check(typeof v === 'string' && v.length <= max && (optional || v.trim()), label + ' 无效或过长');
+
+  return v;
+}
+export function destination(d: Destination): Destination {
+  check(['group', 'channel', 'direct', 'c2c'].includes(d?.scope), '请选择会话类型');
+
+  return {
+    scope: d.scope,
+    platform: field(d.platform, '平台').trim(),
+    botId: field(d.botId, '机器人 ID').trim(),
+    targetId: field(d.targetId, '目标 ID').trim()
+  };
+}
+export function operations(steps: Workflow['steps']): Operation[] {
+  return steps.flatMap(s => (s.kind === 'if' ? [...s.yes, ...(s.branches ?? []).flatMap(b => b.then), ...s.no] : [s]));
+}
+export function validateFlow(w: Workflow): Workflow {
+  check(w && typeof w.id === 'string' && /^[\w-]{1,64}$/.test(w.id) && typeof w.enabled === 'boolean', '任务标识或状态无效');
+  const name = field(w.name, '任务名称', 60).trim();
+  const t = w.trigger;
+
+  check(['message', 'join', 'leave', 'webhook', 'timer'].includes(t?.kind), '请选择触发方式');
+  let trigger: Workflow['trigger'];
+
+  if (t.kind === 'message') {
+    check(['exact', 'prefix', 'contains'].includes(t.match), '未知消息匹配方式');
+    trigger = { kind: t.kind, match: t.match, text: field(t.text, '触发词', 200).trim() };
+  } else if (t.kind === 'webhook') {
+    trigger = { kind: t.kind, target: destination(t.target) };
+  } else if (t.kind !== 'timer') {
+    trigger = { kind: t.kind, channelId: field(t.channelId ?? '', '默认频道', 128, true).trim() };
+  } else {
+    check(typeof t.at === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t.at), '请选择定时时间');
+    check(Array.isArray(t.days) && t.days.length > 0 && t.days.length <= 7 && t.days.every(d => Number.isInteger(d) && d >= 0 && d <= 6), '请选择执行日');
+    trigger = { kind: t.kind, at: t.at, days: [...new Set(t.days)], target: destination(t.target) };
+  }
+  let count = 0;
+  const op = (o: Operation): Operation => {
+    check(++count <= 24, '每个工作流最多 24 个节点');
+    if (o?.kind === 'delay') {
+      check(Number.isInteger(o.seconds) && o.seconds >= 1 && o.seconds <= 3600, '延时范围为 1 至 3600 秒');
+
+      return { kind: o.kind, seconds: o.seconds };
+    }
+    if (o?.kind === 'send') {
+      if (o.blocks !== undefined) {
+        const blocks = validateBlocks(o.blocks);
+
+        check(!['timer', 'webhook'].includes(trigger.kind) || !blocks.some(b => b.type === 'mention'), '此触发器没有发送者，请移除 @发送者');
+
+        return { kind: o.kind, blocks };
+      }
+
+      return { kind: o.kind, text: field(o.text, '消息内容', 4000) };
+    }
+    check(o?.kind === 'call', '未知操作');
+
+    return { kind: o.kind, action: field(o.action, '插件动作', 320), input: field(o.input, '动作参数', 2000, true) };
+  };
+
+  check(Array.isArray(w.steps) && w.steps.length > 0 && w.steps.length <= 24, '请配置 1 至 24 个节点');
+  const predicate = (r: Predicate): Predicate => {
+    check(
+      typeof r?.field === 'string' &&
+        (['text', 'userId', 'userName', 'master', 'mention', 'scope', 'targetId', 'guildId', 'platform', 'botId', 'time', 'result', 'trigger'].includes(
+          r.field
+        ) ||
+          /^(result|payload)\.[\w-]{1,64}$/.test(r.field)) &&
+        ['eq', 'ne', 'contains', 'prefix', 'gt', 'lt'].includes(r.operator),
+      '无效的判断条件'
+    );
+
+    return { field: r.field, operator: r.operator, value: field(r.value, '条件值', 500, true) };
+  };
+  const mode = (v: string): 'any' | 'all' => {
+    check(v === 'all' || v === 'any', '请选择条件关系');
+
+    return v;
+  };
+  const steps = w.steps.map((s: Condition | Operation): Condition | Operation => {
+    if (s?.kind !== 'if') {
+      return op(s);
+    }
+    const { extra = [], branches = [] } = s;
+
+    check(
+      ++count <= 24 &&
+        Array.isArray(extra) &&
+        extra.length <= 7 &&
+        Array.isArray(branches) &&
+        branches.length <= 6 &&
+        Array.isArray(s.yes) &&
+        Array.isArray(s.no) &&
+        s.yes.length + s.no.length + branches.length > 0,
+      '每组最多 8 个条件、6 个额外分支，请配置动作'
+    );
+    const other = branches.map(b => {
+      check(Array.isArray(b?.rules) && b.rules.length && b.rules.length <= 8 && Array.isArray(b.then) && b.then.length, '额外分支需要 1 至 8 个条件及执行动作');
+
+      return { mode: mode(b.mode), rules: b.rules.map(predicate), then: b.then.map(op) };
+    });
+
+    return {
+      kind: 'if',
+      ...predicate(s),
+      ...(s.mode !== undefined ? { mode: mode(s.mode) } : {}),
+      ...(extra.length ? { extra: extra.map(predicate) } : {}),
+      ...(other.length ? { branches: other } : {}),
+      yes: s.yes.map(op),
+      no: s.no.map(op)
+    };
+  });
+
+  if (trigger.kind !== 'message') {
+    for (const item of operations(steps)) {
+      check(item.kind !== 'call' || !item.action.startsWith('plugin:'), '插件动态变量需要消息事件，请使用插件动作');
+    }
+  }
+
+  return { id: w.id, name, enabled: w.enabled, trigger, steps };
+}
+function validateAll(input: unknown) {
+  check(Array.isArray(input) && input.length <= 50, '最多 50 个工作流');
+  const list = input.map(validateFlow);
+
+  check(new Set(list.map(w => w.id)).size === list.length, '工作流标识重复');
+
+  return list;
+}
+let cache: { path: string; list: Workflow[] };
+
+export function flows(refresh = false): Workflow[] {
+  const path = join(home(), 'workflows.json');
+
+  if (!refresh && path === cache?.path) {
+    return cache.list;
+  }
+  try {
+    const data = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { version: 1, flows: [] };
+
+    check(data.version === 1, '未知工作流版本');
+    cache = { path, list: validateAll(data.flows) };
+
+    return cache.list;
+  } catch {
+    cache = { path, list: [] };
+    throw new ConsoleError('workflows.json 无效，已暂停工作流，请检查文件', 409);
+  }
+}
+export function saveFlows(input: unknown) {
+  const list = validateAll(input);
+  const path = join(home(), 'workflows.json');
+
+  atomic(path, JSON.stringify({ version: 1, flows: list }, null, 2));
+  cache = { path, list };
+}

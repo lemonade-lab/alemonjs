@@ -46,6 +46,7 @@ setDirectSend(envelope => {
       actionRequestResolves.delete(envelope.id);
     });
   });
+  return true;
 });
 
 const check = async (run, method, url) => {

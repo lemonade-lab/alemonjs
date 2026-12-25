@@ -32,7 +32,7 @@ const initRequire = () => {};
 initRequire.resolve = () => '';
 const require = module?.createRequire?.(import.meta.url) ?? initRequire;
 
-const resolvePackageDir = (appName: string) => {
+export const resolvePackageDir = (appName: string) => {
   const resolveWithPaths = require.resolve as typeof require.resolve & {
     paths?: (request: string) => string[] | null;
   };
@@ -235,7 +235,7 @@ const loadChildrenInContext = async (mainPath: string, appName: string) => {
       const hasKoaRouterCapability = Boolean(res?.koaRouter);
 
       // 注册接口的结果。
-      if (res && (res?.response || res?.middleware || res?.responseRouter || res?.middlewareRouter || res?.middlewareContent || res?.responseContent)) {
+      if (res && (hasEventCapability || res.consoleVariables || res.consoleActions)) {
         App.register(res);
       }
 

@@ -36,3 +36,5 @@ export * from './run';
 export * from './messaging';
 
 export * from './media-resource';
+export type { ConsoleVariable, CanvasLayer, ReplyCanvas, ReplyBlock } from './console.js';
+export type { WorkflowAction, WorkflowContext, WorkflowOutput } from './workflow.js';

@@ -176,6 +176,7 @@ setDirectSend(envelope => {
       actionRequestResolves.delete(envelope.id);
     });
   });
+  return true;
 });
 const result = await useMenu({ BotId: 'test' })[0].get();
 assert.equal(result.code, 2000);

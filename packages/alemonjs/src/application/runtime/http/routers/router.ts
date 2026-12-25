@@ -1,3 +1,4 @@
+import { consoleApi } from '../../console/api.js';
 import { getAppGeneration, importAppFile } from '../../load-modules/app-import.js';
 import { translate } from '../../../../common/i18n.js';
 import KoaRouter from 'koa-router';
@@ -441,6 +442,11 @@ router.get('assets/{*path}', ctx => {
 
   ctx.status = 404;
 });
+
+router.get('api/console/state', consoleApi);
+router.get('api/console/assets/:id', consoleApi);
+router.post('api/console/hooks/:hookId', consoleApi);
+router.post('api/console/:action', consoleApi);
 
 router.get('api/online', ctx => {
   ctx.status = 200;

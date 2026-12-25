@@ -131,6 +131,7 @@ setDirectSend(envelope => {
       actionRequestResolves.delete(envelope.id);
     });
   });
+  return true;
 });
 const check = async (hook, run) => {
   const before = calls.length;

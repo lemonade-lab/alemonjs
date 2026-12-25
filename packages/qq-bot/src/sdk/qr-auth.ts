@@ -1,10 +1,8 @@
 import axios from 'axios';
 import { createDecipheriv, randomBytes } from 'node:crypto';
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { existsSync } from 'node:fs';
 import { getConfig, logger } from 'alemonjs';
 import QRCode from 'qrcode';
-import YAML from 'yaml';
 
 /** QQ 门户扫码绑定接口（社区通用入口，官方未公开文档，改版可能失效） */
 const PORTAL_HOST = process.env.QQ_PORTAL_HOST || 'q.qq.com';
@@ -206,36 +204,15 @@ export const saveBotCredentials = (appId: string, secret: string): boolean => {
       return false;
     }
 
-    const raw = existsSync(filePath) ? readFileSync(filePath, 'utf-8') : '';
-    const doc = YAML.parseDocument(raw);
-
-    // 文件本身有语法错误时拒绝写入，避免破坏用户配置
-    if (doc.errors.length > 0) {
-      logger.error(`[qq-bot] 配置文件存在 YAML 语法错误，无法安全写入凭证（${filePath}），请先修复语法错误后重试`);
-
-      return false;
+    if (existsSync(filePath)) {
+      config.reload();
     }
+    const data = existsSync(filePath) ? config.storedValue : {};
+    const section = Object.hasOwn(data, '@alemonjs/qq-bot') ? '@alemonjs/qq-bot' : 'qq-bot';
+    const old = data[section];
+    const fields = old && typeof old === 'object' && !Array.isArray(old) ? old : {};
 
-    // 平台全名节优先级更高（getQQBotConfig 合并时覆盖 qq-bot 节），存在则写入该节
-    const section = doc.has('@alemonjs/qq-bot') ? '@alemonjs/qq-bot' : 'qq-bot';
-    const existing = doc.get(section, true);
-
-    if (existing === undefined || !YAML.isMap(existing)) {
-      // 节缺失或不是映射：整体替换为凭据映射
-      doc.set(section, { app_id: appId, secret });
-    } else {
-      doc.setIn([section, 'app_id'], appId);
-      doc.setIn([section, 'secret'], secret);
-    }
-
-    const dirPath = dirname(filePath);
-
-    if (!existsSync(dirPath)) {
-      mkdirSync(dirPath, { recursive: true });
-    }
-
-    writeFileSync(filePath, doc.toString(), 'utf-8');
-    config.reload();
+    config.saveValue({ ...data, [section]: { ...fields, app_id: appId, secret } });
 
     return true;
   } catch (err) {
