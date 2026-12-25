@@ -49,14 +49,14 @@
 .timeline li {
   position: relative;
   list-style: none;
-  border-left: 1px solid #dae2df;
+  border-left: 1px solid var(--rail);
   padding: 0 0 18px 15px;
 }
 .timeline li:before {
   content: '';
   width: 9px;
   height: 9px;
-  background: #76a599;
+  background: var(--accent);
   position: absolute;
   left: -5px;
   top: 6px;
@@ -64,11 +64,11 @@
 }
 .timeline li span {
   font-size: 13px;
-  color: #23634e;
+  color: var(--good);
   font-weight: 500;
 }
 .timeline .skip:before {
-  background: #b8c3c1;
+  background: var(--hover);
 }
 .timeline .error:before,
 .timeline .deny:before {
@@ -79,18 +79,18 @@
 }
 .timeline .error p,
 .timeline .deny p {
-  color: #b14831;
+  color: var(--bad);
 }
 .diagnosis {
-  background: #fff1df;
+  background: var(--active);
   border-radius: 9px;
   padding: 12px;
   margin: 14px 0;
-  color: #8b511d;
+  color: var(--accent);
 }
 .diagnosis.good {
-  background: #e4f4eb;
-  color: #176950;
+  background: var(--ok);
+  color: var(--accent);
 }
 .chat,
 .events {
@@ -99,7 +99,7 @@
   margin: 14px 0;
 }
 .chat {
-  background: #eff4f2;
+  background: var(--page);
   border-radius: 12px;
   padding: 12px;
   position: relative;

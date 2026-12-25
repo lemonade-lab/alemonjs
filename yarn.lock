@@ -12811,6 +12811,11 @@ postcss@^8.4.19, postcss@^8.4.38, postcss@^8.4.43, postcss@^8.4.47, postcss@^8.5
     picocolors "^1.1.1"
     source-map-js "^1.2.1"
 
+preact@10.29.8:
+  version "10.29.8"
+  resolved "https://registry.npmjs.org/preact/-/preact-10.29.8.tgz#fc85b82dc2474e245b1430b51781d417361f5fc3"
+  integrity sha512-ej2aVZ+vZ8WO7tvlQWRM9N63A0KzF9q4mWJfDUHgYaIofWY9hu74QdnQrjoPMmZi2/nZ5gN0bJCQF49xQqx09Q==
+
 preline@^2.1.0:
   version "2.7.0"
   resolved "https://registry.npmjs.org/preline/-/preline-2.7.0.tgz#37ac9e050bfecf163b57a2f3b0f698fe90315f51"

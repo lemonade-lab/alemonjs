@@ -1,3 +1,5 @@
+import { requireAdmin } from '../../console/auth.js';
+import { ConsoleError } from '../../console/storage.js';
 import { consoleApi } from '../../console/api.js';
 import { getAppGeneration, importAppFile } from '../../load-modules/app-import.js';
 import { translate } from '../../../../common/i18n.js';
@@ -6,6 +8,8 @@ import fs, { existsSync } from 'fs';
 import path, { join, dirname } from 'path';
 import { fileURLToPath } from 'node:url';
 import mime from 'mime-types';
+import { promisify } from 'node:util';
+import { brotliCompress, constants, gzip } from 'node:zlib';
 import { formatPath, getModuelFile, safePath, isValidPackageName } from './utils';
 import { collectMiddlewares, runMiddlewares } from './middleware';
 import { ResultCode } from '../../../../common/index.js';
@@ -27,21 +31,75 @@ const router = new KoaRouter({
 
 const coreFrontendRoot = join(dirname(fileURLToPath(import.meta.url)), '../../../../../dist');
 
-const serveCoreFrontend = (ctx: KoaRouter.RouterContext, resourcePath = 'index.html') => {
-  const filePath = safePath(coreFrontendRoot, resourcePath);
+const brotli = promisify(brotliCompress);
+const compressGzip = promisify(gzip);
+// Only cache the built-in panel. Share pending work across simultaneous requests.
+const variants = new Map<string, Promise<Buffer | null>>();
 
-  if (!filePath || !existsSync(filePath) || !fs.statSync(filePath).isFile()) {
-    return false;
-  }
+function compressedAsset(file: string, version: string, encoding: string) {
+  const key = [file, version, encoding].join('\0');
+  const cached = variants.get(key);
+  if (cached) return cached;
 
-  const contentType = mime.contentType(path.extname(filePath));
+  const pending = fs.promises
+    .readFile(file)
+    .then(async source => {
+      const result = encoding === 'br' ? await brotli(source, { params: { [constants.BROTLI_PARAM_QUALITY]: 7 } }) : await compressGzip(source);
 
-  if (contentType) {
-    ctx.set('Content-Type', contentType);
-  }
+      // Leave room for the extra HTTP headers on small files.
+      return result.length + 64 < source.length ? result : null;
+    })
+    .catch(() => {
+      variants.delete(key);
+      return null;
+    });
+  if (variants.size >= 12) variants.delete(variants.keys().next().value);
+  variants.set(key, pending);
+
+  return pending;
+}
+
+const serveCoreFrontend = async (ctx: KoaRouter.RouterContext, resourcePath = 'index.html') => {
+  const file = safePath(coreFrontendRoot, resourcePath);
+  const stat = file && fs.statSync(file, { throwIfNoEntry: false });
+
+  if (!stat || !stat.isFile()) return false;
+
+  const ext = path.extname(file);
+  const contentType = mime.contentType(ext);
+  if (contentType) ctx.set('Content-Type', contentType);
+  const compressible = stat.size <= 512 * 1024 && /^\.(html|js|css|svg)$/.test(ext);
+  const accept = ctx.get('Accept-Encoding');
+  const identity = ctx.acceptsEncodings('identity');
+  // Prefer Brotli for browsers listing multiple codecs without weights.
+  const encoding =
+    compressible && accept
+      ? !accept.includes(';') && /(?:^|,)\s*br\s*(?:,|$)/i.test(accept)
+        ? 'br'
+        : ctx.acceptsEncodings('br', 'gzip', 'identity')
+      : identity;
+  const version = [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join('-');
+  ctx.vary('Accept-Encoding');
   ctx.status = 200;
-  ctx.body = fs.createReadStream(filePath);
+  ctx.set('Cache-Control', 'no-cache');
+  ctx.set('ETag', 'W/"' + version + '"');
+  if (encoding && ctx.fresh) {
+    ctx.status = 304;
+    return true;
+  }
 
+  let data: Buffer | null = null;
+  if (encoding && encoding !== 'identity') {
+    data = await compressedAsset(file, version, encoding);
+    if (data) ctx.set('Content-Encoding', encoding);
+  }
+  if (!data && !identity) {
+    ctx.body = '';
+    ctx.status = 406;
+    return true;
+  }
+  ctx.body = data ?? fs.createReadStream(file);
+  ctx.length = data?.length ?? stat.size;
   return true;
 };
 
@@ -420,8 +478,8 @@ const serveStaticResource = async (ctx: KoaRouter.RouterContext, appName: string
   }
 };
 
-router.get('/', ctx => {
-  if (serveCoreFrontend(ctx)) {
+router.get('/', async ctx => {
+  if (await serveCoreFrontend(ctx)) {
     return;
   }
 
@@ -433,10 +491,10 @@ router.get('/', ctx => {
   };
 });
 
-router.get('assets/{*path}', ctx => {
+router.get('assets/{*path}', async ctx => {
   const resourcePath = `assets/${String(ctx.params?.path ?? '')}`;
 
-  if (serveCoreFrontend(ctx, resourcePath)) {
+  if (await serveCoreFrontend(ctx, resourcePath)) {
     return;
   }
 
@@ -448,7 +506,20 @@ router.get('api/console/assets/:id', consoleApi);
 router.post('api/console/hooks/:hookId', consoleApi);
 router.post('api/console/:action', consoleApi);
 
-router.get('api/online', ctx => {
+const panelSession: KoaRouter.IMiddleware = async (ctx, next) => {
+  ctx.set('Cache-Control', 'no-store');
+  try {
+    requireAdmin(ctx.get('Authorization'));
+  } catch (error) {
+    if (!(error instanceof ConsoleError)) throw error;
+    ctx.status = error.status;
+    ctx.body = { code: error.status, message: error.message, data: null };
+    return;
+  }
+  await next();
+};
+
+router.get('api/online', panelSession, ctx => {
   ctx.status = 200;
   ctx.body = {
     code: 200,
@@ -460,7 +531,7 @@ router.get('api/online', ctx => {
   };
 });
 
-router.get('api/runtime/apps', ctx => {
+router.get('api/runtime/apps', panelSession, ctx => {
   const status = String(ctx.query?.status ?? '').trim() as RuntimeAppStatus | '';
   const data = listRuntimeApps().filter(item => {
     if (!status) {
@@ -478,7 +549,7 @@ router.get('api/runtime/apps', ctx => {
   };
 });
 
-router.get('api/runtime/apps/:app', ctx => {
+router.get('api/runtime/apps/:app', panelSession, ctx => {
   const appName = ctx.params.app;
   const runtimeApp = getRuntimeApp(appName);
 

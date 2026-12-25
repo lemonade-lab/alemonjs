@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef } from 'preact/hooks';
 import { resolveAPIUrl } from '@/api/runtime';
 import type { ReplyCanvas } from '@/api/console';
 import { useConsole } from './shared';
@@ -13,7 +13,7 @@ export function VariableText({ text, update, label }: { text: string; update: (t
     <div>
       <label>
         {label}
-        <textarea rows={3} maxLength={4000} placeholder='输入要发送的消息' ref={input} value={text} onChange={e => update(e.target.value)} />
+        <textarea rows={3} maxLength={4000} placeholder='输入要发送的消息' ref={input} value={text} onInput={e => update(e.currentTarget.value)} />
       </label>
       <select
         aria-label='插入变量'
@@ -21,7 +21,7 @@ export function VariableText({ text, update, label }: { text: string; update: (t
         value=''
         onChange={e => {
           const el = input.current!;
-          const code = '{{' + e.target.value + '}}';
+          const code = '{{' + e.currentTarget.value + '}}';
           const caret = el.selectionStart + code.length;
           update(text.slice(0, el.selectionStart) + code + text.slice(el.selectionEnd));
           requestAnimationFrame(() => {
@@ -52,9 +52,9 @@ export function SampleFields({ values, update }: { values: Samples; update: (nex
         <label key={v.key}>
           {v.title}
           {v.key === 'help.commands' ? (
-            <textarea rows={4} value={values[v.key]} maxLength={16000} onChange={e => update({ ...values, [v.key]: e.target.value })} />
+            <textarea rows={4} value={values[v.key]} maxLength={16000} onInput={e => update({ ...values, [v.key]: e.currentTarget.value })} />
           ) : (
-            <input value={values[v.key]} maxLength={1000} onChange={e => update({ ...values, [v.key]: e.target.value })} />
+            <input value={values[v.key]} maxLength={1000} onInput={e => update({ ...values, [v.key]: e.currentTarget.value })} />
           )}
         </label>
       ))}

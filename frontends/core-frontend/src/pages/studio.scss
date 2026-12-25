@@ -20,9 +20,9 @@
 .block,
 .samples {
   border-radius: 12px;
-  background: #f8faf9;
+  background: var(--page);
   padding: 14px;
-  border: 1px solid #dde6e2;
+  border: 1px solid var(--rail);
   min-width: 0;
 }
 .block {
@@ -39,13 +39,13 @@
   gap: 4px;
 }
 .designCall {
-  background: #e7f2ed;
-  color: #145c47;
-  border: 1px solid #bedace;
+  background: var(--active);
+  color: var(--accent);
+  border: 1px solid var(--hover);
   font-weight: 600;
 }
 .varPick {
-  color: #176950;
+  color: var(--accent);
   font-size: 13px;
   max-width: 100%;
 }
@@ -57,7 +57,7 @@
 .samples summary {
   cursor: pointer;
   font-weight: 600;
-  color: #165c48;
+  color: var(--accent);
 }
 .samples label {
   display: block;
@@ -72,19 +72,25 @@
   margin-top: 4px;
   min-width: 0;
 }
-.studio {
+.studio[open] {
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
   position: fixed;
   inset: 0;
   z-index: 8;
-  background: white;
+  background: var(--page);
   display: flex;
   flex-direction: column;
-  color: #213630;
+  color: var(--ink);
 }
 .studio header {
   padding: 14px 22px;
   margin: 0;
-  border-bottom: 1px solid #dde4e2;
+  border-bottom: 1px solid var(--rail);
 }
 .workspace {
   display: grid;
@@ -103,15 +109,15 @@
   font-size: 14px;
 }
 .tools {
-  border-right: 1px solid #d9e0de;
+  border-right: 1px solid var(--rail);
 }
 .inspector {
-  border-left: 1px solid #d9e0de;
+  border-left: 1px solid var(--rail);
 }
 .inspector section {
   display: grid;
   gap: 12px;
-  border-block: 1px solid #dde6e2;
+  border-block: 1px solid var(--rail);
   padding: 16px 0;
 }
 .inspector .samples {
@@ -131,7 +137,7 @@
 }
 .inspector label {
   font-size: 13px;
-  color: #466058;
+  color: var(--dim);
   min-width: 0;
 }
 .layers {
@@ -145,9 +151,7 @@
   text-align: left;
 }
 .layers button.selected {
-  border-color: #7baf9b;
-  color: #125e48;
-  background: #eaf5f0;
+  background: var(--active);
 }
 .layers span {
   overflow: hidden;
@@ -162,7 +166,7 @@
 }
 .stage {
   min-width: 0;
-  background: #eff3f1 radial-gradient(#cddad5 0.8px, transparent 1px) 0 0 /16px 16px;
+  background: var(--field) radial-gradient(var(--hover) 0.8px, transparent 1px) 0 0 /16px 16px;
   display: flex;
   flex-direction: column;
   justify-content: center;
@@ -190,11 +194,11 @@
   outline: none;
 }
 .surface .hit:hover {
-  outline: 1px dashed #57aa91;
+  outline: 1px dashed var(--accent);
 }
 .surface .chosen,
 .surface .chosen:hover {
-  outline: 2px solid #269575;
+  outline: 2px solid var(--accent);
 }
 .hit i {
   position: absolute;
@@ -202,8 +206,8 @@
   height: 12px;
   bottom: -6px;
   right: -6px;
-  background: white;
-  border: 2px solid #269575;
+  background: var(--page);
+  border: 2px solid var(--accent);
   border-radius: 4px;
   cursor: nwse-resize;
 }
@@ -223,10 +227,10 @@
   top: -32px;
   pointer-events: auto;
   font-size: 13px;
-  color: #176950;
+  color: var(--accent);
 }
 .renderStatus {
-  background: #122a25e3;
+  background: #27231eeb;
   color: #fff;
   position: absolute;
   top: 0;
@@ -238,9 +242,6 @@
 }
 .stage .renderStatus {
   top: -38px;
-}
-.toast {
-  z-index: 12;
 }
 @media (max-width: 1000px) {
   .workspace {

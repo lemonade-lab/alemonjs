@@ -1,3 +1,4 @@
+import { consoleSession } from './console-session.mjs';
 import assert from 'node:assert/strict';
 import { test, after } from 'node:test';
 import { mkdtempSync, readFileSync, writeFileSync, rmSync, mkdirSync } from 'node:fs';
@@ -11,7 +12,7 @@ import YAML from 'yaml';
 
 const dir = mkdtempSync(join(tmpdir(), 'alemon-console-'));
 const file = (process.env.CFG_PATH = join(dir, 'legacy.yaml'));
-const token = (process.env.ALEMONJS_CONSOLE_TOKEN = 'console-test-only-local');
+const token = await consoleSession();
 writeFileSync(file, '# keep\nlegacy: { nested: private-value }\napps: [one, two]\nprocessor:\n  repeated_user_time: 0\n');
 const { getConfig, shutdownLogger, ChildrenApp, Router, onProcessor } = await import('alemonjs');
 const { default: router } = await import('../lib/application/runtime/http/routers/router.js');
@@ -42,9 +43,7 @@ async function request(action = 'state', input, expected = 200, auth = token) {
 }
 test('authorization, schema whitelist, external edits and comment preservation', async () => {
   await request('state', undefined, 401, 'fake');
-  delete process.env.ALEMONJS_CONSOLE_TOKEN;
-  await request('state', undefined, 403);
-  process.env.ALEMONJS_CONSOLE_TOKEN = token;
+  await request('state', undefined, 401, '');
   const initial = await request();
   assert(!JSON.stringify(initial).includes('private-value'));
   await request('config', { language: 'invalid' }, 400);
@@ -916,12 +915,7 @@ test('member flows, avatar rendering, ordered multi-condition branches, delay an
   assert.equal(await post(first.secret, { nested: {} }), 400);
   const second = await request('rotate-hook', { id: 'notify' });
   assert.equal(await post(first.secret), 401);
-  delete process.env.ALEMONJS_CONSOLE_TOKEN;
-  try {
-    assert.equal(await post(second.secret), 202);
-  } finally {
-    process.env.ALEMONJS_CONSOLE_TOKEN = token;
-  }
+  assert.equal(await post(second.secret), 202);
   await wait(60);
   assert.equal(sent[2]?.target.targetId, 'fixed');
   assert.equal(sent[2].params.format[0].value, '通知 完成');

@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type PointerEvent, type CSSProperties } from 'react';
+import type { JSX } from 'preact';
+import { useRef, useState } from 'preact/hooks';
 import type { ReplyCanvas, CanvasLayer } from '@/api/console';
 import { VariableText, CanvasPreview, SampleFields, type Samples } from './CanvasPreview';
-import { Gallery, Upload } from './shared';
+import { Gallery, Upload, useModal } from './shared';
 
 type Bounds = Pick<CanvasLayer, 'x' | 'y' | 'width' | 'height'>;
 const text = (
@@ -120,9 +121,9 @@ function Numeric({ title, value, onChange, min = 0, max = 2000 }: { title: strin
         value={draft ?? value}
         min={min}
         max={max}
-        onChange={e => {
-          set(e.target.value);
-          if (e.target.value !== '' && Number(e.target.value) >= min) onChange(clamp(Number(e.target.value), max, min));
+        onInput={e => {
+          set(e.currentTarget.value);
+          if (e.currentTarget.value !== '' && Number(e.currentTarget.value) >= min) onChange(clamp(Number(e.currentTarget.value), max, min));
         }}
         onBlur={() => set(null)}
       />
@@ -177,7 +178,7 @@ export function Designer({
     commit({ ...canvas, layers: next });
     choose(selected + step);
   }
-  function down(e: PointerEvent<HTMLButtonElement>, index: number) {
+  function down(e: JSX.TargetedPointerEvent<HTMLButtonElement>, index: number) {
     e.preventDefault();
     e.currentTarget.setPointerCapture(e.pointerId);
     choose(index);
@@ -205,16 +206,18 @@ export function Designer({
     }
     drag.current = null;
   }
-  useEffect(() => {
-    const old = document.body.style.overflow;
-    document.body.style.overflow = 'hidden';
-    return () => {
-      document.body.style.overflow = old;
-    };
-  }, []);
+  const ref = useModal();
   const start = { x: 25, y: 35, width: width - 50, height: Math.round(height / 3) };
   return (
-    <div className='studio' role='dialog' aria-label='图片设计器' aria-modal='true'>
+    <dialog
+      ref={ref}
+      className='studio'
+      aria-label='图片设计器'
+      onCancel={e => {
+        e.preventDefault();
+        cancel();
+      }}
+    >
       <header className='row'>
         <div>
           <h2>图片设计器</h2>
@@ -307,7 +310,12 @@ export function Designer({
             ref={surface}
             className='surface'
             style={
-              { aspectRatio: width + '/' + height, background: canvas.background, '--ratio': width / height, '--canvas-width': width + 'px' } as CSSProperties
+              {
+                aspectRatio: width + '/' + height,
+                background: canvas.background,
+                '--ratio': width / height,
+                '--canvas-width': width + 'px'
+              } as JSX.CSSProperties
             }
           >
             <CanvasPreview canvas={canvas} values={values} download />
@@ -320,7 +328,7 @@ export function Designer({
                 onPointerMove={pointer}
                 onPointerUp={release}
                 onPointerCancel={release}
-                onDoubleClick={() => document.querySelector<HTMLTextAreaElement>('.inspector textarea')?.focus()}
+                onDblClick={() => document.querySelector<HTMLTextAreaElement>('.inspector textarea')?.focus()}
                 style={{
                   left: (l.x / width) * 100 + '%',
                   top: (l.y / height) * 100 + '%',
@@ -337,7 +345,7 @@ export function Designer({
         <aside className='inspector'>
           <div className='row'>
             <b>画布</b>
-            <input aria-label='背景颜色' type='color' value={canvas.background} onChange={e => commit({ ...canvas, background: e.target.value })} />
+            <input aria-label='背景颜色' type='color' value={canvas.background} onInput={e => commit({ ...canvas, background: e.currentTarget.value })} />
           </div>
           <div className='numeric'>
             <Numeric title='画布宽' min={200} max={1600} value={width} onChange={width => resize({ width })} />
@@ -363,7 +371,9 @@ export function Designer({
                 <b>
                   {labels[layer.type]} · {selected + 1}
                 </b>
-                {layer.type !== 'image' && <input aria-label='图层颜色' type='color' value={layer.color} onChange={e => patch({ color: e.target.value })} />}
+                {layer.type !== 'image' && (
+                  <input aria-label='图层颜色' type='color' value={layer.color} onInput={e => patch({ color: e.currentTarget.value })} />
+                )}
               </div>
               {layer.type === 'text' ? (
                 <>
@@ -372,7 +382,7 @@ export function Designer({
                     <Numeric title='字号' min={10} max={160} value={layer.size} onChange={size => patch({ size })} />
                     <label>
                       对齐
-                      <select value={layer.align} onChange={e => patch({ align: e.target.value as 'left' | 'center' | 'right' })}>
+                      <select value={layer.align} onChange={e => patch({ align: e.currentTarget.value as 'left' | 'center' | 'right' })}>
                         <option value='left'>居左</option>
                         <option value='center'>居中</option>
                         <option value='right'>居右</option>
@@ -382,14 +392,14 @@ export function Designer({
                   <div className='numeric'>
                     <label>
                       字体
-                      <select value={layer.font ?? 'sans'} onChange={e => patch({ font: e.target.value as 'sans' | 'serif' | 'mono' })}>
+                      <select value={layer.font ?? 'sans'} onChange={e => patch({ font: e.currentTarget.value as 'sans' | 'serif' | 'mono' })}>
                         <option value='sans'>无衬线</option>
                         <option value='serif'>衬线</option>
                         <option value='mono'>等宽</option>
                       </select>
                     </label>
                     <label style={{ alignSelf: 'end', paddingBottom: 6 }}>
-                      <input type='checkbox' checked={layer.bold} onChange={e => patch({ bold: e.target.checked })} /> 粗体
+                      <input type='checkbox' checked={layer.bold} onInput={e => patch({ bold: e.currentTarget.checked })} /> 粗体
                     </label>
                   </div>
                 </>
@@ -408,7 +418,7 @@ export function Designer({
                   {layer.type === 'image' && (
                     <label>
                       适配
-                      <select value={layer.fit} onChange={e => patch({ fit: e.target.value as 'cover' | 'contain' })}>
+                      <select value={layer.fit} onChange={e => patch({ fit: e.currentTarget.value as 'cover' | 'contain' })}>
                         <option value='contain'>完整显示</option>
                         <option value='cover'>铺满裁剪</option>
                       </select>
@@ -456,6 +466,6 @@ export function Designer({
           <SampleFields values={values} update={sample} />
         </aside>
       </div>
-    </div>
+    </dialog>
   );
 }

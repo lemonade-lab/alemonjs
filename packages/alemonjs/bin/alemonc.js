@@ -10,9 +10,11 @@ import { publish } from './publish.js';
 import { branch } from './branch.js';
 import { inspectConfig } from './config.js';
 import { Command } from 'commander';
+import { createRequire } from 'node:module';
+const { version } = createRequire(import.meta.url)('../package.json');
 const program = new Command();
 
-program.name('alemonc').description('CLI to some alemonc actions and scripts').version('1.0.0');
+program.name('alemonc').description('CLI to some alemonc actions and scripts').version(version);
 
 const config = program.command('config').description('检查消息访问配置');
 const configPath = process.env.CFG_PATH || 'alemon.config.yaml';

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from 'react';
+import { useVisiblePoll } from './useVisiblePoll';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import { admin, type MessageTrace, type TestReply } from '@/api/console';
 import { Picture, useConsole } from './shared';
 import './debug.scss';
@@ -91,7 +92,7 @@ export function Simulator({ initial }: { initial: string }) {
         <div className='fieldgrid'>
           <label>
             会话
-            <select value={identity.scope} onChange={e => set({ ...identity, scope: e.target.value })}>
+            <select value={identity.scope} onChange={e => set({ ...identity, scope: e.currentTarget.value })}>
               <option value='group'>群聊</option>
               <option value='channel'>频道</option>
               <option value='private'>私聊</option>
@@ -103,17 +104,17 @@ export function Simulator({ initial }: { initial: string }) {
               <input
                 disabled={identity.scope === 'private' && k === 'channelId'}
                 value={identity[k]}
-                onChange={e => set({ ...identity, [k]: e.target.value })}
+                onInput={e => set({ ...identity, [k]: e.currentTarget.value })}
               />
             </label>
           ))}
         </div>
         <label>
-          <input type='checkbox' checked={identity.mention} onChange={e => set({ ...identity, mention: e.target.checked })} /> 已 @机器人
+          <input type='checkbox' checked={identity.mention} onInput={e => set({ ...identity, mention: e.currentTarget.checked })} /> 已 @机器人
         </label>
         {state.testPlugins.length > 0 && (
           <label className='warn'>
-            <input type='checkbox' checked={identity.execute} onChange={e => set({ ...identity, execute: e.target.checked })} /> 执行业务处理器（
+            <input type='checkbox' checked={identity.execute} onInput={e => set({ ...identity, execute: e.currentTarget.checked })} /> 执行业务处理器（
             {state.testPlugins.join('、')}），可能写入数据库或调用外部服务
           </label>
         )}
@@ -188,7 +189,7 @@ export function Simulator({ initial }: { initial: string }) {
               value={text}
               maxLength={2000}
               disabled={pending}
-              onChange={e => input(e.target.value)}
+              onInput={e => input(e.currentTarget.value)}
             />
             <button className='primary' disabled={pending || !text.trim()}>
               {pending ? '处理中…' : '发送测试'}
@@ -227,7 +228,7 @@ export function Traces() {
         fail('');
       }
     } catch (e) {
-      fail(e instanceof Error ? e.message : '读取失败');
+      if (version === seq.current) fail(e instanceof Error ? e.message : '读取失败');
     } finally {
       if (action !== 'list') pending(false);
     }
@@ -236,11 +237,7 @@ export function Traces() {
     void load();
   }, [token]);
   const active = data.until > Date.now();
-  useEffect(() => {
-    if (!active || busy) return;
-    const timer = setInterval(() => void load(), 3000);
-    return () => clearInterval(timer);
-  }, [active, busy]);
+  useVisiblePoll(active && !busy, 5000, () => load());
   const traces = data.traces.filter(
     t => (!silent || !t.delivered) && [t.messageId, t.platform, t.summary, ...t.steps.map(s => s.app)].join(' ').toLowerCase().includes(query.toLowerCase())
   );
@@ -268,9 +265,9 @@ export function Traces() {
       <div className='debugGrid'>
         <section className='card'>
           <div className='row'>
-            <input type='search' placeholder='消息 ID、平台、应用或原因' value={query} onChange={e => search(e.target.value)} />
+            <input type='search' placeholder='消息 ID、平台、应用或原因' value={query} onInput={e => search(e.currentTarget.value)} />
             <label>
-              <input type='checkbox' checked={silent} onChange={e => filter(e.target.checked)} /> 仅未回复
+              <input type='checkbox' checked={silent} onInput={e => filter(e.currentTarget.checked)} /> 仅未回复
             </label>
           </div>
           {!traces.length && <p className='empty'>{active ? '等待匹配的消息…' : '暂无匹配记录'}</p>}

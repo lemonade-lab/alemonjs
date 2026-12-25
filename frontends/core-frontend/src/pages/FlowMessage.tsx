@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { createPortal } from 'react-dom';
+import { useState } from 'preact/hooks';
 import type { FlowSample, Operation, ReplyBlock, ReplyCanvas, State } from '@/api/console';
 import { ConsoleContext, Dialog, useConsole } from './shared';
 import { BlockList, MessagePreview } from './BlockList';
@@ -25,7 +24,7 @@ export function ResultSample({ title, example, value, change }: { title: string;
   const raw = (
     <label>
       模拟返回 · {title}
-      <input maxLength={2000} value={value} onChange={e => change(e.target.value)} />
+      <input maxLength={2000} value={value} onInput={e => change(e.currentTarget.value)} />
     </label>
   );
   if (!keys.length) return raw;
@@ -52,12 +51,12 @@ export function ResultSample({ title, example, value, change }: { title: string;
           <label key={key}>
             {key}
             {typeof schema[key] === 'boolean' ? (
-              <select value={String(fields[key])} onChange={e => update(key, e.target.value)}>
+              <select value={String(fields[key])} onChange={e => update(key, e.currentTarget.value)}>
                 <option>true</option>
                 <option>false</option>
               </select>
             ) : (
-              <input value={String(fields[key] ?? '')} onChange={e => update(key, e.target.value)} />
+              <input value={String(fields[key] ?? '')} onInput={e => update(key, e.currentTarget.value)} />
             )}
           </label>
         ))}
@@ -146,7 +145,7 @@ function Compose({ node, context, apply, close }: { node: Send; context: DraftDa
             workflow
           />
         </div>
-        <div className='row footer'>
+        <div className='row footer saveBar'>
           <small>{valid ? '应用到当前草稿，保存任务后生效。' : '请补全消息块，当前触发器须有发送者才能 @。'}</small>
           <button
             className='primary'
@@ -202,13 +201,13 @@ export function FlowMessage({ node, context, apply }: { node: Send; context: Dra
           rows={2}
           placeholder='输入消息，可使用 {{result}}'
           value={node.text ?? ''}
-          onChange={e => apply({ ...node, text: e.target.value })}
+          onInput={e => apply({ ...node, text: e.currentTarget.value })}
         />
       )}
       <button className='designCall' onClick={() => edit(true)}>
         编辑图文{node.blocks ? ' · ' + node.blocks.length + ' 块' : ''} ↗
       </button>
-      {editing && createPortal(<Compose node={node} context={context} apply={apply} close={() => edit(false)} />, document.body)}
+      {editing && <Compose node={node} context={context} apply={apply} close={() => edit(false)} />}
     </>
   );
 }

@@ -4,7 +4,6 @@ import type { FlowPart } from '../../../types/workflow.js';
 import { Format } from '../../format/message-format.js';
 import { Media } from '../../media.js';
 import { assetFile, assetPattern, check } from './storage.js';
-import { renderCanvas } from './render.js';
 import { substitute, type Values } from './variables.js';
 
 // Render once in message order. Only a dry run retains the display payload.
@@ -62,6 +61,7 @@ export async function composeBlocks(
       }
       case 'canvas': {
         try {
+          const { renderCanvas } = await import('./render.js');
           const { png, clipped, directoryClipped } = await renderCanvas(block.canvas, values, options.avatar);
 
           if (options.preview) {

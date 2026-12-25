@@ -11,10 +11,10 @@
     min-width: 0;
   }
   .wfBar {
-    background: white;
+    background: var(--page);
     padding: 16px;
     border-radius: 16px 16px 0 0;
-    border: 1px solid #dae4df;
+    border: 1px solid var(--rail);
   }
   .wfBar > input {
     font-weight: 600;
@@ -23,10 +23,10 @@
   }
   .wfBoard {
     padding: 20px;
-    border: 1px solid #dae4df;
+    border: 1px solid var(--rail);
     border-top: none;
     border-radius: 0 0 16px 16px;
-    background: radial-gradient(#d3dfd9 1px, transparent 1px) 0 0/15px 15px, #eff5f2;
+    background: radial-gradient(var(--hover) 1px, transparent 1px) 0 0/15px 15px, var(--field);
   }
   .wfList {
     margin-top: 14px;
@@ -41,7 +41,7 @@
     flex-direction: column;
     gap: 12px;
   }
-  aside {
+  .wfBody > aside {
     padding: 18px;
     position: sticky;
     top: 14px;
@@ -57,7 +57,7 @@
   details summary {
     font-size: 14px;
     cursor: pointer;
-    color: #276e58;
+    color: var(--accent);
   }
   details[open] summary {
     margin-bottom: 10px;
@@ -97,12 +97,11 @@
     grid-template-columns: 1.3fr 1fr 1fr;
   }
   .wfNode {
-    background: white;
+    background: var(--page);
     padding: 15px;
     border-radius: 13px;
-    border: 1px solid #d5e0db;
+    border: 1px solid var(--rail);
     position: relative;
-    box-shadow: 0 3px 5px #26352e05;
   }
   .wfNode > .row strong {
     display: flex;
@@ -133,13 +132,13 @@
   }
   .wfFork > div {
     padding: 10px;
-    background: #eef7f1;
+    background: var(--ok);
     border-radius: 10px;
-    color: #226341;
+    color: var(--good);
   }
   .wfFork > div + div {
-    background: #fcf4e8;
-    color: #8d6021;
+    background: var(--active);
+    color: var(--accent);
   }
   .wfFork b {
     display: block;
@@ -148,7 +147,7 @@
   }
   .wfFork .wfNode {
     padding: 10px;
-    color: #192925;
+    color: var(--ink);
   }
   .wfNode:not(.wfStart),
   .wfEnd,
@@ -162,7 +161,7 @@
     content: '';
     height: 23px;
     width: 2px;
-    background: #a3bcb0;
+    background: var(--hover);
     position: absolute;
     bottom: 100%;
     left: 50%;
@@ -180,13 +179,13 @@
     width: max-content;
     margin-inline: auto;
     border-radius: 20px;
-    background: #d7e5de;
+    background: var(--rail);
     padding: 4px 16px;
-    color: #48645a;
+    color: var(--dim);
     font-size: 13px;
   }
   .wfResult {
-    border-top: 1px solid #dde8e2;
+    border-top: 1px solid var(--rail);
     padding-top: 12px;
     font-size: 14px;
     overflow-wrap: anywhere;
@@ -197,17 +196,17 @@
   .wfStep {
     margin: 9px 0;
     padding: 8px 11px;
-    background: #edf7f2;
+    background: var(--ok);
     border-left: 3px solid #308968;
     border-radius: 6px;
   }
   .wfStep.skip {
-    background: #f3f5f6;
-    border-color: #bcc5c9;
-    color: #63706b;
+    background: var(--page);
+    border-color: var(--hover);
+    color: var(--dim);
   }
   .wfStep.error {
-    background: #fff2ef;
+    background: var(--err);
     border-color: #ce5a42;
   }
   .wfStep p {
@@ -218,7 +217,7 @@
     .wfBody {
       grid-template-columns: 100%;
     }
-    aside {
+    .wfBody > aside {
       position: static;
       max-height: none;
     }
@@ -250,7 +249,7 @@
   min-width: 0;
 }
 .wfParts span {
-  background: #f4f7f6;
+  background: var(--page);
   padding: 5px 9px;
   font-size: 13px;
   border-radius: 7px;
@@ -259,8 +258,8 @@
   white-space: nowrap;
 }
 .wfBubble {
-  background: white;
-  border: 1px solid #dae4df;
+  background: var(--page);
+  border: 1px solid var(--rail);
   border-radius: 12px 12px 12px 3px;
   padding: 10px;
   margin-top: 8px;
@@ -284,7 +283,7 @@
 .wfSample {
   display: grid;
   gap: 8px;
-  border-top: 1px solid #e2e7e6;
+  border-top: 1px solid var(--rail);
   padding-top: 10px;
   font-size: 13px;
   overflow-wrap: anywhere;
@@ -305,7 +304,7 @@
   gap: 10px;
 }
 .wf .wfHook {
-  background: white;
+  background: var(--page);
   padding: 12px;
   border-radius: 12px;
   margin-top: 10px;
@@ -329,8 +328,8 @@
   padding: 15px;
 }
 .wf .wfFork.multi > div:not(:first-child):not(:last-child) {
-  background: #eef4fc;
-  color: #244d74;
+  background: var(--field);
+  color: var(--link);
 }
 @media (max-width: 640px) {
   .wf .wfTests .wfCompare {

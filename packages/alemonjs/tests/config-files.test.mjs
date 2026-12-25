@@ -1,3 +1,4 @@
+import { consoleSession } from './console-session.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -14,7 +15,7 @@ test('fragment precedence, console transfers, write-back and live changes', asyn
   const main = (process.env.CFG_PATH = join(dir, 'alemon.config.yaml'));
   const part = join(dir, 'alemon.config.one.yaml');
   const override = join(dir, 'alemon.config.zz.yaml');
-  const token = (process.env.ALEMONJS_CONSOLE_TOKEN = 'config-local-test-only');
+  const token = await consoleSession();
   writeFileSync(part, '# plugin\none: { token: original, list: [1,2] }\n');
   const cfg = getConfig();
   const server = new Koa().use(router.routes()).listen(0, '127.0.0.1');

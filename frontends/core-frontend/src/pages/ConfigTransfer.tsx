@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState } from 'preact/hooks';
 import { admin, type Plugin } from '@/api/console';
 import { Dialog, useConsole } from './shared';
 
@@ -71,7 +71,7 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
           value={name}
           disabled={disabled}
           onChange={e => {
-            select(e.target.value);
+            select(e.currentTarget.value);
             setError('');
           }}
         >
@@ -176,7 +176,7 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
                         type='checkbox'
                         disabled={disabled}
                         checked={chosen.includes(key)}
-                        onChange={event => setChosen(event.target.checked ? [...chosen, key] : chosen.filter(item => item !== key))}
+                        onInput={event => setChosen(event.currentTarget.checked ? [...chosen, key] : chosen.filter(item => item !== key))}
                       />
                       <span>{key}</span>
                     </label>
@@ -247,7 +247,7 @@ function BatchSection({ action, apps, disabled }: { action: 'split' | 'merge'; a
                   type='checkbox'
                   disabled={disabled}
                   checked={selected.includes(name)}
-                  onChange={event => setSelected(event.target.checked ? [...selected, name] : selected.filter(key => key !== name))}
+                  onInput={event => setSelected(event.currentTarget.checked ? [...selected, name] : selected.filter(key => key !== name))}
                 />
                 <span>
                   {name}

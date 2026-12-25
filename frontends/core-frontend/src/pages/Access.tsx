@@ -1,71 +1,33 @@
-import { useEffect, useState } from 'react';
+import { Theme } from './Theme';
+import { useEffect, useState } from 'preact/hooks';
 import { admin, type State } from '@/api/console';
 import { Dialog } from './shared';
+import './access.scss';
 
-const labels = { password: '密码登录', code: '临时登录', token: '管理令牌' };
-type Method = keyof typeof labels;
-export type Session = { token: string; method: Method; remainingMs: number };
+export type Session = { token: string; method: 'code' | 'password'; remainingMs: number };
 
-export function Access({
-  session,
-  close,
-  enter,
-  changed
-}: {
-  session?: Session;
-  close: () => void;
-  enter: (session: Session, state: State) => void;
-  changed: () => void;
-}) {
-  const [method, select] = useState<Method>('password');
+export function PasswordDialog({ session, close, changed }: { session: Session; close: () => void; changed: () => void }) {
   const [value, setValue] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, confirm] = useState('');
   const [error, fail] = useState('');
-  const [id, issued] = useState('');
-  const [seconds, countdown] = useState(0);
   const [busy, pending] = useState(false);
-  useEffect(() => {
-    if (!seconds) return;
-    const timer = setTimeout(() => countdown(seconds - 1), 1000);
-    return () => clearTimeout(timer);
-  }, [seconds]);
-  function switchTo(next: Method) {
-    select(next);
-    setValue('');
-    fail('');
-  }
-  async function submit(requestCode = false) {
+  async function submit() {
     pending(true);
     fail('');
     try {
-      if (session) {
-        if (password !== confirmation) throw Error('两次输入的新密码不一致');
-        await admin(session.token, 'auth-password', '', { value, password });
-        changed();
-      } else if (requestCode) {
-        const result = await admin<{ id: string }>('', 'auth-code', '', {});
-        issued(result.id);
-        setValue('');
-        countdown(30);
-      } else {
-        const result = await admin<Session>('', 'auth-login', '', { method, id, value });
-        try {
-          enter(result, await admin(result.token));
-        } catch (error) {
-          void admin(result.token, 'auth-logout', '', {}).catch(() => {});
-          throw error;
-        }
-      }
+      if (password !== confirmation) throw Error('两次输入的新密码不一致');
+      await admin(session.token, 'auth-password', '', { value, password });
+      changed();
     } catch (e) {
-      fail(e instanceof Error ? e.message : '请求失败');
+      fail(e instanceof Error ? e.message : '保存失败');
     } finally {
       pending(false);
     }
   }
   return (
     <Dialog
-      title={session ? '设置固定密码' : '管理登录'}
+      title={session.method === 'code' ? '设置固定密码' : '修改密码'}
       close={() => {
         if (!busy) close();
       }}
@@ -77,90 +39,181 @@ export function Access({
           if (!busy) void submit();
         }}
       >
-        {session ? (
-          <>
-            <p>保存后所有管理会话将退出，请用新密码重新登录。忘记密码时可通过临时登录重置。</p>
-            {session.method === 'password' && (
-              <label>
-                当前密码
-                <input required type='password' autoComplete='current-password' value={value} onChange={e => setValue(e.target.value)} />
-              </label>
-            )}
-            <label>
-              新密码
-              <input
-                required
-                minLength={12}
-                maxLength={128}
-                placeholder='12–128 个字符'
-                type='password'
-                autoComplete='new-password'
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-              />
-            </label>
-            <label>
-              确认新密码
-              <input required type='password' autoComplete='new-password' value={confirmation} onChange={e => confirm(e.target.value)} />
-            </label>
-          </>
-        ) : (
-          <>
-            <div className='access-methods'>
-              {(Object.keys(labels) as Method[]).map(m => (
-                <button type='button' key={m} disabled={busy} aria-pressed={method === m} onClick={() => switchTo(m)}>
-                  {labels[m]}
-                </button>
-              ))}
-            </div>
-            {method === 'code' ? (
-              <>
-                <p>点击获取后，在运行机器人的终端查看验证码。临时访问有效期为 30 分钟，登录后可设置或重置固定密码。</p>
-                <button type='button' disabled={busy || seconds > 0} onClick={() => void submit(true)}>
-                  {seconds ? seconds + ' 秒后可重新获取' : id ? '重新获取验证码' : '获取验证码'}
-                </button>
-                {id && <small role='status'>请查看终端请求 {id.slice(0, 6)}，验证码 5 分钟内有效。</small>}
-                <label>
-                  终端验证码
-                  <input
-                    required
-                    inputMode='numeric'
-                    pattern='[0-9]{8}'
-                    maxLength={8}
-                    autoComplete='one-time-code'
-                    placeholder='8 位数字'
-                    value={value}
-                    onChange={e => setValue(e.target.value)}
-                  />
-                </label>
-              </>
-            ) : (
-              <label>
-                {method === 'token' ? '管理令牌' : '固定密码'}
-                <input
-                  key={method}
-                  required
-                  autoFocus
-                  type='password'
-                  placeholder={method === 'token' ? 'ALEMONJS_CONSOLE_TOKEN' : '请输入固定密码'}
-                  autoComplete={method === 'token' ? 'off' : 'current-password'}
-                  value={value}
-                  onChange={e => setValue(e.target.value)}
-                />
-              </label>
-            )}
-          </>
+        <p>保存后所有管理会话将退出。忘记密码时，可通过验证登录重新设置。</p>
+        {session.method === 'password' && (
+          <label>
+            当前密码
+            <input required type='password' autoComplete='current-password' value={value} onInput={e => setValue(e.currentTarget.value)} />
+          </label>
         )}
+        <label>
+          新密码
+          <input
+            required
+            minLength={12}
+            maxLength={128}
+            placeholder='12–128 个字符'
+            type='password'
+            autoComplete='new-password'
+            value={password}
+            onInput={e => setPassword(e.currentTarget.value)}
+          />
+        </label>
+        <label>
+          确认新密码
+          <input required type='password' autoComplete='new-password' value={confirmation} onInput={e => confirm(e.currentTarget.value)} />
+        </label>
+
         {error && <div role='alert'>{error}</div>}
-        <button className='primary' disabled={busy || (!session && method === 'code' && !id)}>
-          {busy ? '处理中…' : session ? '保存密码并退出' : '登录'}
+        <button className='primary' disabled={busy}>
+          {busy ? '保存中…' : '保存密码并退出'}
         </button>
-        {!session && method === 'password' && (
-          <button type='button' disabled={busy} onClick={() => switchTo('code')}>
-            首次使用或忘记密码？临时登录
-          </button>
-        )}
       </form>
     </Dialog>
+  );
+}
+export function Login({ message, enter }: { message: string; enter: (session: Session, state: State) => void }) {
+  const [hasPassword, configured] = useState<boolean>();
+  const [codeMode, switchMode] = useState(false);
+  const [value, setValue] = useState('');
+  const [id, issued] = useState('');
+  const [seconds, countdown] = useState(0);
+  const [error, fail] = useState('');
+  const [busy, pending] = useState(false);
+  const [attempt, retry] = useState(0);
+  useEffect(() => {
+    let active = true;
+    fail('');
+    admin<{ hasPassword: boolean }>('', 'auth-options', '', {})
+      .then(result => {
+        if (!active) return;
+        switchMode(!result.hasPassword);
+        configured(result.hasPassword);
+      })
+      .catch(() => {
+        if (active) fail('无法读取登录方式，请检查服务连接。');
+      });
+    return () => {
+      active = false;
+    };
+  }, [attempt]);
+  useEffect(() => {
+    if (!seconds) return;
+    const timer = setTimeout(() => countdown(seconds - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [seconds]);
+  async function submit(requestCode = false) {
+    pending(true);
+    fail('');
+    try {
+      if (requestCode) {
+        const result = await admin<{ id: string }>('', 'auth-code', '', {});
+        issued(result.id);
+        setValue('');
+        countdown(30);
+        return;
+      }
+      const result = await admin<Session>('', 'auth-login', '', codeMode ? { method: 'code', id, value } : { method: 'password', value });
+      try {
+        enter(result, await admin(result.token));
+      } catch (e) {
+        void admin(result.token, 'auth-logout', '', {}).catch(() => {});
+        throw e;
+      }
+    } catch (e) {
+      fail(e instanceof Error ? e.message : '登录失败，请重试');
+    } finally {
+      pending(false);
+    }
+  }
+  return (
+    <div className='access-page'>
+      <Theme />
+      <section className='access-intro'>
+        <div className='access-brand'>
+          <img src='./assets/lemon.svg' alt='' width='37' height='37' />
+          ALemonJS
+        </div>
+        <div className='access-copy'>
+          <h1>机器人管理面板</h1>
+          <p>管理插件与指令，设计图文回复，编排自动化工作流。</p>
+          <img className='access-art' src='./assets/console-bot.svg' alt='' />
+        </div>
+        <small>ALemonJS Console　v{import.meta.env.FRAMEWORK_VERSION}</small>
+      </section>
+      <div className='access-panel'>
+        <div className='access-form'>
+          {hasPassword === undefined ? (
+            <div role='status'>
+              {error || '正在连接管理服务…'}
+              {error && <button onClick={() => retry(attempt + 1)}>重新连接</button>}
+            </div>
+          ) : (
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                if (!busy && (!codeMode || id)) void submit();
+              }}
+            >
+              <h2>{codeMode ? '验证登录' : '密码登录'}</h2>
+              <p>{codeMode ? '获取验证码后，请在机器人运行终端查看。' : '输入已设置的固定密码，进入管理面板。'}</p>
+              <label htmlFor='credential'>{codeMode ? '验证码' : '固定密码'}</label>
+              <div className='access-field'>
+                {codeMode ? (
+                  <>
+                    <input
+                      id='credential'
+                      key='code'
+                      inputMode='numeric'
+                      autoComplete='one-time-code'
+                      pattern='[0-9]{8}'
+                      required
+                      maxLength={8}
+                      placeholder='请输入 8 位验证码'
+                      value={value}
+                      onInput={e => setValue(e.currentTarget.value)}
+                    />
+                    <button type='button' disabled={busy || seconds > 0} onClick={() => void submit(true)}>
+                      {seconds ? seconds + ' 秒后重发' : id ? '重新获取' : '获取验证码'}
+                    </button>
+                  </>
+                ) : (
+                  <input
+                    id='credential'
+                    key='password'
+                    required
+                    type='password'
+                    autoComplete='current-password'
+                    placeholder='请输入固定密码'
+                    value={value}
+                    onInput={e => setValue(e.currentTarget.value)}
+                  />
+                )}
+              </div>
+              <div className='access-hint' role='status'>
+                {error ? <span role='alert'>{error}</span> : message || (codeMode && id && '终端请求 ' + id.slice(0, 6) + ' · 验证码 5 分钟内有效')}
+              </div>
+              <button className='primary access-submit' type='submit' disabled={busy || (codeMode && !id)}>
+                {busy ? '处理中…' : '登录'}
+              </button>
+              {hasPassword && (
+                <button
+                  type='button'
+                  className='access-switch'
+                  disabled={busy}
+                  onClick={() => {
+                    switchMode(!codeMode);
+                    setValue('');
+                    fail('');
+                  }}
+                >
+                  {codeMode ? '切换至密码登录' : '切换至验证登录'}
+                </button>
+              )}
+            </form>
+          )}
+        </div>
+      </div>
+    </div>
   );
 }

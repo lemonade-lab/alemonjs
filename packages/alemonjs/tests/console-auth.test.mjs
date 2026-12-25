@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import test from 'node:test';
 import Koa from 'koa';
 
-test('console pairing, permanent password, recovery, revocation and legacy token', async t => {
+test('console pairing, permanent password, recovery, revocation and removal of legacy token login', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'alemon-access-'));
   const file = (process.env.CFG_PATH = join(dir, 'test.yaml'));
   delete process.env.ALEMONJS_CONSOLE_TOKEN;
@@ -49,6 +49,10 @@ test('console pairing, permanent password, recovery, revocation and legacy token
       capture.mock.restore();
     }
   }
+  assert.deepEqual(await request('auth-options', {}), { hasPassword: false });
+  const runtime = async (path, token) =>
+    fetch('http://127.0.0.1:' + server.address().port + '/api/' + path, { headers: token ? { Authorization: 'Bearer ' + token } : {} });
+  for (const path of ['online', 'runtime/apps', 'runtime/apps/unknown']) assert.equal((await runtime(path)).status, 401);
   const expired = await pair();
   await request('auth-code', {}, '', 429);
   now += 300000;
@@ -64,16 +68,21 @@ test('console pairing, permanent password, recovery, revocation and legacy token
   await request('auth-login', code, '', 401);
   await request('state', undefined, first.token);
   assert.equal(first.remainingMs, 1800000);
+  const combined = await request('auth-session', { runtime: true }, first.token);
+  assert.deepEqual(combined.runtime, (await (await runtime('runtime/apps', first.token)).json()).data);
+  assert.equal(combined.remainingMs, 1800000);
+  await request('auth-session', { runtime: true }, 'invalid', 401);
   now += 30000;
   assert.deepEqual(await request('auth-session', {}, first.token), { remainingMs: 1770000 });
   now += 1770000;
   await request('auth-session', {}, first.token, 401);
-  await request('state', undefined, first.token, 403);
+  await request('state', undefined, first.token, 401);
   const temp = await request('auth-login', await pair());
   const password = 'fixture-password-first';
   await request('auth-password', { password: 'short' }, temp.token, 400);
   await request('auth-password', { password }, temp.token);
-  await request('state', undefined, temp.token, 403);
+  await request('state', undefined, temp.token, 401);
+  assert.deepEqual(await request('auth-options', {}), { hasPassword: true });
   const record = file + '.console/password.json';
   assert.ok(!readFileSync(record, 'utf8').includes(password));
   if (process.platform !== 'win32') assert.equal(statSync(record).mode & 0o777, 0o600);
@@ -84,12 +93,14 @@ test('console pairing, permanent password, recovery, revocation and legacy token
   const reset = await request('auth-login', await pair());
   const next = 'fixture-password-reset';
   await request('auth-password', { password: next }, reset.token);
-  await request('state', undefined, old.token, 403);
+  await request('state', undefined, old.token, 401);
   await request('auth-session', {}, old.token, 401);
   await request('auth-session', {}, reset.token, 401);
   await request('auth-login', login, '', 401);
   const active = await request('auth-login', { method: 'password', value: next });
   await request('state', undefined, active.token);
+  assert.equal((await runtime('runtime/apps', active.token)).status, 200);
+  assert.equal((await runtime('online', active.token)).status, 200);
   assert.equal(active.remainingMs, 43200000);
   const other = await request('auth-login', { method: 'password', value: next });
   await request('auth-logout', {}, active.token);
@@ -102,10 +113,9 @@ test('console pairing, permanent password, recovery, revocation and legacy token
   const updated = await request('auth-login', login);
   now += 43200000;
   await request('auth-session', {}, updated.token, 401);
-  await request('state', undefined, active.token, 403);
+  await request('state', undefined, active.token, 401);
   const token = (process.env.ALEMONJS_CONSOLE_TOKEN = 'legacy-fixture-token');
-  await request('state', undefined, token);
-  const legacy = await request('auth-login', { method: 'token', value: token });
-  await request('state', undefined, legacy.token);
-  await request('auth-password', { password }, legacy.token, 403);
+  await request('state', undefined, token, 401);
+  await request('auth-login', { method: 'token', value: token }, '', 400);
+  delete process.env.ALEMONJS_CONSOLE_TOKEN;
 });

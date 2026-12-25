@@ -67,7 +67,7 @@ export async function renderCanvas(canvas: ReplyCanvas, values: Values, avatar?:
   check(rendering < 4, '渲染任务繁忙，请重试', 429);
   rendering++;
   try {
-    const [{ createCanvas, loadImage }, { imageSize }] = await Promise.all([import('@napi-rs/canvas'), import('image-size')]);
+    const { createCanvas, loadImage } = await import('@napi-rs/canvas');
     const surface = createCanvas(canvas.width, canvas.height);
     const ctx = surface.getContext('2d');
 
@@ -101,6 +101,7 @@ export async function renderCanvas(canvas: ReplyCanvas, values: Values, avatar?:
           const data = dynamic ? await avatar?.() : await readFile(assetFile(layer.asset));
 
           check(data?.length, '未提供头像');
+          const { imageSize } = await import('image-size');
           const info = imageSize(data);
 
           check(['png', 'jpg', 'gif', 'webp'].includes(info.type) && info.width * info.height <= 12000000, '素材格式无效或超过 1200 万像素');

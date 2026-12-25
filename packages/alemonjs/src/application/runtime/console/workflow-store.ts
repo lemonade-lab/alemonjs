@@ -179,30 +179,51 @@ function validateAll(input: unknown) {
 
   return list;
 }
-let cache: { path: string; list: Workflow[] };
+type Kind = Workflow['trigger']['kind'];
+let cache: { root: string; list: Workflow[]; active: Map<Kind, Workflow[]>; schedule: string };
+let onScheduleChange: ((enabled: boolean) => void) | undefined;
+
+export function watchSchedule(listener?: (enabled: boolean) => void) {
+  onScheduleChange = listener;
+}
+
+function install(root: string, list: Workflow[]) {
+  const active = new Map<Kind, Workflow[]>();
+  for (const w of list) {
+    if (!w.enabled) continue;
+    const kind = w.trigger.kind;
+    if (!active.has(kind)) active.set(kind, []);
+    active.get(kind).push(w);
+  }
+  const schedule = JSON.stringify(active.get('timer')?.map(w => [w.id, w.trigger]) ?? []);
+  const changed = cache?.schedule !== schedule || cache.root !== root;
+  cache = { root, list, active, schedule };
+  if (changed) onScheduleChange?.(active.has('timer'));
+  return list;
+}
+
+export function activeFlows(kind: Kind): readonly Workflow[] {
+  flows();
+  return cache.active.get(kind) ?? empty;
+}
+const empty: readonly Workflow[] = [];
 
 export function flows(refresh = false): Workflow[] {
-  const path = join(home(), 'workflows.json');
-
-  if (!refresh && path === cache?.path) {
-    return cache.list;
-  }
+  const root = home();
+  if (!refresh && root === cache?.root) return cache.list;
+  const path = join(root, 'workflows.json');
   try {
     const data = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { version: 1, flows: [] };
-
     check(data.version === 1, '未知工作流版本');
-    cache = { path, list: validateAll(data.flows) };
-
-    return cache.list;
+    return install(root, validateAll(data.flows));
   } catch {
-    cache = { path, list: [] };
+    install(root, []);
     throw new ConsoleError('workflows.json 无效，已暂停工作流，请检查文件', 409);
   }
 }
 export function saveFlows(input: unknown) {
   const list = validateAll(input);
-  const path = join(home(), 'workflows.json');
-
-  atomic(path, JSON.stringify({ version: 1, flows: list }, null, 2));
-  cache = { path, list };
+  const root = home();
+  atomic(join(root, 'workflows.json'), JSON.stringify({ version: 1, flows: list }, null, 2));
+  install(root, list);
 }

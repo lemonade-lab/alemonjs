@@ -5,7 +5,6 @@ import { previewFlow, recentFlows, runHook, cancelPending } from './workflow.js'
 import { diagnostics } from './diagnostics.js';
 import { policies, setPolicy } from './permission.js';
 import { simulate, testPlugins } from './simulator.js';
-import { renderCanvas } from './render.js';
 import { variableList } from './variables.js';
 import { validateCanvas } from './storage.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -279,7 +278,8 @@ export async function consoleApi(ctx: Context) {
       } catch {
         throw new ConsoleError('需要 JSON 对象');
       }
-      const data = await authenticate(action, header, input);
+      const result = await authenticate(action, header, input);
+      const data = action === 'auth-session' && input.runtime === true ? { ...result, runtime: listRuntimeApps() } : result;
       ctx.body = { code: 200, message: 'OK', data };
       return;
     }
@@ -329,6 +329,7 @@ export async function consoleApi(ctx: Context) {
           return [key, value];
         })
       );
+      const { renderCanvas } = await import('./render.js');
       const { png, clipped } = await renderCanvas(canvas, values, avatarSource(values.avatar));
 
       ctx.set('X-Console-Clipped', String(clipped));

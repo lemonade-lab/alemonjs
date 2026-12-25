@@ -5,7 +5,7 @@ import { atomic, check, hash, home } from './storage.js';
 
 const minute = 60_000;
 const key = () => randomBytes(32).toString('base64url');
-type Method = 'code' | 'password' | 'token';
+type Method = 'code' | 'password';
 type Session = { method: Method; expires: number };
 const sessions = new Map<string, Session>();
 const codes = new Map<string, { digest: string; expires: number; remaining: number }>();
@@ -17,16 +17,12 @@ let blockedUntil = 0;
 function equal(a: string, b: string) {
   return timingSafeEqual(Buffer.from(hash(a)), Buffer.from(hash(b)));
 }
-function legacy(header: string) {
-  const token = process.env.ALEMONJS_CONSOLE_TOKEN;
-  return token && token.length >= 16 && equal(header, 'Bearer ' + token);
-}
 function current(header: string) {
   const session = sessions.get(hash(header));
   return session && session.expires > Date.now() ? session : undefined;
 }
 export function requireAdmin(header: string) {
-  check(current(header) || legacy(header), '请重新登录管理面板', process.env.ALEMONJS_CONSOLE_TOKEN ? 401 : 403);
+  check(current(header), '请重新登录管理面板', 401);
 }
 function issue(method: Method) {
   const token = key();
@@ -61,6 +57,8 @@ export async function authenticate(action: string, header: string, input: Record
   for (const [id, c] of codes) if (c.expires <= now) codes.delete(id);
   for (const [id, s] of sessions) if (s.expires <= now) sessions.delete(id);
   check(input && typeof input === 'object' && !Array.isArray(input), '需要 JSON 对象');
+  const file = join(home(), 'password.json');
+  if (action === 'auth-options') return { hasPassword: existsSync(file) };
   if (action === 'auth-session') {
     const active = current(header);
     check(active, '管理会话已结束，请重新登录', 401);
@@ -90,15 +88,9 @@ export async function authenticate(action: string, header: string, input: Record
     codes.delete(id);
     return issue('code');
   }
-  if (action === 'auth-login' && method === 'token') {
-    check(typeof value === 'string' && legacy('Bearer ' + value), '管理令牌无效', 401);
-    return issue('token');
-  }
-
-  const file = join(home(), 'password.json');
   const session = current(header);
   if (action === 'auth-password') {
-    check(session && session.method !== 'token', '请通过临时登录或密码登录修改密码', 403);
+    check(session, '请重新登录管理面板', 401);
     check(typeof password === 'string' && password.trim().length >= 12 && password.length <= 128, '固定密码需为 12–128 个字符');
   } else {
     check(action === 'auth-login' && method === 'password', '不支持的认证操作');

@@ -1,6 +1,6 @@
 import { memberCard } from './Designer';
 import { resolveAPIUrl } from '@/api/runtime';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'preact/hooks';
 import {
   admin,
   type Predicate,
@@ -13,7 +13,6 @@ import {
   type Trigger
 } from '@/api/console';
 import { FlowMessage, ResultSample, type DraftData } from './FlowMessage';
-import { createPortal } from 'react-dom';
 import { Dialog, Picture, Gallery, Upload, useConsole } from './shared';
 import './workflow.scss';
 
@@ -93,7 +92,7 @@ function Target({ value: v, set }: { value: Destination; set: (v: Destination) =
     <div className='wfFields'>
       <label>
         会话
-        <select value={v.scope} onChange={e => set({ ...v, scope: e.target.value as Destination['scope'] })}>
+        <select value={v.scope} onChange={e => set({ ...v, scope: e.currentTarget.value as Destination['scope'] })}>
           {Object.entries(rooms).map(([k, t]) => (
             <option key={k} value={k}>
               {t}
@@ -104,7 +103,7 @@ function Target({ value: v, set }: { value: Destination; set: (v: Destination) =
       {(['platform', 'botId', 'targetId'] as const).map(k => (
         <label key={k}>
           {fields[k]}
-          <input placeholder='必填' value={v[k]} onChange={e => set({ ...v, [k]: e.target.value })} />
+          <input placeholder='必填' value={v[k]} onInput={e => set({ ...v, [k]: e.currentTarget.value })} />
         </label>
       ))}
     </div>
@@ -133,7 +132,7 @@ function Endpoint({ id }: { id: string }) {
     <div className='wfHook'>
       <label>
         POST · JSON 请求地址
-        <input readOnly onFocus={e => e.target.select()} value={resolveAPIUrl('api/console/hooks/' + id)} />
+        <input readOnly onFocus={e => e.currentTarget.select()} value={resolveAPIUrl('api/console/hooks/' + id)} />
       </label>
       <button onClick={rotate} disabled={busy}>
         {exists ? '更新独立令牌' : '生成独立令牌'}
@@ -141,7 +140,7 @@ function Endpoint({ id }: { id: string }) {
       {secret && (
         <label>
           Authorization 请求头 · 仅本次显示
-          <input readOnly onFocus={e => e.target.select()} value={'Bearer ' + secret} />
+          <input readOnly onFocus={e => e.currentTarget.select()} value={'Bearer ' + secret} />
         </label>
       )}
       {error && <small className='warn'>{error}</small>}
@@ -174,12 +173,12 @@ function Start({ value: t, set }: { value: Trigger; set: (v: Trigger) => void })
       </div>
       {t.kind === 'message' ? (
         <div className='wfMatch'>
-          <select aria-label='匹配方式' value={t.match} onChange={e => set({ ...t, match: e.target.value as typeof t.match })}>
+          <select aria-label='匹配方式' value={t.match} onChange={e => set({ ...t, match: e.currentTarget.value as typeof t.match })}>
             <option value='exact'>完全等于</option>
             <option value='prefix'>开头为</option>
             <option value='contains'>包含</option>
           </select>
-          <input aria-label='触发词' value={t.text} placeholder='消息触发词' onChange={e => set({ ...t, text: e.target.value })} />
+          <input aria-label='触发词' value={t.text} placeholder='消息触发词' onInput={e => set({ ...t, text: e.currentTarget.value })} />
         </div>
       ) : t.kind === 'webhook' ? (
         <>
@@ -191,13 +190,13 @@ function Start({ value: t, set }: { value: Trigger; set: (v: Trigger) => void })
           <p>跟随事件所在群或频道发送。未指定范围时对所有允许的群生效，可用条件判断限制群组或平台。</p>
           <label>
             无发送目标时的默认频道 ID
-            <input placeholder='仅用于缺少频道 ID 的成员事件' value={t.channelId ?? ''} onChange={e => set({ ...t, channelId: e.target.value })} />
+            <input placeholder='仅用于缺少频道 ID 的成员事件' value={t.channelId ?? ''} onInput={e => set({ ...t, channelId: e.currentTarget.value })} />
           </label>
         </>
       ) : (
         <>
           <div className='actions'>
-            <input type='time' aria-label='执行时间' value={t.at} onChange={e => set({ ...t, at: e.target.value })} />
+            <input type='time' aria-label='执行时间' value={t.at} onInput={e => set({ ...t, at: e.currentTarget.value })} />
             <small>服务器时区 · {state.timezone}</small>
           </div>
           <div className='actions'>
@@ -226,7 +225,7 @@ function Tests({ group, set }: { group: RuleGroup; set: (g: RuleGroup) => void }
   return (
     <div className='wfTests'>
       <div className='actions'>
-        <select aria-label='条件关系' value={group.mode} onChange={e => set({ ...group, mode: e.target.value as RuleGroup['mode'] })}>
+        <select aria-label='条件关系' value={group.mode} onChange={e => set({ ...group, mode: e.currentTarget.value as RuleGroup['mode'] })}>
           <option value='all'>全部满足</option>
           <option value='any'>任一满足</option>
         </select>
@@ -242,7 +241,7 @@ function Tests({ group, set }: { group: RuleGroup; set: (g: RuleGroup) => void }
             <select
               aria-label='判断字段'
               value={dynamic ? r.field.split('.')[0] + '.' : r.field}
-              onChange={e => patch({ field: e.target.value as Predicate['field'] })}
+              onChange={e => patch({ field: e.currentTarget.value as Predicate['field'] })}
             >
               {Object.entries({ ...fields, 'payload.': 'Webhook 字段', 'result.': '结果字段' }).map(([k, t]) => (
                 <option key={k} value={k}>
@@ -250,14 +249,14 @@ function Tests({ group, set }: { group: RuleGroup; set: (g: RuleGroup) => void }
                 </option>
               ))}
             </select>
-            <select aria-label='判断方式' value={r.operator} onChange={e => patch({ operator: e.target.value as Predicate['operator'] })}>
+            <select aria-label='判断方式' value={r.operator} onChange={e => patch({ operator: e.currentTarget.value as Predicate['operator'] })}>
               {Object.entries(operators).map(([k, t]) => (
                 <option key={k} value={k}>
                   {t}
                 </option>
               ))}
             </select>
-            <input aria-label='比较值' value={r.value} placeholder='比较值' onChange={e => patch({ value: e.target.value })} />
+            <input aria-label='比较值' value={r.value} placeholder='比较值' onInput={e => patch({ value: e.currentTarget.value })} />
             <button title='移除条件' disabled={group.rules.length === 1} onClick={() => set({ ...group, rules: group.rules.filter((_, j) => j !== i) })}>
               ×
             </button>
@@ -267,7 +266,7 @@ function Tests({ group, set }: { group: RuleGroup; set: (g: RuleGroup) => void }
                 placeholder='字段名，如 status'
                 aria-label='字段名'
                 value={r.field.split('.')[1]}
-                onChange={e => patch({ field: (r.field.split('.')[0] + '.' + e.target.value) as Predicate['field'] })}
+                onInput={e => patch({ field: (r.field.split('.')[0] + '.' + e.currentTarget.value) as Predicate['field'] })}
               />
             )}
           </div>
@@ -360,13 +359,13 @@ function Actions({ items, set, data, branch = false }: { data: DraftData; items:
             ) : s.kind === 'delay' ? (
               <label>
                 等待秒数 · 1 至 3600
-                <input type='number' min={1} max={3600} value={s.seconds || ''} onChange={e => patch({ ...s, seconds: Number(e.target.value) })} />
+                <input type='number' min={1} max={3600} value={s.seconds || ''} onInput={e => patch({ ...s, seconds: Number(e.currentTarget.value) })} />
               </label>
             ) : s.kind === 'send' ? (
               <FlowMessage node={s} apply={patch} context={context} />
             ) : (
               <>
-                <select aria-label='插件动作' value={s.action} onChange={e => patch({ ...s, action: e.target.value })}>
+                <select aria-label='插件动作' value={s.action} onChange={e => patch({ ...s, action: e.currentTarget.value })}>
                   {!action && <option value={s.action}>{s.action ? s.action + ' · 不可用' : '选择插件动作'}</option>}
                   {actions.map(a => (
                     <option value={a.id} key={a.id}>
@@ -375,7 +374,12 @@ function Actions({ items, set, data, branch = false }: { data: DraftData; items:
                   ))}
                 </select>
                 {!s.action.startsWith('plugin:') && (
-                  <input aria-label='动作参数' value={s.input} placeholder='输入参数，可用模板变量' onChange={e => patch({ ...s, input: e.target.value })} />
+                  <input
+                    aria-label='动作参数'
+                    value={s.input}
+                    placeholder='输入参数，可用模板变量'
+                    onInput={e => patch({ ...s, input: e.currentTarget.value })}
+                  />
                 )}
                 <small>{action ? '示例返回 · ' + action.example : '请先加载声明 consoleActions 的插件'}</small>
               </>
@@ -401,16 +405,14 @@ function PreviewImage({ png, filename }: { png: string; filename: string }) {
       <button className='wfZoom' title='放大预览' onClick={() => show(true)}>
         <img src={url} alt='工作流设计图预览' />
       </button>
-      {open &&
-        createPortal(
-          <Dialog title='图文消息 · 设计图' close={() => show(false)}>
-            <img style={{ display: 'block', maxWidth: '100%', margin: '16px auto' }} alt='设计图大图' src={url} />
-            <a href={url} download={filename}>
-              下载 PNG ↓
-            </a>
-          </Dialog>,
-          document.body
-        )}
+      {open && (
+        <Dialog title='图文消息 · 设计图' close={() => show(false)}>
+          <img style={{ display: 'block', maxWidth: '100%', margin: '16px auto' }} alt='设计图大图' src={url} />
+          <a href={url} download={filename}>
+            下载 PNG ↓
+          </a>
+        </Dialog>
+      )}
     </>
   );
 }
@@ -570,10 +572,10 @@ export default function Workflows() {
       <div className='wfBody'>
         <div>
           <div className='wfBar row'>
-            <input aria-label='任务名称' maxLength={60} value={w.name} onChange={e => change({ name: e.target.value })} />
+            <input aria-label='任务名称' maxLength={60} value={w.name} onInput={e => change({ name: e.currentTarget.value })} />
             <div className='actions'>
               <label>
-                <input type='checkbox' checked={w.enabled} onChange={e => change({ enabled: e.target.checked })} /> 启用
+                <input type='checkbox' checked={w.enabled} onInput={e => change({ enabled: e.currentTarget.checked })} /> 启用
               </label>
               {saved && (
                 <button className='danger' onClick={() => persist(true)} disabled={busy}>
@@ -633,23 +635,23 @@ export default function Workflows() {
           ) : (
             <>
               <p>直接测试当前草稿，使用模拟返回值，不执行插件或发送真实消息。</p>
-              <fieldset disabled={loading} onChange={() => show(undefined)}>
+              <fieldset disabled={loading} onInput={() => show(undefined)}>
                 {w.trigger.kind === 'webhook' ? (
                   <label>
                     模拟 JSON 请求体
-                    <textarea rows={5} value={input.body ?? ''} onChange={e => fill({ ...input, body: e.target.value })} />
+                    <textarea rows={5} value={input.body ?? ''} onInput={e => fill({ ...input, body: e.currentTarget.value })} />
                   </label>
                 ) : w.trigger.kind === 'timer' ? (
                   <label>
                     模拟时间 · {state.timezone}
-                    <input type='datetime-local' value={input.date} onChange={e => fill({ ...input, date: e.target.value })} />
+                    <input type='datetime-local' value={input.date} onInput={e => fill({ ...input, date: e.currentTarget.value })} />
                   </label>
                 ) : (
                   <>
                     {w.trigger.kind === 'message' ? (
                       <label>
                         测试消息
-                        <input value={input.text} onChange={e => fill({ ...input, text: e.target.value })} />
+                        <input value={input.text} onInput={e => fill({ ...input, text: e.currentTarget.value })} />
                       </label>
                     ) : (
                       <>
@@ -669,25 +671,25 @@ export default function Workflows() {
                       {(['userId', 'userName'] as const).map(k => (
                         <label key={k}>
                           {fields[k]}
-                          <input value={input[k]} onChange={e => fill({ ...input, [k]: e.target.value })} />
+                          <input value={input[k]} onInput={e => fill({ ...input, [k]: e.currentTarget.value })} />
                         </label>
                       ))}
                     </div>
                     {w.trigger.kind === 'message' ? (
                       <label>
-                        <input type='checkbox' checked={input.mention} onChange={e => fill({ ...input, mention: e.target.checked })} /> 提及机器人
+                        <input type='checkbox' checked={input.mention} onInput={e => fill({ ...input, mention: e.currentTarget.checked })} /> 提及机器人
                       </label>
                     ) : (
                       <label>
                         群组 ID
-                        <input value={input.guildId ?? input.targetId} onChange={e => fill({ ...input, guildId: e.target.value })} />
+                        <input value={input.guildId ?? input.targetId} onInput={e => fill({ ...input, guildId: e.currentTarget.value })} />
                       </label>
                     )}
                     <details>
                       <summary>平台、会话与时间</summary>
                       <label>
                         模拟时间 · {state.timezone}
-                        <input type='datetime-local' value={input.date} onChange={e => fill({ ...input, date: e.target.value })} />
+                        <input type='datetime-local' value={input.date} onInput={e => fill({ ...input, date: e.currentTarget.value })} />
                       </label>
                       <Target value={input} set={target => fill({ ...input, ...target })} />
                     </details>

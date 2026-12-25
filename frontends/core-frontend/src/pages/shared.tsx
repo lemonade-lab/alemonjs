@@ -1,34 +1,47 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, type ComponentChildren } from 'preact';
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { resolveAPIUrl } from '@/api/runtime';
 import type { State } from '@/api/console';
 
 export const ConsoleContext = createContext<{
+  feedback: ComponentChildren;
   state: State;
   token: string;
   busy: boolean;
   save: (action: string, body: unknown) => Promise<State | undefined>;
 }>(null!);
 export const useConsole = () => useContext(ConsoleContext);
-export function Dialog({ title, close, children }: { title: string; close: () => void; children: ReactNode }) {
-  useEffect(() => {
-    const key = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !document.querySelector('.studio')) close();
-    };
-    document.addEventListener('keydown', key);
-    return () => document.removeEventListener('keydown', key);
-  }, [close]);
+export function useModal() {
+  const ref = useRef<HTMLDialogElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    el.showModal();
+    return () => el.close();
+  }, []);
+  return ref;
+}
+export function Dialog({ title, close, children }: { title: string; close: () => void; children: ComponentChildren }) {
+  const ref = useModal();
+  const { feedback } = useConsole();
   return (
-    <div className='shade'>
-      <section className='dialog' role='dialog' aria-modal='true' aria-label={title}>
-        <div className='row'>
-          <h2>{title}</h2>
-          <button aria-label='关闭' onClick={close}>
-            ×
-          </button>
-        </div>
-        {children}
-      </section>
-    </div>
+    <dialog
+      ref={ref}
+      className='dialog'
+      aria-label={title}
+      onCancel={e => {
+        e.preventDefault();
+        close();
+      }}
+    >
+      <div className='row'>
+        <h2>{title}</h2>
+        <button aria-label='关闭' onClick={close}>
+          ×
+        </button>
+      </div>
+      {children}
+      {feedback}
+    </dialog>
   );
 }
 export function Picture({ id }: { id: string }) {
@@ -63,16 +76,15 @@ export function Picture({ id }: { id: string }) {
 export function Upload({ choose }: { choose?: (id: string) => void }) {
   const { busy, save } = useConsole();
   return (
-    <label className='button'>
+    <label className='button upload'>
       ↑ 上传图片
       <input
-        hidden
         type='file'
         accept='image/png,image/jpeg,image/webp,image/gif'
         disabled={busy}
         onChange={async e => {
-          const file = e.target.files?.[0];
-          e.target.value = '';
+          const file = e.currentTarget.files?.[0];
+          e.currentTarget.value = '';
           if (!file) return;
           if (file.size > 5242880) return alert('图片不能超过 5 MB');
           const result = await save('upload', file);

@@ -124,8 +124,8 @@ test('framework hook failures use the selected language', async t => {
 test('HTTP response handlers translate framework copy from current configuration', async t => {
   const { default: router } = await import('../lib/application/runtime/http/routers/router.js');
   const app = appFor(t);
-  const online = router.stack.find(layer => layer.path === '/api/online').stack[0];
-  const missing = router.stack.find(layer => layer.path === '/api/runtime/apps/:app').stack[0];
+  const online = router.stack.find(layer => layer.path === '/api/online').stack.at(-1);
+  const missing = router.stack.find(layer => layer.path === '/api/runtime/apps/:app').stack.at(-1);
   for (const [language, onlineText, missingText] of [
     ['zh-CN', '服务在线', '应用未注册'],
     ['en-US', 'Service online', 'Application is not registered']

@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState } from 'preact/hooks';
 import type { CommandPermission } from '@/api/console';
 import { Dialog, useConsole } from './shared';
 
@@ -55,18 +55,18 @@ function Form({ id, index, title, policy, close }: Props & { close: () => void }
         <p>{id ? '同一应用内相同匹配方式与路径共用此策略。' : '同一指令的全部别名共用此策略。'} 权限只能在已有访问限制内进一步收紧。</p>
         <div className='actions'>
           <label>
-            <input type='checkbox' checked={value.enabled} onChange={e => update({ ...value, enabled: e.target.checked })} /> 允许执行
+            <input type='checkbox' checked={value.enabled} onInput={e => update({ ...value, enabled: e.currentTarget.checked })} /> 允许执行
           </label>
           <label>
-            <input type='checkbox' checked={value.master} onChange={e => update({ ...value, master: e.target.checked })} /> 仅机器人主人
+            <input type='checkbox' checked={value.master} onInput={e => update({ ...value, master: e.currentTarget.checked })} /> 仅机器人主人
           </label>
           <label>
-            <input type='checkbox' checked={value.mention} onChange={e => update({ ...value, mention: e.target.checked })} /> 群聊必须 @
+            <input type='checkbox' checked={value.mention} onInput={e => update({ ...value, mention: e.currentTarget.checked })} /> 群聊必须 @
           </label>
         </div>
         <label>
           会话范围
-          <select value={value.scope} onChange={e => update({ ...value, scope: e.target.value as CommandPermission['scope'] })}>
+          <select value={value.scope} onChange={e => update({ ...value, scope: e.currentTarget.value as CommandPermission['scope'] })}>
             <option value='all'>群聊和私聊</option>
             <option value='channel'>仅群聊 / 频道</option>
             <option value='private'>仅私聊</option>
@@ -79,7 +79,7 @@ function Form({ id, index, title, policy, close }: Props & { close: () => void }
               <input
                 placeholder={key === 'platforms' ? '例如 qq-bot, onebot' : '留空不限制'}
                 value={fields[key]}
-                onChange={e => edit({ ...fields, [key]: e.target.value })}
+                onInput={e => edit({ ...fields, [key]: e.currentTarget.value })}
               />
             </label>
           ))}

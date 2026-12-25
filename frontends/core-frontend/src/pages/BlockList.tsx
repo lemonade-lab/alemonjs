@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState } from 'preact/hooks';
 import { CanvasPreview, VariableText, SampleFields, interpolate, type Samples } from './CanvasPreview';
 import { Gallery, Picture, Upload } from './shared';
 import { template } from './Designer';
@@ -52,6 +52,7 @@ export function BlockList({
               draggable
               title='拖动调整顺序'
               onDragStart={e => {
+                if (!e.dataTransfer) return;
                 drag(i);
                 e.dataTransfer.setData('text/plain', String(i));
                 e.dataTransfer.effectAllowed = 'move';
@@ -83,7 +84,7 @@ export function BlockList({
                 <input
                   value={/^https?:/i.test(block.image) ? block.image : ''}
                   placeholder='https://…'
-                  onChange={e => replace(i, { type: 'image', image: e.target.value.trim() })}
+                  onInput={e => replace(i, { type: 'image', image: e.currentTarget.value.trim() })}
                 />
               </label>
               <Upload choose={image => replace(i, { type: 'image', image })} />

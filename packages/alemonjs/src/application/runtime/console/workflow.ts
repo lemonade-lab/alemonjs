@@ -18,7 +18,7 @@ import { resolveValues } from './variables.js';
 import { step } from './diagnostics.js';
 import { composeBlocks } from './blocks.js';
 import { check, ConsoleError } from './storage.js';
-import { capabilities, destination, field, flows, validateFlow, outputText, operations } from './workflow-store.js';
+import { activeFlows, watchSchedule, capabilities, destination, field, flows, validateFlow, outputText, operations } from './workflow-store.js';
 
 type Message = Events['message.create' | 'private.message.create'];
 const history: FlowReport[] = [];
@@ -518,15 +518,13 @@ export function onFlowMessage(value: Events[EventKeys], select: EventKeys) {
   if (select === 'member.add' || select === 'member.remove') {
     const member = value as Events['member.add' | 'member.remove'];
     const trigger = select === 'member.add' ? 'join' : 'leave';
-    const now = new Date();
-
     try {
-      for (const w of flows()) {
+      const listeners = activeFlows(trigger);
+      if (!listeners.length) return;
+      const now = new Date();
+      for (const w of listeners) {
         const t = w.trigger;
-
-        if (!w.enabled || t.kind !== trigger) {
-          continue;
-        }
+        if (t.kind !== trigger) continue;
         const target = member.Target;
         const group =
           target?.scope === 'group' || (!target && (member.SpaceId?.startsWith('GROUP:') || (!!member.ChannelId && member.ChannelId === member.GuildId)));
@@ -560,11 +558,12 @@ export function onFlowMessage(value: Events[EventKeys], select: EventKeys) {
     return;
   }
   const event = value as Message;
-  const date = new Date();
-  const text = typeof event.MessageText === 'string' ? event.MessageText : '';
-
   try {
-    const list = flows().filter(w => w.enabled && w.trigger.kind === 'message' && matches(w, text, date));
+    const listeners = activeFlows('message');
+    if (!listeners.length) return;
+    const text = typeof event.MessageText === 'string' ? event.MessageText : '';
+    const date = new Date();
+    const list = listeners.filter(w => matches(w, text, date));
 
     if (!list.length) {
       return;
@@ -593,6 +592,7 @@ export function onFlowMessage(value: Events[EventKeys], select: EventKeys) {
       return false;
     });
 
+    if (!immediate.length) return;
     return executing
       .run(true, () => Promise.all(immediate.map(w => execute(w, c, date, false, event))))
       .catch(() => {
@@ -603,12 +603,12 @@ export function onFlowMessage(value: Events[EventKeys], select: EventKeys) {
   }
 }
 
-let timer: ReturnType<typeof setInterval>;
+let timer: ReturnType<typeof setTimeout>;
 const ticks = new Map<string, number>();
 
 export async function tickFlows(date = new Date()) {
   const minute = Math.floor(date.getTime() / 60000);
-  const jobs = flows().filter(w => w.enabled && w.trigger.kind === 'timer' && matches(w, '', date) && ticks.get(w.id) !== minute);
+  const jobs = activeFlows('timer').filter(w => matches(w, '', date) && ticks.get(w.id) !== minute);
 
   for (const [id, m] of ticks) {
     if (m !== minute) {
@@ -623,17 +623,32 @@ export async function tickFlows(date = new Date()) {
     await Promise.all(jobs.slice(i, i + 8).map(w => executing.run(true, () => execute(w, timerContext(w, date), date, false))));
   }
 }
+function schedule(enabled: boolean) {
+  clearTimeout(timer);
+  if (!enabled) return;
+  // Recompute the next minute boundary after each wakeup. Schedule before awaiting actions.
+  function tick() {
+    timer = setTimeout(tick, 60000 - (Date.now() % 60000));
+    timer.unref();
+    void tickFlows().catch(() => logger.error('[console] 自动任务调度异常'));
+  }
+  tick();
+}
+
 export function stopFlows() {
-  clearInterval(timer);
+  watchSchedule(undefined);
+  clearTimeout(timer);
   for (const controller of waiting.keys()) {
     controller.abort();
   }
 }
 export function startFlows() {
   stopFlows();
-  const tick = () => void tickFlows().catch(() => logger.error('[console] 自动任务调度异常'));
-
-  tick();
-  timer = setInterval(tick, 10000);
-  timer.unref();
+  try {
+    flows(true);
+    schedule(activeFlows('timer').length > 0);
+  } catch {
+    logger.error('[console] 自动任务调度异常');
+  }
+  watchSchedule(schedule);
 }

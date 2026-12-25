@@ -1,10 +1,9 @@
 import { PermissionButton } from './Permissions';
-import { createPortal } from 'react-dom';
 import type { Samples } from './CanvasPreview';
 import { BlockList, MessagePreview } from './BlockList';
 import { Designer, template } from './Designer';
 import './studio.scss';
-import { useState } from 'react';
+import { useState } from 'preact/hooks';
 import type { Rule, ReplyBlock, ReplyCanvas } from '@/api/console';
 import { Dialog, Gallery, Upload, useConsole } from './shared';
 
@@ -74,12 +73,15 @@ function Editor({ index, help, close }: { index: number; help: boolean; close: (
         <div className='stack'>
           <label>
             触发词
-            <input value={rule.trigger} placeholder='/早安' maxLength={100} onChange={e => patch({ trigger: e.target.value })} />
+            <input value={rule.trigger} placeholder='/早安' maxLength={100} onInput={e => patch({ trigger: e.currentTarget.value })} />
           </label>
-          <label>
-            别名
-            <input value={aliases} placeholder='多个别名用逗号分隔' onChange={e => setAliases(e.target.value)} />
-          </label>
+          <details open={!!current?.aliases.length}>
+            <summary>别名</summary>
+            <label>
+              其他触发词
+              <input value={aliases} placeholder='多个别名用逗号分隔' onInput={e => setAliases(e.currentTarget.value)} />
+            </label>
+          </details>
           {conflicts.length > 0 && <p className='warn'>与 {conflicts.map(c => c.app).join('、')} 同名。启用后优先于插件响应路由。</p>}
           <div className='row'>
             <b>消息内容</b>
@@ -96,16 +98,16 @@ function Editor({ index, help, close }: { index: number; help: boolean; close: (
               <small>原有回复按原格式发送。转换后支持变量和多段图文。</small>
               <label>
                 回复文字
-                <textarea rows={4} maxLength={4000} value={rule.text} placeholder='输入要发送的消息' onChange={e => patch({ text: e.target.value })} />
+                <textarea rows={4} maxLength={4000} value={rule.text} placeholder='输入要发送的消息' onInput={e => patch({ text: e.currentTarget.value })} />
               </label>
               {help && (
                 <label>
-                  <input type='checkbox' checked={rule.automatic} onChange={e => patch({ automatic: e.target.checked })} /> 自动附加可用指令目录
+                  <input type='checkbox' checked={rule.automatic} onInput={e => patch({ automatic: e.currentTarget.checked })} /> 自动附加可用指令目录
                 </label>
               )}
               <label>
                 在线图片地址
-                <input value={local ? '' : rule.image} placeholder='https://… 或从下方选择素材' onChange={e => patch({ image: e.target.value.trim() })} />
+                <input value={local ? '' : rule.image} placeholder='https://… 或从下方选择素材' onInput={e => patch({ image: e.currentTarget.value.trim() })} />
               </label>
               <div className='actions'>
                 <Upload choose={image => patch({ image })} />
@@ -125,25 +127,23 @@ function Editor({ index, help, close }: { index: number; help: boolean; close: (
           literal={rule.blocks ? undefined : [rule.text, rule.automatic ? values['help.commands'] : ''].filter(Boolean).join('\n')}
         />
       </div>
-      {design &&
-        createPortal(
-          <Designer
-            initial={design.canvas}
-            values={values}
-            sample={updateSamples}
-            cancel={() => open(undefined)}
-            apply={canvas => {
-              const block: ReplyBlock = { type: 'canvas', canvas };
-              if (design.replace) setBlocks([block, ...legacy.filter(b => b.type === 'image')]);
-              else replace(design.index, block);
-              open(undefined);
-            }}
-          />,
-          document.body
-        )}
-      <div className='row footer'>
+      {design && (
+        <Designer
+          initial={design.canvas}
+          values={values}
+          sample={updateSamples}
+          cancel={() => open(undefined)}
+          apply={canvas => {
+            const block: ReplyBlock = { type: 'canvas', canvas };
+            if (design.replace) setBlocks([block, ...legacy.filter(b => b.type === 'image')]);
+            else replace(design.index, block);
+            open(undefined);
+          }}
+        />
+      )}
+      <div className='row footer saveBar'>
         <label>
-          <input type='checkbox' checked={rule.enabled} onChange={e => patch({ enabled: e.target.checked })} /> 启用{help ? '帮助菜单' : '指令'}
+          <input type='checkbox' checked={rule.enabled} onInput={e => patch({ enabled: e.currentTarget.checked })} /> 启用{help ? '帮助菜单' : '指令'}
         </label>
         <button className='primary' disabled={busy || !rule.trigger.trim() || !blocks.length} onClick={submit}>
           保存{help ? '菜单' : '指令'}
@@ -173,7 +173,7 @@ export default function Commands({ help = false, test }: { help?: boolean; test?
   return (
     <>
       <div className='row toolbar'>
-        <input type='search' placeholder='搜索指令、别名或应用' value={query} onChange={e => search(e.target.value)} />
+        <input type='search' placeholder='搜索指令、别名或应用' value={query} onInput={e => search(e.currentTarget.value)} />
         <button className='primary' onClick={() => edit(-1)}>
           ＋ 新增指令
         </button>
