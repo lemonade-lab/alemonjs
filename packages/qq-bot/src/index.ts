@@ -8,6 +8,7 @@ export { platform } from './config';
 export * from './hook';
 export type * from './sdk/non-channel-types';
 export type * from './sdk/typing';
+export type * from './message/group/management';
 export type { QQBotGroupEventMap } from './sdk/message.group';
 export type { QQBotPublicEventMap } from './sdk/message.public';
 // api

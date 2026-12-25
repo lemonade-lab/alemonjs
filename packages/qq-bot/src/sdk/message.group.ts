@@ -17,7 +17,8 @@ import { GROUP_MEMBER_REMOVE } from '../message/group/GROUP_MEMBER_REMOVE';
 import { GROUP_MEMBER_ADD } from '../message/group/GROUP_MEMBER_ADD';
 import { GROUP_JOIN_REQUEST_TYPE } from '../message/group/GROUP_JOIN_REQUEST';
 
-export type QQBotGroupEventMap = {
+import type { GroupManagementEvents } from '../message/group/management';
+export type QQBotGroupEventMap = GroupManagementEvents & {
   SUBSCRIBE_MESSAGE_STATUS: SUBSCRIBE_MESSAGE_STATUS_TYPE;
   C2C_MESSAGE_CREATE: C2C_MESSAGE_CREATE_TYPE;
   C2C_MSG_REJECT: C2C_MSG_REJECT_TYPE;

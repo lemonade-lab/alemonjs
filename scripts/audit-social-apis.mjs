@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+import prettier from 'prettier';
 import process from 'node:process';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -73,7 +74,7 @@ for (const name of platforms) {
     const target = [...new Set(calls)].join(', ') || (implementation?.startsWith('withMedia') ? implementation : implementation ? '驱动处理；见 driver.ts' : '原生调用或待补齐；不能据此判定平台不支持');
     return `| \`${action}\` | ${status} | ${target.replaceAll('|', '\\|')} |`;
   });
-  const block = `${start}\n## 框架动作逐项核对（自动生成）\n\n当前框架声明 ${standard.size} 个标准动作，本包注册 ${actions.size} 个（含 connection.status、发送别名和媒体包装）。这是动作注册范围，不是平台 API 覆盖率；未映射保留为缺口，不自动判定为不适用。\n\n| 框架动作 | 源码状态 | 对应入口 |\n|---|---|---|\n${rows.join('\n')}\n\n${end}`;
+  const block = prettier.format(`${start}\n## 框架动作逐项核对（自动生成）\n\n当前框架声明 ${standard.size} 个标准动作，本包注册 ${actions.size} 个（含 connection.status、发送别名和媒体包装）。这是动作注册范围，不是平台 API 覆盖率；未映射保留为缺口，不自动判定为不适用。\n\n| 框架动作 | 源码状态 | 对应入口 |\n|---|---|---|\n${rows.join('\n')}\n\n${end}`, { parser: 'markdown' }).trimEnd();
   const path = `packages/${name}/API.md`;
   let before;
   try { before = read(path); } catch { throw new Error(`Missing curated API reference: ${path}`); }

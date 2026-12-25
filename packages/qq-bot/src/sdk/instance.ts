@@ -32,9 +32,65 @@ export const createAxiosInstance = async (service: AxiosInstance, options: Axios
   try {
     const res = await service(options);
 
+    if (res?.data?.err_code && Number(res.data.err_code) !== 0) {
+      throw res.data;
+    }
     return res?.data ?? {};
   } catch (err) {
     loggerError(err);
     throw err?.response?.data ?? err;
   }
 };
+
+const recallReasons = {
+  40064004: 'expired',
+  40064007: 'disabled',
+  40064008: 'not_authorized',
+  40064009: 'recalled_by_other',
+  40064010: 'recalled_by_bot'
+} as const;
+
+export function qqErrorCode(error: any): number {
+  const data = error?.response?.data ?? error;
+
+  return Number(data?.err_code ?? data?.code);
+}
+
+export function qqFailure(error: any) {
+  const data = error?.response?.data ?? error;
+  const code = qqErrorCode(data);
+
+  if (data?.code === 'QQ_API_RETIRED') {
+    return { code: data.code, message: data.message, method: data.method };
+  }
+  if (Object.hasOwn(recallReasons, code)) {
+    return { ...data, reason: recallReasons[code as keyof typeof recallReasons] };
+  }
+
+  return Number.isInteger(code) ? data : data?.message ?? data;
+}
+
+/** Retry only QQ business codes. A signed object-store PUT uses separate HTTP semantics. */
+export async function requestQQ<T>(send: () => Promise<T>, refresh?: () => Promise<void>, replayable = true): Promise<T> {
+  let refreshed = false;
+
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send();
+    } catch (error) {
+      const code = qqErrorCode(error);
+
+      if (!replayable || attempt >= 2) {
+        throw error;
+      }
+      if (code === 40011027 && refresh && !refreshed) {
+        refreshed = true;
+        await refresh();
+      } else if (Number.isInteger(code) && code >= 50000000 && code <= 59999999) {
+        await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt + Math.random() * 250));
+      } else {
+        throw error;
+      }
+    }
+  }
+}

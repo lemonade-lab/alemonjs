@@ -45,16 +45,15 @@ export default async () => {
 
 ### 二、框架能力调用（推荐）
 
-优先使用 alemonjs 的语义化 Hook：`useMessage`、`useChannel`、`useGuild`、`useMember`、`useRole`、`usePermission`、`useSchedule`、`useForum`、`useAudio` 与 `useChannelSettings`。它们不暴露 QQ SDK 的方法名或鉴权细节。
+优先使用 alemonjs 的语义化 Hook：`useMessage`、`useChannel`、`useGuild`、`useMember`、`useRole`、`usePermission`、`useForum`、`useAudio` 与 `useChannelSettings`。它们不暴露 QQ SDK 的方法名或鉴权细节。
 
 ```ts
-// src/response/channel-schedule.ts
-import { useSchedule } from 'alemonjs';
+import { useGuild } from 'alemonjs';
 
 export default async () => {
-  const [schedule] = useSchedule();
-  const res = await schedule.list();
-  console.info(res.data);
+  const [guild] = useGuild();
+  const res = await guild.announcements.list({ pagination: { Limit: 10 } });
+  console.info(res.data?.Items);
 };
 ```
 
@@ -163,14 +162,14 @@ await MessageDirect.create().sendToUser({
 
 ### 频道（Guild）
 
-| API                                       | 说明                         |
-| ----------------------------------------- | ---------------------------- |
-| [channel.info](#api-channel-info)         | 获取子频道详情               |
-| [channel.list](#api-channel-list)         | 获取频道（服务器）子频道列表 |
-| [channel.create](#api-channel-create)     | 创建子频道                   |
-| [channel.update](#api-channel-update)     | 修改子频道                   |
-| [channel.delete](#api-channel-delete)     | 删除子频道                   |
-| [channel.announce](#api-channel-announce) | 创建 / 删除频道公告          |
+| API                                       | 说明                          |
+| ----------------------------------------- | ----------------------------- |
+| [channel.info](#api-channel-info)         | 获取子频道详情                |
+| [channel.list](#api-channel-list)         | 获取频道（服务器）子频道列表  |
+| [channel.create](#api-channel-create)     | 创建子频道                    |
+| [channel.update](#api-channel-update)     | 修改子频道                    |
+| [channel.delete](#api-channel-delete)     | 删除子频道                    |
+| [channel.announce](#api-channel-announce) | 创建 / 删除频道公告（已下线） |
 
 ### 成员
 
@@ -666,26 +665,9 @@ await sendAction({ action: 'channel.delete', payload: { ChannelId: 'CHANNEL_ID' 
 
 <a id="api-channel-announce"></a>
 
-#### channel.announce — 频道公告
+#### channel.announce — 频道公告（已下线）
 
-| 参数               | 类型    | 说明                                      |
-| ------------------ | ------- | ----------------------------------------- |
-| `GuildId`          | string  | 频道 id                                   |
-| `params.messageId` | string  | 公告消息 id                               |
-| `params.channelId` | string  | 子频道 id（消息 id 存在时必传）           |
-| `params.remove`    | boolean | `true` 删除公告（`messageId='all'` 清空） |
-
-```ts
-// 创建公告
-await sendAction({
-  action: 'channel.announce',
-  payload: { GuildId: 'GUILD_ID', params: { messageId: 'MSG_ID', channelId: 'CHANNEL_ID' } }
-});
-// 删除公告
-await sendAction({ action: 'channel.announce', payload: { GuildId: 'GUILD_ID', params: { remove: true, messageId: 'MSG_ID' } } });
-```
-
-> 对应 SDK：`guildsAnnounces` / `guildsAnnouncesDelete`。
+QQ 已停止支持创建、删除频道公告和五项频道日程操作。旧 Hook 与 SDK 方法签名保留，调用会在本地失败，错误数据包含 `code: 'QQ_API_RETIRED'` 和方法名。群公告查询走独立的 `guild.announcements.list`，不提供频道公告写入。
 
 ---
 
@@ -932,19 +914,20 @@ await sendAction({
 
 #### stream.message.send — 单聊流式消息
 
-持续更新同一条回复：首次请求创建，后续请求带 `stream_msg_id` 更新，最后一包 `input_state: 10` 结束。
+持续更新同一条回复：首次请求创建，后续请求带 `stream_msg_id` 更新，普通回复用 `input_state: 10` 结束。带建议的回复跳过 10，最后一包用 20，详见[自动建议](./MESSAGES.md#suggestions)。
 
-| 参数                                | 类型   | 说明                                                |
-| ----------------------------------- | ------ | --------------------------------------------------- |
-| `UserId`                            | string | 用户 openid（仅单聊）                               |
-| `params.input_mode`                 | string | `append` 追加（默认）/ `replace` 替换（传全量正文） |
-| `params.input_state`                | number | `1` 生成中 / `10` 生成结束                          |
-| `params.content_type`               | string | `text` / `markdown`                                 |
-| `params.content_raw`                | string | 当前展示内容                                        |
-| `params.msg_id` / `params.event_id` | string | 被动回复标识，二选一                                |
-| `params.msg_seq`                    | number | 去重序号，同一条内保持一致                          |
-| `params.index`                      | number | 分片序号，从 0 递增                                 |
-| `params.stream_msg_id`              | string | 首次响应返回的 `id`，后续请求携带                   |
+| 参数                                | 类型               | 说明                                                       |
+| ----------------------------------- | ------------------ | ---------------------------------------------------------- |
+| `UserId`                            | string             | 用户 openid（仅单聊）                                      |
+| `params.input_mode`                 | string             | `append` 追加（默认）/ `replace` 替换（传全量正文）        |
+| `params.input_state`                | number             | `1` 生成中 / `10` 生成结束 / `11` 正在生成建议 / `20` 完成 |
+| `params.suggest_prompt`             | { text: string }[] | 仅在 20 携带，最多 3 条                                    |
+| `params.content_type`               | string             | `text` / `markdown`                                        |
+| `params.content_raw`                | string             | 当前展示内容                                               |
+| `params.msg_id` / `params.event_id` | string             | 被动回复标识，二选一                                       |
+| `params.msg_seq`                    | number             | 去重序号，同一条内保持一致                                 |
+| `params.index`                      | number             | 分片序号，从 0 递增                                        |
+| `params.stream_msg_id`              | string             | 首次响应返回的 `id`，后续请求携带                          |
 
 ```ts
 // 首次
@@ -1131,9 +1114,9 @@ export default async () => {
 | 角色     | `guildsRoles` / `guildsRolesPost` / `guildsRolesPatch` / `guildsRolesDelete` / `guildsRolesMembersPut` / `guildsRolesMembersDelete`                                                                                             | 身份组管理                         |
 | 权限     | `channelsPermissions` / `channelsPermissionsPut`                                                                                                                                                                                | 子频道权限                         |
 | 表情     | `channelsMessagesReactionsPut` / `channelsMessagesReactionsDelete` / `channelsMessagesReactionsUsers`                                                                                                                           | 表情表态                           |
-| 公告     | `guildsAnnounces` / `guildsAnnouncesDelete`                                                                                                                                                                                     | 频道公告                           |
+| 公告     | `guildsAnnounces` / `guildsAnnouncesDelete`                                                                                                                                                                                     | 频道公告（已下线）                 |
 | 精华     | `channelsPinsPut` / `channelsPinsDelete` / `channelsPins`                                                                                                                                                                       | 精华消息                           |
-| 日程     | `channelsSchedules` / `channelsSchedulesSchedule` / `channelsSchedulesPost` / `channelsSchedulesSchedulePatch` / `channelsSchedulesScheduleDelete`                                                                              | 频道日程                           |
+| 日程     | `channelsSchedules` / `channelsSchedulesSchedule` / `channelsSchedulesPost` / `channelsSchedulesSchedulePatch` / `channelsSchedulesScheduleDelete`                                                                              | 频道日程（已下线）                 |
 | 音频     | `channelsAudioPost` / `channelsMicPut` / `channelsMicDelete`                                                                                                                                                                    | 音频控制 / 上下麦                  |
 | 帖子     | `channelsThreads` / `channelsThreadsThread` / `channelsThreadsPut` / `channelsThreadsDelete`                                                                                                                                    | 论坛帖子                           |
 | 其他     | `usersMe` / `usersMeGuilds` / `usersMeDms` / `interactionResponse`                                                                                                                                                              | 机器人信息 / 私信会话 / 互动回应   |

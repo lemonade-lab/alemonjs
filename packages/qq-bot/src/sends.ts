@@ -1,3 +1,4 @@
+import { promptsFor } from './sdk/suggestions';
 import type { MessageDelivery } from 'alemonjs';
 import { readFileSync } from 'fs';
 import { QQBotAPI } from './sdk/api';
@@ -260,9 +261,9 @@ const extractContent = (val: DataEnums[], mode: MentionMode): string => {
 
 /**
  * notice 事件中平台支持以 event_id 被动回复的 tag
- * （群聊：GROUP_ADD_ROBOT / GROUP_MSG_RECEIVE；单聊：C2C_MSG_RECEIVE / FRIEND_ADD）
+ * （群聊：GROUP_ADD_ROBOT / GROUP_BOT_RECV_SCOPE_CHANGE；单聊：C2C_MSG_RECEIVE / FRIEND_ADD）
  */
-const NOTICE_EVENT_REPLY_TAGS = new Set(['GROUP_ADD_ROBOT', 'GROUP_MSG_RECEIVE', 'C2C_MSG_RECEIVE', 'FRIEND_ADD']);
+const NOTICE_EVENT_REPLY_TAGS = new Set(['GROUP_ADD_ROBOT', 'GROUP_BOT_RECV_SCOPE_CHANGE', 'GROUP_MSG_RECEIVE', 'C2C_MSG_RECEIVE', 'FRIEND_ADD']);
 
 /** 构建 baseParams（event_id 或 msg_id） */
 const buildBaseParams = (tag: string | undefined, messageId: string | undefined, interactionTag: string): Record<string, any> => {
@@ -509,6 +510,12 @@ const sendOpenApiMessage = async (
   // 富媒体：图片 / 视频 / 音频 / 文件（群聊、单聊支持）
   const media = filterMedia(val);
 
+  if (options?.suggestions !== undefined) {
+    if (context !== 'c2c' || media.length) {
+      throw new Error('Suggestions require C2C text or Markdown');
+    }
+    Object.assign(baseParams, promptsFor(options.suggestions));
+  }
   if (media.length > 0) {
     const fileInfo = await resolveMediaUrl(media, uploadMedia);
 

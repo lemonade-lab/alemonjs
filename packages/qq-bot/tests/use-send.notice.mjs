@@ -53,6 +53,13 @@ const lastCall = () => calls[calls.length - 1];
   assert.equal(lastCall().wire.msg_id, undefined, '事件回复不应携带 msg_id');
 }
 
+await send({ _tag: 'GROUP_BOT_RECV_SCOPE_CHANGE', ChannelId: 'g', MessageId: 'scope' });
+assert.deepEqual(lastCall().wire.event_id, 'scope');
+for (const tag of ['GROUP_BOT_PROACTIVE_MSG_CHANGE', 'GROUP_MEMBER_ROLE_CHANGE', 'GROUP_BOT_PERMISSION_CHANGE']) {
+  await send({ _tag: tag, ChannelId: 'g', MessageId: 'not-a-reply' });
+  assert.equal(lastCall().wire.event_id, undefined);
+  assert.equal(lastCall().wire.msg_id, undefined);
+}
 // 2. 群消息推送开启：群聊事件回复
 {
   const results = await send({ _tag: 'GROUP_MSG_RECEIVE', ChannelId: 'GROUP_OPENID_B', MessageId: 'EVT_MSG_RECEIVE' });
@@ -161,5 +168,5 @@ const lastCall = () => calls[calls.length - 1];
   assert.deepEqual(results, []);
 }
 
-console.log(`use.send 路由验证通过（事件回复 5 组 + 主动消息 4 组，共 ${calls.length} 次发送调用）`);
+console.log(`use.send 路由验证通过（共 ${calls.length} 次发送调用）`);
 process.exit(0);

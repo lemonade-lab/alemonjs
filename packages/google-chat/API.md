@@ -37,7 +37,7 @@ direct/channel 目标使用 spaces ID；用户目标查已有 DM。图片和按�
 
 ## 框架动作逐项核对（自动生成）
 
-当前框架声明 109 个标准动作，本包注册 15 个（含 connection.status、发送别名和媒体包装）。这是动作注册范围，不是平台 API 覆盖率；未映射保留为缺口，不自动判定为不适用。
+当前框架声明 115 个标准动作，本包注册 15 个（含 connection.status、发送别名和媒体包装）。这是动作注册范围，不是平台 API 覆盖率；未映射保留为缺口，不自动判定为不适用。
 
 | 框架动作                             | 源码状态             | 对应入口                                           |
 | ------------------------------------ | -------------------- | -------------------------------------------------- |
@@ -65,6 +65,7 @@ direct/channel 目标使用 spaces ID；用户目标查已有 DM。图片和按�
 | `forum.delete`                       | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
 | `forum.get`                          | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
 | `forum.list`                         | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
+| `guild.announcements.list`           | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
 | `guild.bot.info`                     | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
 | `guild.info`                         | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
 | `guild.leave`                        | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
@@ -82,6 +83,11 @@ direct/channel 目标使用 spaces ID；用户目标查已有 DM。图片和按�
 | `media.complete`                     | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
 | `media.part.finish`                  | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
 | `media.prepare`                      | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
+| `media.resource.capabilities`        | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
+| `media.resource.delete`              | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
+| `media.resource.list`                | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
+| `media.resource.resolve`             | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
+| `media.resource.upload`              | 未映射               | 原生调用或待补齐；不能据此判定平台不支持           |
 | `media.send`                         | 包装注册，按内容受限 | withMedia → message.send.target（内容受驱动限制）  |
 | `media.send.channel`                 | 包装注册，按内容受限 | withMedia → message.send.channel（内容受驱动限制） |
 | `media.send.user`                    | 包装注册，按内容受限 | withMedia → message.send.user（内容受驱动限制）    |

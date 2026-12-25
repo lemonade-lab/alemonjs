@@ -1,5 +1,5 @@
 {
-  "fetchedAt": "2026-09-20T04:22:20.936008+00:00",
+  "fetchedAt": "2026-12-25T13:06:37.351798+00:00",
   "api": [
     {
       "endpoint": "GET /gateway",
@@ -24,6 +24,10 @@
     {
       "endpoint": "POST /v2/groups/{group_id}/upload_prepare",
       "source": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_id_upload_prepare.post.html"
+    },
+    {
+      "endpoint": "GET /v2/groups/{group_openid}/announces",
+      "source": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.html"
     },
     {
       "endpoint": "POST /v2/groups/{group_openid}/approval_join_request/{member_openid}",
@@ -238,6 +242,33 @@
           "ext": ["ref_msg_idx=REFIDX_aaaaaaaaaaaaaaa==", "msg_idx=REFIDX_zzzzzzzzzzzzzzz=="]
         },
         "timestamp": "2026-07-21T10:02:00+08:00"
+      },
+      {
+        "id": "ROBOT1.0_xxxxxxxx",
+        "content": "小华戳了戳你",
+        "timestamp": "2026-12-24T21:50:16+08:00",
+        "author": {
+          "id": "USER_OPENID",
+          "username": "小华",
+          "user_openid": "USER_OPENID",
+          "union_openid": "USER_UNION_OPENID"
+        },
+        "message_type": 104,
+        "nudge": {
+          "from": {
+            "id": "USER_OPENID",
+            "username": "小华",
+            "user_openid": "USER_OPENID",
+            "union_openid": "USER_UNION_OPENID"
+          },
+          "to": {
+            "id": "BOT_OPENID",
+            "username": "机器人123",
+            "user_openid": "BOT_OPENID",
+            "union_openid": "BOT_UNION_OPENID"
+          },
+          "action": "戳一戳"
+        }
       }
     ],
     "C2C_MSG_RECEIVE": [
@@ -354,6 +385,74 @@
           "source": "default",
           "ext": ["msg_idx=REFIDX_zzzzzzzzzzzzzzz==", "auth_token=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "ref_msg_idx=TMP_xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"]
         }
+      },
+      {
+        "id": "ROBOT1.0_xxxxxxxx",
+        "content": "小华戳了戳你",
+        "timestamp": "2026-12-24T21:53:39+08:00",
+        "author": {
+          "id": "MEMBER_OPENID",
+          "username": "小华",
+          "member_openid": "MEMBER_OPENID",
+          "member_nickname": "小华",
+          "union_openid": "USER_UNION_OPENID"
+        },
+        "group_openid": "GROUP_OPENID",
+        "message_type": 104,
+        "nudge": {
+          "from": {
+            "id": "MEMBER_OPENID",
+            "username": "小华",
+            "member_openid": "MEMBER_OPENID",
+            "member_nickname": "小华",
+            "union_openid": "USER_UNION_OPENID"
+          },
+          "to": {
+            "id": "BOT_MEMBER_OPENID",
+            "username": "机器人123",
+            "bot": true,
+            "member_openid": "BOT_MEMBER_OPENID",
+            "is_you": true,
+            "member_nickname": "机器人123",
+            "union_openid": "BOT_UNION_OPENID"
+          },
+          "action": "戳一戳"
+        },
+        "union_group_openid": "GROUP_UNION_OPENID"
+      }
+    ],
+    "GROUP_BOT_PERMISSION_CHANGE": [
+      {
+        "timestamp": 1796119332,
+        "group_openid": "C9E1A2F3B4D5E6F7A8B9C0D1E2F3A4B5",
+        "bot_openid": "A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4",
+        "op_member_openid": "E7F8A9B0C1D2E3F4A5B6C7D8E9F0A1B2",
+        "changes": [
+          {
+            "permission": "recall_others_message",
+            "enabled": true
+          }
+        ]
+      }
+    ],
+    "GROUP_BOT_PROACTIVE_MSG_CHANGE": [
+      {
+        "timestamp": 1796119332,
+        "group_openid": "C9E1A2F3B4D5E6F7A8B9C0D1E2F3A4B5",
+        "bot_openid": "A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4",
+        "op_member_openid": "E7F8A9B0C1D2E3F4A5B6C7D8E9F0A1B2",
+        "allow_proactive_msg": false,
+        "previous_allow_proactive_msg": true
+      }
+    ],
+    "GROUP_BOT_RECV_SCOPE_CHANGE": [
+      {
+        "timestamp": 1796119332,
+        "group_openid": "C9E1A2F3B4D5E6F7A8B9C0D1E2F3A4B5",
+        "bot_openid": "A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4",
+        "op_member_openid": "E7F8A9B0C1D2E3F4A5B6C7D8E9F0A1B2",
+        "recv_msg_setting": "all",
+        "previous_recv_msg_setting": "only_mention"
       }
     ],
     "GROUP_DEL_ROBOT": [
@@ -405,8 +504,7 @@
       {
         "timestamp": 1784276757,
         "group_openid": "B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5",
-        "member_openid": "C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6",
-        "user_openid": "C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6"
+        "member_openid": "C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6"
       }
     ],
     "GROUP_MEMBER_REMOVE": [
@@ -415,6 +513,30 @@
         "group_openid": "B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5",
         "member_openid": "C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6",
         "user_openid": "C3D4E5F6A1B2C3D4E5F6A1B2C3D4E5F6"
+      }
+    ],
+    "GROUP_MEMBER_ROLE_CHANGE": [
+      {
+        "timestamp": 1796119332,
+        "group_openid": "C9E1A2F3B4D5E6F7A8B9C0D1E2F3A4B5",
+        "member_openid": "A1B2C3D4E5F6A1B2C3D4E5F6A1B2C3D4",
+        "op_member_openid": "E7F8A9B0C1D2E3F4A5B6C7D8E9F0A1B2",
+        "member_role": "admin",
+        "previous_member_role": "member",
+        "admin_permissions": [
+          {
+            "permission": "remove_member",
+            "group_authorized": true
+          },
+          {
+            "permission": "recall_others_message",
+            "group_authorized": true
+          },
+          {
+            "permission": "at_all_members",
+            "group_authorized": false
+          }
+        ]
       }
     ],
     "GROUP_MESSAGE_CREATE": [
@@ -486,6 +608,40 @@
           "source": "default",
           "ext": ["msg_idx=REFIDX_zzzzzzzzzzzzzzz==", "auth_token=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz", "ref_msg_idx=TMP_xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx"]
         }
+      },
+      {
+        "id": "ROBOT1.0_xxxxxxxx",
+        "content": "小华戳了戳你",
+        "timestamp": "2026-12-24T21:53:39+08:00",
+        "author": {
+          "id": "MEMBER_OPENID",
+          "username": "小华",
+          "member_openid": "MEMBER_OPENID",
+          "member_nickname": "小华",
+          "union_openid": "USER_UNION_OPENID"
+        },
+        "group_openid": "GROUP_OPENID",
+        "message_type": 104,
+        "nudge": {
+          "from": {
+            "id": "MEMBER_OPENID",
+            "username": "小华",
+            "member_openid": "MEMBER_OPENID",
+            "member_nickname": "小华",
+            "union_openid": "USER_UNION_OPENID"
+          },
+          "to": {
+            "id": "BOT_MEMBER_OPENID",
+            "username": "机器人123",
+            "bot": true,
+            "member_openid": "BOT_MEMBER_OPENID",
+            "is_you": true,
+            "member_nickname": "机器人123",
+            "union_openid": "BOT_UNION_OPENID"
+          },
+          "action": "戳一戳"
+        },
+        "union_group_openid": "GROUP_UNION_OPENID"
       }
     ],
     "GROUP_MSG_RECEIVE": [
@@ -630,6 +786,10 @@
     },
     {
       "source": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_id_upload_prepare.post.html",
+      "scope": "included"
+    },
+    {
+      "source": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.html",
       "scope": "included"
     },
     {
@@ -813,6 +973,18 @@
       "scope": "included"
     },
     {
+      "source": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_bot_permission_change.html",
+      "scope": "included"
+    },
+    {
+      "source": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_bot_proactive_msg_change.html",
+      "scope": "included"
+    },
+    {
+      "source": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_bot_recv_scope_change.html",
+      "scope": "included"
+    },
+    {
       "source": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_del_robot.html",
       "scope": "included"
     },
@@ -826,6 +998,10 @@
     },
     {
       "source": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_member_remove.html",
+      "scope": "included"
+    },
+    {
+      "source": "https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_member_role_change.html",
       "scope": "included"
     },
     {

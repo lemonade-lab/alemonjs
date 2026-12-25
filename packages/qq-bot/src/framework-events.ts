@@ -158,6 +158,25 @@ export const normalizeFrameworkEvent = (event: EventsEnum, acknowledged = false)
   if (/^(C2C|GROUP)_MSG_(RECEIVE|REJECT)$/.test(tag)) {
     details.Notice = { type: 'message-permission', enabled: tag.endsWith('RECEIVE') };
   }
+  const operatorId = raw.op_member_openid;
+
+  if (tag === 'GROUP_BOT_RECV_SCOPE_CHANGE') {
+    details.Notice = { type: 'receive-scope', operatorId, mode: raw.recv_msg_setting, previousMode: raw.previous_recv_msg_setting };
+  } else if (tag === 'GROUP_BOT_PROACTIVE_MSG_CHANGE') {
+    details.Notice = { type: 'proactive-messages', operatorId, enabled: raw.allow_proactive_msg, previouslyEnabled: raw.previous_allow_proactive_msg };
+  } else if (tag === 'GROUP_MEMBER_ROLE_CHANGE') {
+    details.MemberId = raw.member_openid;
+    details.Role = raw.member_role;
+    details.Notice = {
+      type: 'member-role',
+      operatorId,
+      role: raw.member_role,
+      previousRole: raw.previous_member_role,
+      adminPermissions: raw.admin_permissions?.map((item: any) => ({ permission: item.permission, authorized: item.group_authorized }))
+    };
+  } else if (tag === 'GROUP_BOT_PERMISSION_CHANGE') {
+    details.Notice = { type: 'bot-permissions', operatorId, changes: raw.changes };
+  }
   if (tag === 'FRIEND_ADD' || tag === 'FRIEND_DEL') {
     details.FriendSource = { scene: raw.scene, data: raw.scene_param, code: raw.short_code, unionId: raw.author?.union_openid };
   }

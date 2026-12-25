@@ -60,6 +60,7 @@ export const useGuild = (event?: ActionContext) => {
   };
 
   const guild = {
+    announcements: { list: (params: MessagingActionMap['guild.announcements.list'][0] = {}) => call('guild.announcements.list', params) },
     botInfo: (params: MessagingActionMap['guild.bot.info'][0] = {}) => call('guild.bot.info', params),
     muteState: (params: MessagingActionMap['guild.mute.get'][0] = {}) => call('guild.mute.get', params),
     info,

@@ -113,6 +113,16 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
   };
 
   const lightweight = {
+    /** Explicitly reply to the author of a group message in a private conversation. */
+    replyPrivately(params: Omit<MessageParams, 'target' | 'replyId' | 'eventId' | 'wakeup'>): Promise<MediaSendResult[]> {
+      const source: ActionContext = valueEvent;
+
+      if (resolveActionTarget(source)?.scope !== 'group' || !source.UserId || !source.MessageId) {
+        return Promise.resolve([createResult(ResultCode.FailParams, 'A group message with an author is required', null)]);
+      }
+
+      return lightweight.send({ ...params, target: { scope: 'c2c', targetId: source.UserId, BotId: source.BotId }, replyId: source.MessageId });
+    },
     /** Keep input notifications alive for an explicitly awaited business task. */
     withTyping: <R>(task: () => Promise<R>, options?: TypingOptions) => runWithTyping(duration => call('message.typing', { duration }), task, options),
     typing: (params: MessagingActionMap['message.typing'][0] = {}) => call('message.typing', params),

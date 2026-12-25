@@ -92,8 +92,25 @@ client.groupService = async request => {
   if (path === '/v2/generate_url_link') return { data: { url: 'https://example.com/share' } };
   if (path === '/v2/users/ID/info') return { username: 'user', avatar: 'https://example.com/avatar.png', allow_proactive_msg: true, union_openid: 'union' };
   if (path.endsWith('/info'))
-    return { group_openid: 'ID', group_name: 'Group', group_finger_memo: 'memo', group_class_text: 'class', group_tags: ['tag'], group_member_num: 10 };
-  if (path.endsWith('/bot_state')) return { member_openid: 'bot', member_role: 'admin', allow_proactive_msg: true, recv_msg_setting: 'all' };
+    return {
+      group_openid: 'ID',
+      group_name: 'Group',
+      owner_openid: 'owner',
+      owner_union_openid: 'union',
+      group_finger_memo: 'memo',
+      group_class_text: 'class',
+      group_tags: ['tag'],
+      group_member_num: 10
+    };
+  if (path.endsWith('/announces')) return { announces: [{ type: 'instruction', content: 'welcome' }], next_cursor: 'more' };
+  if (path.endsWith('/bot_state'))
+    return {
+      admin_permissions: [{ permission: 'remove_member', group_authorized: false }],
+      member_openid: 'bot',
+      member_role: 'admin',
+      allow_proactive_msg: true,
+      recv_msg_setting: 'all'
+    };
   if (path.endsWith('/members')) return { members: [member], next_cursor: 'next' };
   if (path.includes('/members/')) return member;
   if (path.endsWith('/batch_remove_members')) return { remove_members_result: 'success', add_to_member_blacklist_fail_openids: [] };
@@ -150,8 +167,17 @@ const [guild] = useGuild(group),
   [requests] = useRequest(group),
   [menu] = useMenu(group),
   [panels] = usePanel(group);
-assert.equal((await check('useGuild.info', () => guild.info())).GuildName, 'Group');
-assert.equal((await check('useGuild.botInfo', () => guild.botInfo())).allowsProactiveMessages, true);
+const info = await check('useGuild.info', () => guild.info());
+assert.equal(info.GuildName, 'Group');
+assert.equal(info.GuildOwnerId, 'owner');
+assert.equal(info.GuildOwnerUnionId, 'union');
+const announcements = await check('useGuild.announcements.list', () => guild.announcements.list({ pagination: { Limit: 50, Cursor: 'page' } }));
+assert.equal(announcements.Items[0].type, 'instruction');
+assert.equal(announcements.NextCursor, 'more');
+assert.deepEqual(calls.at(-1).params, { cursor: 'page', limit: 50 });
+const state = await check('useGuild.botInfo', () => guild.botInfo());
+assert.equal(state.allowsProactiveMessages, true);
+assert.deepEqual(state.adminPermissions, [{ permission: 'remove_member', authorized: false }]);
 assert.equal((await check('useGuild.muteState', () => guild.muteState())).global.recurring[0].id, 't');
 assert.equal((await check('useMember.info', () => members.info({ userId: 'ID' }))).UserId, 'u');
 assert.equal((await check('useMember.list', () => members.list({ pagination: { Cursor: 'cursor' } }))).NextCursor, 'next');
@@ -299,6 +325,23 @@ assert.equal(
 assert.equal(calls.at(-1).data.stream_msg_id, 's');
 assert.equal(calls.at(-1).data.input_state, 10);
 await check('useInteraction.ack', () => useInteraction({ ...c2c, name: 'private.interaction.create', InteractionId: 'ID' })[0].ack({ code: 1 }));
+const author = useMessage({ ...group, UserId: 'ID', _tag: 'GROUP_MESSAGE_CREATE', MessageId: 'shared' })[0];
+await check('group reply', () => author.send({ content: { text: 'group' } }));
+assert.equal(calls.at(-1).data.msg_seq, 1);
+await check('private reply', () => author.replyPrivately({ format: [{ type: 'Text', value: 'private' }], suggestions: ['more'] }));
+assert.equal(calls.at(-1).url, '/v2/users/ID/messages');
+assert.equal(calls.at(-1).data.msg_id, 'shared');
+assert.equal(calls.at(-1).data.msg_seq, 2);
+assert.deepEqual(calls.at(-1).data.suggest_prompt, [{ text: 'more' }]);
+await check('scope change reply', () => useMessage({ ...group, _tag: 'GROUP_BOT_RECV_SCOPE_CHANGE', EventId: 'scope' })[0].send({ content: { text: 'ok' } }));
+assert.equal(calls.at(-1).data.event_id, 'scope');
+await check('markdown suggestions', () => useMessage(c2c)[0].send({ content: { markdown: { content: 'hello' } }, suggestions: ['a', 'b', '界'.repeat(20)] }));
+assert.equal(calls.at(-1).data.suggest_prompt.length, 3);
+await check('stream suggestions pending', () => useMessage(c2c)[0].stream({ state: 'suggesting', text: '', index: 1, streamId: 's' }));
+assert.equal(calls.at(-1).data.input_state, 11);
+await check('stream suggestions complete', () => useMessage(c2c)[0].stream({ state: 'complete', text: '', index: 2, streamId: 's', suggestions: ['more'] }));
+assert.equal(calls.at(-1).data.input_state, 20);
+assert.deepEqual(calls.at(-1).data.suggest_prompt, [{ text: 'more' }]);
 const covered = new Set(routes.map(item => item.endpoint));
 assert.deepEqual(
   [...expected.keys()].filter(key => !covered.has(key)),
@@ -372,6 +415,10 @@ for (const run of [
   () => members.muteMany({ members: [] }),
   () => members.muteMany({ members: Array(21).fill({ userId: 'u', operation: 'add' }) }),
   () => useMessage(c2c)[0].typing({ duration: 61 }),
+  () => guild.announcements.list({ pagination: { Limit: 51 } }),
+  async () => (await author.send({ target: { scope: 'c2c', targetId: 'someone-else' }, replyId: 'shared', content: { text: 'no' } }))[0],
+  async () => (await useMessage(group)[0].send({ content: { text: 'no' }, suggestions: ['no'] }))[0],
+  () => useMessage(c2c)[0].stream({ text: 'x', index: 0, suggestions: ['no'] }),
   () => useMessage(c2c)[0].stream({ text: '', index: 0 }),
   () => useMessage(c2c)[0].stream({ text: 'x', index: -1 }),
   () => useMe(group)[0].guilds(),
@@ -473,6 +520,9 @@ assert.deepEqual((await useMe(group)[0].info()).data, { code: 11253, message: 'p
 // The application can consume all event data through standard framework fields.
 const fixtures = reference.events;
 for (const [name, samples] of Object.entries(fixtures)) for (const sample of samples) await handlers.get(name)(sample);
+for (const type of ['receive-scope', 'proactive-messages', 'bot-permissions', 'member-role']) {
+  assert(events.some(e => e.name === 'notice.create' && e.Notice?.type === type && e.Notice.operatorId));
+}
 const subscription = events.find(e => e.Notice?.type === 'subscription');
 assert(subscription.Notice.subscriptions[0].subscriptionId);
 assert(events.some(e => e.Notice?.type === 'join-request' && e.Notice.request.id));

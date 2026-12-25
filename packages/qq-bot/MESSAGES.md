@@ -370,3 +370,25 @@ await message.send({
 群聊及频道全体提及输出 `<qqbot-at-everyone />`，群聊及频道用户提及输出 `<qqbot-at-user id="USER_ID" />`，替换即将弃用的旧协议。普通文本、原生 Markdown 和混合正文均支持；C2C 不生成群专用的全体提及标签。Markdown 降级时，其提及节点显示为可读文本 `@全体成员`。
 
 依据 [2026-10-26 官方更新记录](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html)，群聊文本及 Markdown 支持全体提及，机器人必须为群管理员，每群每天仅可发送 1 次；权限和次数由 QQ 平台校验，适配器不做本地配额推算或自动重试。C2C 不支持群全体提及；手写 Markdown 标签仍按原文传递。参见 [官方文本交互说明](https://bot.q.qq.com/wiki/develop/api-v2/server-inter/message/trans/text-chain.html#使用-能力)。
+
+<a id="suggestions"></a>
+
+## 单聊自动建议
+
+```ts
+const [message] = useMessage(event);
+await message.send({ content: { text: '已完成查询' }, suggestions: ['查看详情', '重新查询'] });
+```
+
+[单聊文本和 Markdown](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html)可附带 1 至 3 条非空建议，每条最多 20 个 Unicode 码点。不需要时省略 `suggestions`。SDK 使用 `suggest_prompt: [{ text: '查看详情' }]`。
+
+[流式消息](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_stream_messages.post.html)在同一条流内复用回复 ID 和序号，分片索引递增。普通结束沿用 `complete`（10）。需要建议时可先发 `suggesting`（11），最终用 `finished` 或带建议的 `complete`（20），不能提前发送 10。只有 20 能携带建议。
+
+```ts
+const first = await message.stream({ text: '已完成查询', mode: 'replace', state: 'generating', index: 0, sequence: 1 });
+if (first.code === ResultCode.Ok) {
+  await message.stream({ text: '', state: 'finished', index: 1, sequence: 1, streamId: first.data.id, suggestions: ['继续查询'] });
+}
+```
+
+使用 SDK 管理流时可调用 `streamComplete(streamId, ['继续查询'])`，省略第二个参数保留原结束方式。

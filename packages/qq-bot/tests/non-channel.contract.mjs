@@ -53,6 +53,7 @@ const cases = {
   usersUploadPartFinish: [id, { upload_id: 'upload', part_index: 0, block_size: '3', md5: 'md5' }],
   groupUploadPartFinish: [id, { upload_id: 'upload', part_index: 0, block_size: '3', md5: 'md5' }],
   streamMessages: [id, { input_mode: 'replace', input_state: 10, content_raw: 'done', index: 0 }],
+  groupsAnnounces: [id],
   groupsInfo: [id],
   groupsBotState: [id],
   groupsMembers: [id, { cursor: 'cursor' }],

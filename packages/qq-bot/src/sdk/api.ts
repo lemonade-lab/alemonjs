@@ -14,7 +14,9 @@ import { ApiRequestData, FileType, GroupAction, SetMemberMuteState, StreamMessag
 import { QQBotConfig } from './config.js';
 import FormData from 'form-data';
 import { createPicFrom } from 'alemonjs/utils';
-import { createAxiosInstance } from './instance.js';
+import type { GroupAnnouncement, AdminPermission } from '../message/group/management';
+import { validatePrompts, promptsFor } from './suggestions';
+import { createAxiosInstance, requestQQ } from './instance.js';
 import { randomUUID } from 'node:crypto';
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
@@ -61,10 +63,40 @@ type QQBotStream = {
   closing?: boolean;
 };
 
+class RetiredQQApiError extends Error {
+  readonly code = 'QQ_API_RETIRED';
+  constructor(readonly method: string) {
+    super('QQ 频道接口已下线');
+  }
+
+  toJSON() {
+    return { code: this.code, message: this.message, method: this.method };
+  }
+}
+
 export class QQBotAPI {
   protected readonly config: QQBotConfig;
 
-  #msgMap = new Map<string, number>();
+  #msgMap = new Map<string, { seq: number; expires: number }>();
+  #authentication?: Promise<{ access_token: string; expires_in: number; cache: boolean }>;
+
+  protected refreshAuthentication() {
+    this.#authentication ??= Promise.resolve()
+      .then(() => this.getAuthentication())
+      .then(data => {
+        if (!data?.access_token) {
+          throw new Error('QQ Bot access token is empty');
+        }
+        this.config.set('access_token', data.access_token);
+
+        return data;
+      })
+      .finally(() => {
+        this.#authentication = undefined;
+      });
+
+    return this.#authentication;
+  }
 
   #streams = new Map<string, QQBotStream>();
   #interactionAcks = new Map<string, { code: number; task: Promise<unknown>; settled: boolean; expiresAt: number }>();
@@ -210,7 +242,8 @@ export class QQBotAPI {
     return await stream.sendTask;
   }
 
-  async streamComplete(streamId: string) {
+  async streamComplete(streamId: string, suggestions?: string[]) {
+    const prompts = promptsFor(suggestions);
     const stream = this.#streams.get(streamId);
 
     if (!stream) {
@@ -234,7 +267,8 @@ export class QQBotAPI {
             msg_seq: stream.msgSeq,
             index: stream.index,
             input_mode: 'replace',
-            input_state: 10,
+            input_state: suggestions ? 20 : 10,
+            ...prompts,
             content_type: 'markdown',
             content_raw: stream.latest ?? stream.lastSentText,
             ...(stream.streamMessageId && { stream_msg_id: stream.streamMessageId })
@@ -282,7 +316,7 @@ export class QQBotAPI {
    * @returns
    */
   getAuthentication() {
-    const app_id = this.config.get('app_id');
+    const appId = this.config.get('app_id');
     const secret = this.config.get('secret');
 
     const baseUrlAppAccessToken = this.config.get('base_url_app_access_token');
@@ -303,14 +337,13 @@ export class QQBotAPI {
       timeout: 20000
     });
 
-    return createAxiosInstance(service, {
+    const request = {
       ...params,
       method: 'post',
-      data: {
-        appId: `${app_id}`,
-        clientSecret: `${secret}`
-      }
-    });
+      data: { appId: String(appId), clientSecret: String(secret) }
+    };
+
+    return requestQQ(() => createAxiosInstance(service, request));
   }
 
   /**
@@ -319,19 +352,30 @@ export class QQBotAPI {
    * @returns
    */
   groupService(options: AxiosRequestConfig) {
-    const app_id = this.config.get('app_id');
-    const token = this.config.get('access_token');
+    const appId = this.config.get('app_id');
     const sandbox = this.config.get('sandbox');
-    const service = axios.create({
-      baseURL: sandbox ? API_URL_SANDBOX : API_URL,
-      timeout: 20000,
-      headers: {
-        'X-Union-Appid': app_id,
-        Authorization: `QQBot ${token}`
-      }
-    });
+    let token: string;
 
-    return createAxiosInstance(service, options);
+    return requestQQ(
+      () => {
+        token = this.config.get('access_token');
+        const service = axios.create({
+          baseURL: sandbox ? API_URL_SANDBOX : API_URL,
+          timeout: 20000,
+          headers: { 'X-Union-Appid': appId, Authorization: `QQBot ${token}` }
+        });
+
+        return createAxiosInstance(service, options);
+      },
+      appId && this.config.get('secret')
+        ? async () => {
+            if (token === this.config.get('access_token')) {
+              await this.refreshAuthentication();
+            }
+          }
+        : undefined,
+      typeof options.data?.pipe !== 'function'
+    );
   }
 
   /**
@@ -382,17 +426,11 @@ export class QQBotAPI {
    * @returns
    *   0 文本  1 图文 2 md 3 ark 4 embed
    */
-  usersOpenMessages(openid: string, data: ApiRequestData): Promise<QQBotMessageResult> {
-    const db = {
-      ...(data.event_id
-        ? { event_id: data.event_id }
-        : {
-            msg_seq: this.getMessageSeq(data.msg_id || '')
-          }),
-      ...data
-    };
+  async usersOpenMessages(openid: string, data: ApiRequestData): Promise<QQBotMessageResult> {
+    validatePrompts(data.suggest_prompt, data.msg_type === 0 || data.msg_type === 2);
+    const db = data.event_id ? data : { ...data, msg_seq: this.getMessageSeq(data.msg_id || '', data.msg_seq) };
 
-    return this.groupService({
+    return await this.groupService({
       url: `/v2/users/${openid}/messages`,
       method: 'post',
       data: db
@@ -404,41 +442,43 @@ export class QQBotAPI {
    * @param MessageId
    * @returns
    */
-  getMessageSeq(MessageId: string): number {
-    let seq = this.#msgMap.get(MessageId) || 0;
+  getMessageSeq(MessageId: string, explicit?: number): number {
+    const now = Date.now();
 
-    seq++;
-    this.#msgMap.set(MessageId, seq);
-    // 如果映射表大小超过 100，则删除最早添加的 MessageId
-    if (this.#msgMap.size > 100) {
-      const firstKey = this.#msgMap.keys().next().value;
-
-      if (firstKey) {
-        this.#msgMap.delete(firstKey);
+    // Entries are inserted in expiry order. Group and private replies share the original ID.
+    for (const [id, entry] of this.#msgMap) {
+      if (entry.expires > now) {
+        break;
       }
+      this.#msgMap.delete(id);
     }
+    let entry = this.#msgMap.get(MessageId);
 
+    if (!entry) {
+      if (this.#msgMap.size >= 100000) {
+        this.#msgMap.delete(this.#msgMap.keys().next().value);
+      }
+      entry = { seq: 0, expires: now + 3600000 };
+      this.#msgMap.set(MessageId, entry);
+    }
+    const seq = Number.isSafeInteger(explicit) && explicit >= 0 ? explicit : entry.seq + 1;
+
+    entry.seq = Math.max(entry.seq, seq);
     return seq;
   }
 
   /**
    * 发送群聊消息
-   * @param group_openid
+   * @param groupOpenId
    * @param data
    * @returns
    */
-  groupOpenMessages(group_openid: string, data: ApiRequestData): Promise<QQBotMessageResult> {
-    const db = {
-      ...(data.event_id
-        ? { event_id: data.event_id }
-        : {
-            msg_seq: this.getMessageSeq(data.msg_id || '')
-          }),
-      ...data
-    };
+  async groupOpenMessages(groupOpenId: string, data: ApiRequestData): Promise<QQBotMessageResult> {
+    validatePrompts(data.suggest_prompt, false);
+    const db = data.event_id ? data : { ...data, msg_seq: this.getMessageSeq(data.msg_id || '', data.msg_seq) };
 
-    return this.groupService({
-      url: `/v2/groups/${group_openid}/messages`,
+    return await this.groupService({
+      url: `/v2/groups/${groupOpenId}/messages`,
       method: 'post',
       data: db
     });
@@ -624,7 +664,7 @@ export class QQBotAPI {
       const body = hasBuffer ? params.data.subarray(offset, offset + length) : undefined;
       const partMd5 = body ? createHash('md5').update(body).digest('hex') : await this.#getFilePartHash(params.filePath, offset, length);
 
-      await this.#retry(() =>
+      await this.#retryStoragePut(() =>
         axios.put(part.presigned_url, body || createReadStream(params.filePath, { start: offset, end: offset + length - 1 }), {
           timeout: 300_000,
           maxBodyLength: Infinity,
@@ -632,24 +672,20 @@ export class QQBotAPI {
           headers: { 'Content-Length': String(length) }
         })
       );
-      await this.#retry(() =>
-        this.groupService({
-          url: `${prefix}/upload_part_finish`,
-          method: 'post',
-          data: { upload_id: prepared.upload_id, part_index: part.index, block_size: String(length), md5: partMd5 }
-        })
-      );
+      await this.groupService({
+        url: `${prefix}/upload_part_finish`,
+        method: 'post',
+        data: { upload_id: prepared.upload_id, part_index: part.index, block_size: String(length), md5: partMd5 }
+      });
       uploaded += length;
       params.onProgress?.(uploaded, total);
     }
 
-    return this.#retry(() =>
-      this.groupService({
-        url: `${prefix}/files`,
-        method: 'post',
-        data: { upload_id: prepared.upload_id, file_type: params.fileType, file_name: params.name || 'file', srv_send_msg: params.send ?? false }
-      })
-    );
+    return this.groupService({
+      url: `${prefix}/files`,
+      method: 'post',
+      data: { upload_id: prepared.upload_id, file_type: params.fileType, file_name: params.name || 'file', srv_send_msg: params.send ?? false }
+    });
   }
 
   #getMediaBufferHashes(data: Buffer): QQBotMediaHashes {
@@ -671,13 +707,16 @@ export class QQBotAPI {
     return md5.digest('hex');
   }
 
-  async #retry<T>(operation: () => Promise<T>, attempts = 3): Promise<T> {
+  async #retryStoragePut<T>(operation: () => Promise<T>, attempts = 3): Promise<T> {
     let lastError: unknown;
 
     for (let attempt = 0; attempt < attempts; attempt++) {
       try {
         return await operation();
       } catch (error) {
+        if (!axios.isAxiosError(error) || !error.response || error.response.status < 500 || error.response.status >= 600) {
+          throw error;
+        }
         lastError = error;
         if (attempt + 1 < attempts) {
           await new Promise(resolve => setTimeout(resolve, 250 * 2 ** attempt));
@@ -786,6 +825,8 @@ export class QQBotAPI {
   groupsInfo(group_openid: string): Promise<{
     group_openid: string;
     group_name: string;
+    owner_openid?: string;
+    owner_union_openid?: string;
     group_finger_memo: string;
     group_class_text: string;
     group_tags: string[];
@@ -803,11 +844,32 @@ export class QQBotAPI {
    * 获取机器人群内状态
    * @param group_openid 群 OpenID
    */
-  groupsBotState(group_openid: string) {
+  groupsBotState(group_openid: string): Promise<{
+    member_openid: string;
+    joined_at: string;
+    member_role: string;
+    allow_proactive_msg: boolean;
+    recv_msg_setting: string;
+    admin_permissions?: AdminPermission[];
+    [key: string]: any;
+  }> {
     return this.groupService({
       url: `/v2/groups/${group_openid}/bot_state`,
       method: 'get'
     });
+  }
+
+  async groupsAnnounces(
+    groupOpenId: string,
+    params: { cursor?: string; limit?: number } = {}
+  ): Promise<{ announces: GroupAnnouncement[]; next_cursor: string }> {
+    const { cursor = '', limit = 10 } = params;
+
+    if (!Number.isInteger(limit) || limit < 1 || limit > 50) {
+      throw new Error('QQ announcement limit must be 1–50');
+    }
+
+    return await this.groupService({ url: `/v2/groups/${groupOpenId}/announces`, method: 'get', params: { cursor, limit } });
   }
 
   /**
@@ -1019,8 +1081,10 @@ export class QQBotAPI {
    * @param userId 用户 OpenID
    * @param data 流式消息参数
    */
-  streamMessages(userId: string, data: StreamMessageData) {
-    return this.groupService({
+  async streamMessages(userId: string, data: StreamMessageData) {
+    validatePrompts(data.suggest_prompt, data.input_state === 20);
+
+    return await this.groupService({
       url: `/v2/users/${userId}/stream_messages`,
       method: 'post',
       data
@@ -1703,6 +1767,7 @@ export class QQBotAPI {
    */
 
   /**
+   * @deprecated QQ 频道接口已下线，保留签名供旧应用使用。
    * 创建频道公告
    * 公告类型分为 消息类型的频道公告 和 推荐子频道类型的频道公告
    * 详见 https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/announces/post_guild_announces.html#%E5%8A%9F%E8%83%BD%E6%8F%8F%E8%BF%B0
@@ -1714,32 +1779,26 @@ export class QQBotAPI {
    * @returns 返回Announces 对象 （https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/announces/model.html#Announces）
    */
   guildsAnnounces(
-    guild_id: string,
-    data: {
+    _guildId: string,
+    _data: {
       message_id?: string;
       channel_id?: string;
       announces_type?: 0 | 1;
       recommend_channels?: string[];
     }
-  ) {
-    return this.guildServer({
-      method: 'POST',
-      url: `/guilds/${guild_id}/announces`,
-      data
-    });
+  ): Promise<any> {
+    return Promise.reject(new RetiredQQApiError('guildsAnnounces'));
   }
   /**
+   * @deprecated QQ 频道接口已下线，保留签名供旧应用使用。
    * 删除频道公告
    * @param guild_id 频道id
    * @param message_id 消息id message_id 有值时，会校验 message_id 合法性，若不校验校验 message_id，请将 message_id 设置为 all
    * @returns
    */
 
-  guildsAnnouncesDelete(guild_id: string, message_id: string) {
-    return this.guildServer({
-      method: 'DELETE',
-      url: `/guilds/${guild_id}/announces/${message_id}`
-    });
+  guildsAnnouncesDelete(_guildId: string, _messageId: string): Promise<any> {
+    return Promise.reject(new RetiredQQApiError('guildsAnnouncesDelete'));
   }
 
   /**
@@ -1796,34 +1855,30 @@ export class QQBotAPI {
    */
 
   /**
+   * @deprecated QQ 频道接口已下线，保留签名供旧应用使用。
    * 获取频道日程列表
    * @param channel_id 子频道id
    * @returns 返回 Schedule 对象数组(详见https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/schedule/model.html#schedule)
    */
 
-  channelsSchedules(channel_id: string, params?: { since?: string }) {
-    return this.guildServer({
-      method: 'GET',
-      url: `/channels/${channel_id}/schedules`,
-      params
-    });
+  channelsSchedules(_channelId: string, _params?: { since?: string }): Promise<any> {
+    return Promise.reject(new RetiredQQApiError('channelsSchedules'));
   }
 
   /**
+   * @deprecated QQ 频道接口已下线，保留签名供旧应用使用。
    * 获取频道日程详情
    * @param channel_id 子频道id
    * @param schedule_id 日程id
    * @returns 返回 Schedule 对象(详见https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/schedule/model.html#schedule)
    */
 
-  channelsSchedulesSchedule(channel_id: string, schedule_id: string) {
-    return this.guildServer({
-      method: 'GET',
-      url: `/channels/${channel_id}/schedules/${schedule_id}`
-    });
+  channelsSchedulesSchedule(_channelId: string, _scheduleId: string): Promise<any> {
+    return Promise.reject(new RetiredQQApiError('channelsSchedulesSchedule'));
   }
 
   /**
+   * @deprecated QQ 频道接口已下线，保留签名供旧应用使用。
    * 创建频道日程
    * @param channel_id 子频道id
    * @param name 日程名称
@@ -1842,8 +1897,8 @@ export class QQBotAPI {
    */
 
   channelsSchedulesPost(
-    channel_id: string,
-    data: {
+    _channelId: string,
+    _data: {
       schedule: {
         name: string;
         description?: string;
@@ -1853,15 +1908,12 @@ export class QQBotAPI {
         remind_type: number;
       };
     }
-  ) {
-    return this.guildServer({
-      method: 'POST',
-      url: `/channels/${channel_id}/schedules`,
-      data
-    });
+  ): Promise<any> {
+    return Promise.reject(new RetiredQQApiError('channelsSchedulesPost'));
   }
 
   /**
+   * @deprecated QQ 频道接口已下线，保留签名供旧应用使用。
    * 修改频道日程
    * @param channel_id 子频道id
    * @param schedule_id 日程id
@@ -1880,9 +1932,9 @@ export class QQBotAPI {
    * @returns 返回 Schedule 对象(详见https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/schedule/model.html#schedule)
    */
   channelsSchedulesSchedulePatch(
-    channel_id: string,
-    schedule_id: string,
-    data: {
+    _channelId: string,
+    _scheduleId: string,
+    _data: {
       schedule: {
         name: string;
         description?: string;
@@ -1892,26 +1944,20 @@ export class QQBotAPI {
         remind_type: number;
       };
     }
-  ) {
-    return this.guildServer({
-      method: 'PATCH',
-      url: `/channels/${channel_id}/schedules/${schedule_id}`,
-      data
-    });
+  ): Promise<any> {
+    return Promise.reject(new RetiredQQApiError('channelsSchedulesSchedulePatch'));
   }
 
   /**
+   * @deprecated QQ 频道接口已下线，保留签名供旧应用使用。
    * 删除频道日程
    * @param channel_id 子频道id
    * @param schedule_id 日程id
    * @returns
    */
 
-  channelsSchedulesScheduleDelete(channel_id: string, schedule_id: string) {
-    return this.guildServer({
-      method: 'DELETE',
-      url: `/channels/${channel_id}/schedules/${schedule_id}`
-    });
+  channelsSchedulesScheduleDelete(_channelId: string, _scheduleId: string): Promise<any> {
+    return Promise.reject(new RetiredQQApiError('channelsSchedulesScheduleDelete'));
   }
 
   /**

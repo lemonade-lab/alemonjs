@@ -65,3 +65,12 @@ await useMedia(context)[0].send({ type: 'image', fileId: 'existing' });
 
 // @ts-expect-error upload cannot silently discard message reply options
 useMedia(context)[0].upload({ type: 'image', fileId: 'f', replyId: 'r' });
+
+const [guildChanges] = useGuild(context);
+void (await guildChanges.announcements.list({ pagination: { Limit: 20 } })).data.Items[0]?.publishedAt;
+void (await guildChanges.botInfo()).data.adminPermissions?.[0].authorized;
+void (await guildChanges.info()).data?.GuildOwnerUnionId;
+await useMessage(context)[0].replyPrivately({ content: { text: 'private' }, suggestions: ['next'] });
+await useMessage(context)[0].stream({ text: '', state: 'finished', streamId: 's', index: 1, suggestions: ['next'] });
+// @ts-expect-error author and reply ID come from the original message
+useMessage(context)[0].replyPrivately({ replyId: 'foreign', content: { text: 'private' } });

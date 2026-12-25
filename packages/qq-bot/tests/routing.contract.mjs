@@ -51,13 +51,15 @@ finishUpdate({ id: 'partial' });
 await pendingUpdate;
 await rejectedComplete;
 assert.equal(cancelRequests, 1);
-let onAction;
+let onAction, onApi;
 const registry = new QQBotRegistry('a', {
   send() {},
   onactions(fn) {
     onAction = fn;
   },
-  onapis() {}
+  onapis(fn) {
+    onApi = fn;
+  }
 });
 try {
   const a = registry.add('a', { app_id: 'a', secret: 'a', intents: [] });
@@ -90,6 +92,19 @@ try {
     status[0].data.bots.map(bot => bot.BotId),
     ['b']
   );
+  const api = (key, ...params) => new Promise(resolve => onApi({ payload: { key, params } }, resolve));
+  const [opened] = await api('streamOpen', { BotId: 'b', userOpenId: 'user', msgId: 'retry' });
+  const send = b.groupService;
+  b.groupService = async () => {
+    throw new Error('temporary');
+  };
+  const [failed] = await api('streamComplete', opened.data.streamId, ['more']);
+  assert.equal(failed.code, 4000);
+  b.groupService = send;
+  const [retried] = await api('streamComplete', opened.data.streamId, ['more']);
+  assert.equal(retried.code, 2000);
+  assert.equal(selected.at(-1)[0], 'b');
+  assert.equal(selected.at(-1)[1].data.input_state, 20);
   const before = selected.length;
   const unknown = await dispatch({ action: 'connection.gateway', payload: { BotId: 'missing', params: {} } });
   assert.equal(unknown[0].code, 4001);

@@ -1,3 +1,4 @@
+import { qqFailure } from './sdk/instance';
 import { QQImageMaterials } from './materials.js';
 import type { MediaResource } from 'alemonjs';
 import { sanitizeQQText } from './text-sanitizer.js';
@@ -23,10 +24,10 @@ export type QQBotRegistration = {
 
 /**
  * notice 事件中平台支持以 event_id 被动回复的 tag
- * （QQ 官方「发送消息」文档：群聊支持 GROUP_ADD_ROBOT / GROUP_MSG_RECEIVE，
+ * （QQ 官方「发送消息」文档：群聊支持 GROUP_ADD_ROBOT / GROUP_BOT_RECV_SCOPE_CHANGE，
  * 单聊支持 C2C_MSG_RECEIVE / FRIEND_ADD；event_id 取网关信封 payload.id）
  */
-const GROUP_EVENT_REPLY_TAGS = new Set(['GROUP_ADD_ROBOT', 'GROUP_MSG_RECEIVE']);
+const GROUP_EVENT_REPLY_TAGS = new Set(['GROUP_ADD_ROBOT', 'GROUP_BOT_RECV_SCOPE_CHANGE', 'GROUP_MSG_RECEIVE']);
 const C2C_EVENT_REPLY_TAGS = new Set(['C2C_MSG_RECEIVE', 'FRIEND_ADD']);
 
 /**
@@ -42,6 +43,10 @@ const GROUP_NOTICE_TAGS = new Set([
   'GROUP_JOIN_REQUEST',
   'GROUP_MSG_RECEIVE',
   'GROUP_MSG_REJECT',
+  'GROUP_BOT_RECV_SCOPE_CHANGE',
+  'GROUP_BOT_PROACTIVE_MSG_CHANGE',
+  'GROUP_MEMBER_ROLE_CHANGE',
+  'GROUP_BOT_PERMISSION_CHANGE',
   'MESSAGE_AUDIT_PASS',
   'MESSAGE_AUDIT_REJECT'
 ]);
@@ -927,7 +932,23 @@ export const register = (
     );
   });
 
-  // 群消息推送开启
+  for (const tag of ['GROUP_BOT_RECV_SCOPE_CHANGE', 'GROUP_BOT_PROACTIVE_MSG_CHANGE', 'GROUP_MEMBER_ROLE_CHANGE', 'GROUP_BOT_PERMISSION_CHANGE'] as const) {
+    client.on(tag, event => {
+      const user = 'member_openid' in event ? event.member_openid : event.op_member_openid;
+
+      emit(
+        FormatEvent.create('notice.create')
+          .addPlatform({ Platform: platform, value: event, BotId: botId })
+          .addGuild({ GuildId: event.group_openid, SpaceId: `GROUP:${event.group_openid}` })
+          .addChannel({ ChannelId: event.group_openid })
+          .addUser(createUserMeta(user))
+          .addMessage({ MessageId: event.id })
+          .add({ tag }).value
+      );
+    });
+  }
+
+  // 兼容旧版群消息推送开启
   client.on('GROUP_MSG_RECEIVE', event => {
     emit(
       FormatEvent.create('notice.create')
@@ -2178,7 +2199,7 @@ export const register = (
         consume([createResult(ResultCode.Fail, '未知请求，请尝试升级版本', null)]);
       }
     } catch (error) {
-      consume([createResult(ResultCode.Fail, '请求失败', error?.response?.data ?? error?.message ?? error)]);
+      consume([createResult(ResultCode.Fail, '请求失败', qqFailure(error))]);
     }
   };
 
@@ -2213,7 +2234,7 @@ export const register = (
 
       consume([createResult(ResultCode.Ok, '请求完成', res)]);
     } catch (error) {
-      consume([createResult(ResultCode.Fail, '请求失败', error?.response?.data ?? error?.message ?? error)]);
+      consume([createResult(ResultCode.Fail, '请求失败', qqFailure(error))]);
     }
   };
 

@@ -78,9 +78,8 @@ export class QQBotClient extends QQBotAPI {
         access_token: string;
         expires_in: number;
         cache: boolean;
-      } = await this.getAuthentication();
+      } = await this.refreshAuthentication();
 
-      this.config.set('access_token', data.access_token);
       console.info('refresh', data.expires_in, 's');
       setTimeout(() => void callBack(), data.expires_in * 1000);
     };

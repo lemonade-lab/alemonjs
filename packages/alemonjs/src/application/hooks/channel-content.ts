@@ -19,7 +19,7 @@ const action = async <T>(name: string, payload: object): Promise<Result<T>> => {
 
   return result
     ? createResult(ResultCode.Ok, result.message, result.data as T)
-    : createResult(ResultCode.Fail, results[0]?.message || translate('action.failed', { action: name }), null as T);
+    : createResult(ResultCode.Fail, results[0]?.message || translate('action.failed', { action: name }), (results[0]?.data ?? null) as T);
 };
 
 /** Cross-platform scheduled channel content. */

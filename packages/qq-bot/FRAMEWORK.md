@@ -19,7 +19,7 @@
 | 媒体上传、发送、分片准备/完成/合并             | `useMedia().upload / send / sendUser / sendChannel / prepare / finishPart / complete` |
 | 互动确认                                       | `useInteraction().ack`                                                                |
 | 连接状态、网关信息                             | `useConnection().getStatus / gateway`                                                 |
-| 频道日程                                       | `useSchedule().list / get / create / update / remove`                                 |
+| 群公告与入群须知                               | `useGuild(event)[0].announcements.list`                                               |
 | 论坛帖子                                       | `useForum().list / get / create / remove`                                             |
 | 音频频道                                       | `useAudio().control / join / leave / online`                                          |
 | 频道消息频率、接口权限、私信会话、旧公告       | `useChannelSettings()`                                                                |
@@ -229,3 +229,41 @@ SDK 流式辅助方法会合并并发的结束请求，结束期间拒绝继续�
 自动确认与 `useInteraction().ack()` 共用 SDK 的确认记录。同一互动 ID、同一 code 的并发请求共享结果，已成功确认的重复调用不再发请求；不同 code 会明确失败。平台请求失败会移除记录，允许重试。
 
 确认去重仅在当前客户端进程内生效：成功记录保留 5 分钟，最多保存 1024 条历史记录，不保证跨进程或重启后的去重，也不会延长平台的互动有效期。平台对同一互动只能确认一次的规则仍然适用。
+
+<a id="december-2026"></a>
+
+## 2026 年 12 月接口迁移
+
+框架与适配器一起更新后，可在群消息处理器中使用以下方法。旧的 `send`、显式 `replyId` 和不带建议的 `stream` 调用仍可用。
+
+```ts
+import { useGuild, useMessage, ResultCode, type ActionContext } from 'alemonjs';
+
+export async function onGroupMessage(event: ActionContext) {
+  const [guild] = useGuild(event);
+  const info = await guild.info();
+  const state = await guild.botInfo();
+  const page = await guild.announcements.list({ pagination: { Limit: 10 } });
+  if (page.code !== ResultCode.Ok) return page;
+
+  const [message] = useMessage(event);
+  return message.replyPrivately({
+    content: { text: page.data.Items[0]?.content || '暂无公告' },
+    suggestions: ['查询群公告', '查看入群须知']
+  });
+}
+```
+
+- `info.data?.GuildOwnerId` 和 `GuildOwnerUnionId` 分别为群主标识与可选统一标识。群标识为 `GuildId` 和 `UnionId`。
+- `state.data?.adminPermissions` 包含权限名 `permission` 和群主授权状态 `authorized`。权限包括移除成员、撤回他人消息和全体提及。字段缺失时无法确认授权。
+- [群公告](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_groups_group_openid_announces.get.html)默认每页 10 条，上限 50。首页可能以入群须知（`type: 'instruction'`）开头。后续页将 `NextCursor` 交给 `pagination.Cursor`，到 `HasMore` 为假时停止。
+- [群消息私聊回复](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html)要求发送者与机器人是好友。仅显式调用 `replyPrivately` 时自动选择原消息作者和回复 ID。失败不会转发到群里。群内和私聊共用 60 分钟有效期及 5 次回复额度，机器人开发者为该群群主或管理员时为 50 次，最终由平台判定。
+- 每个客户端按原消息 ID 保存序号，从首次分配起保留 60 分钟，最多 10 万条，超限淘汰最早记录。跨进程和重启后不会共享序号。自行协调多个进程时可显式传入 `sequence`。
+
+### 失败和重试
+
+按[官方调用指南](https://bot.q.qq.com/wiki/develop/api-v2/dev-prepare/api-call-guide.html)，可重放请求遇到 50000000 至 59999999 时指数退避并加入随机抖动，含首次最多尝试 3 次。40011027 在有凭证时最多刷新一次，同一客户端共享进行中的刷新。重试复用原消息 ID 和序号。其他业务错误、无明确业务码的网络失败和不可重放的流不会自动重试。关系失效时，业务方应停止向该对象发送并清理自行维护的关系缓存。
+
+群撤回失败保留原错误字段，`data.reason` 可为 `expired`（40064004）、`disabled`（40064007）、`not_authorized`（40064008）、`recalled_by_other`（40064009）或 `recalled_by_bot`（40064010）。
+
+[官方变更记录](https://bot.q.qq.com/wiki/develop/api-v2/changelog.html)已列出频道日程和频道公告的下线范围。`useSchedule` 五项操作和 `useAnnounce` 的创建、删除继续保留调用入口，QQ 返回失败及 `data.code === 'QQ_API_RETIRED'`，不会发出 HTTP 请求。单独的旧版子频道公告路径保持原样。

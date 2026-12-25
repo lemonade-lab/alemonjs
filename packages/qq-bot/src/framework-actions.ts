@@ -1,3 +1,5 @@
+import { qqFailure } from './sdk/instance';
+import { promptsFor } from './sdk/suggestions';
 import { GROUP_AT_MESSAGE_CREATE, C2C_MESSAGE_CREATE } from './sends';
 import { createResult, ResultCode, type ActionTarget, type MenuItem, type CommandPanel, type OutgoingMessage } from 'alemonjs';
 import type { ApiRequestData } from './sdk/typing';
@@ -321,7 +323,19 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
         : undefined);
     const sameBot = !(origin?.BotId ?? event.BotId) || (origin?.BotId ?? event.BotId) === botId;
     const sameConversation = sameBot && (!origin || !target || (origin.scope === target.scope && origin.targetId === target.targetId));
-    const eventReply = sameConversation && /^(INTERACTION_CREATE|GROUP_ADD_ROBOT|GROUP_MSG_RECEIVE|C2C_MSG_RECEIVE|FRIEND_ADD)/.test(event._tag ?? '');
+    const eventReply =
+      sameConversation &&
+      /^(INTERACTION_CREATE|GROUP_ADD_ROBOT|GROUP_BOT_RECV_SCOPE_CHANGE|GROUP_MSG_RECEIVE|C2C_MSG_RECEIVE|FRIEND_ADD)/.test(event._tag ?? '');
+
+    if (
+      p.replyId &&
+      p.replyId === event.MessageId &&
+      origin?.scope === 'group' &&
+      target?.scope === 'c2c' &&
+      (!sameBot || !/^(GROUP_AT_MESSAGE_CREATE|GROUP_MESSAGE_CREATE)$/.test(event._tag ?? '') || target.targetId !== event.UserId)
+    ) {
+      throw new Error('Private group replies require the original author, message and bot');
+    }
     const messageReply = sameConversation && /^(GROUP_AT_MESSAGE_CREATE|GROUP_MESSAGE_CREATE|C2C_MESSAGE_CREATE)$/.test(event._tag ?? '');
 
     return {
@@ -410,6 +424,23 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
         AllowProactiveMessages: r.allow_proactive_msg
       };
     },
+    'guild.announcements.list': async () => {
+      const r = await client.groupsAnnounces(requireGroup(), pagination(p.pagination ?? {}));
+
+      return page(
+        (r.announces ?? []).map(item => ({
+          content: item.content,
+          publishedAt: item.publish_time,
+          pinned: item.pinned,
+          publisherId: item.publisher_openid,
+          publisherName: item.publisher_name,
+          readCount: item.read_count,
+          images: item.images ?? [],
+          type: item.type
+        })),
+        r
+      );
+    },
     'guild.bot.info': async () => {
       const r = await client.groupsBotState(requireGroup());
 
@@ -418,6 +449,7 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
         joinedAt: r.joined_at,
         role: r.member_role,
         allowsProactiveMessages: r.allow_proactive_msg,
+        adminPermissions: r.admin_permissions?.map(item => ({ permission: item.permission, authorized: item.group_authorized })),
         receiveMode: r.recv_msg_setting
       };
     },
@@ -544,13 +576,24 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
       if (t.scope !== 'c2c') {
         throw new Error('QQ streaming is only available in c2c');
       }
-      if (!p.text || !Number.isInteger(p.index) || p.index < 0) {
+      const state =
+        p.state === 'finished' || (p.state === 'complete' && p.suggestions !== undefined)
+          ? 20
+          : p.state === 'suggesting'
+          ? 11
+          : p.state === 'complete'
+          ? 10
+          : 1;
+      const control = (state === 11 || state === 20) && p.streamId && p.text === '';
+
+      if ((!p.text && !control) || !Number.isInteger(p.index) || p.index < 0) {
         throw new Error('QQ streaming requires non-empty text and a non-negative integer index');
       }
       const r = await client.streamMessages(t.targetId, {
         ...delivery(),
         input_mode: p.mode,
-        input_state: p.state === 'complete' ? 10 : 1,
+        input_state: state,
+        ...promptsFor(p.suggestions),
         content_type: p.contentType,
         content_raw: p.text,
         index: p.index,
@@ -593,6 +636,8 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
         return {
           GuildId: r.group_openid,
           GuildName: r.group_name,
+          GuildOwnerId: r.owner_openid,
+          GuildOwnerUnionId: r.owner_union_openid,
           Description: r.group_finger_memo,
           Category: r.group_class_text,
           Tags: r.group_tags,
@@ -633,7 +678,7 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
   if (data.action === 'message.send' && p.content) {
     actions['message.send'] = async () => {
       const t = destination();
-      const body = { ...toQQMessage(p.content), ...delivery() };
+      const body = { ...toQQMessage(p.content), ...delivery(), ...promptsFor(p.suggestions) };
 
       return receipt(await (t.scope === 'group' ? client.groupOpenMessages(t.targetId, body) : client.usersOpenMessages(t.targetId, body)));
     };
@@ -658,7 +703,7 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
         ? await GROUP_AT_MESSAGE_CREATE(client, { ChannelId: target.targetId }, p.format, options)
         : await C2C_MESSAGE_CREATE(client, { UserId: target.targetId }, p.format, options);
     } catch (error) {
-      return [createResult(ResultCode.Fail, data.action, error?.response?.data ?? error?.message ?? error)];
+      return [createResult(ResultCode.Fail, data.action, qqFailure(error))];
     }
   }
   const action = actions[data.action];
@@ -714,6 +759,6 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
 
     return [createResult(ResultCode.Ok, data.action, result)];
   } catch (error) {
-    return [createResult(ResultCode.Fail, data.action, error?.response?.data ?? error?.message ?? error)];
+    return [createResult(ResultCode.Fail, data.action, qqFailure(error))];
   }
 };

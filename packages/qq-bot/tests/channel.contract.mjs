@@ -63,11 +63,21 @@ const check = async (run, method, url) => {
 // No event is required: proactive jobs pass the resource IDs explicitly.
 const [schedule] = useSchedule();
 const scheduleBody = { name: 'name', start_timestamp: '1', end_timestamp: '2', jump_channel_id: 'next', remind_type: 0 };
-assert.equal((await check(() => schedule.list({ channelId: 'channel', since: 'cursor' }), 'GET', '/channels/channel/schedules')).params.since, 'cursor');
-await check(() => schedule.get({ channelId: 'channel', scheduleId: 'schedule' }), 'GET', '/channels/channel/schedules/schedule');
-await check(() => schedule.create({ channelId: 'channel', schedule: scheduleBody }), 'POST', '/channels/channel/schedules');
-await check(() => schedule.update({ channelId: 'channel', scheduleId: 'schedule', schedule: scheduleBody }), 'PATCH', '/channels/channel/schedules/schedule');
-await check(() => schedule.remove({ channelId: 'channel', scheduleId: 'schedule' }), 'DELETE', '/channels/channel/schedules/schedule');
+await adapter.onApi({ payload: { key: 'channelsSchedules', params: ['channel'] } }, results => {
+  assert.equal(results[0].data.code, 'QQ_API_RETIRED');
+});
+const retired = async run => {
+  const before = calls.length;
+  const result = await run();
+  assert.equal(result.code, ResultCode.Fail, JSON.stringify(result));
+  assert.equal(result.data.code, 'QQ_API_RETIRED');
+  assert.equal(calls.length, before);
+};
+await retired(() => schedule.list({ channelId: 'channel' }));
+await retired(() => schedule.get({ channelId: 'channel', scheduleId: 'schedule' }));
+await retired(() => schedule.create({ channelId: 'channel', schedule: scheduleBody }));
+await retired(() => schedule.update({ channelId: 'channel', scheduleId: 'schedule', schedule: scheduleBody }));
+await retired(() => schedule.remove({ channelId: 'channel', scheduleId: 'schedule' }));
 
 const [forum] = useForum();
 await check(() => forum.list({ channelId: 'channel' }), 'GET', '/channels/channel/threads');
@@ -145,8 +155,8 @@ assert.deepEqual(
 );
 
 const [announce] = useAnnounce();
-await check(() => announce.set({ guildId: 'guild', channelId: 'channel', messageId: 'message' }), 'POST', '/guilds/guild/announces');
-await check(() => announce.remove({ guildId: 'guild', messageId: 'message' }), 'DELETE', '/guilds/guild/announces/message');
+await retired(() => announce.set({ guildId: 'guild', channelId: 'channel', messageId: 'message' }));
+await retired(() => announce.remove({ guildId: 'guild', messageId: 'message' }));
 
 const guildContext = {
   Platform: 'qq-bot',

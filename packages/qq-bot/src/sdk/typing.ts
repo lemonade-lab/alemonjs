@@ -86,7 +86,9 @@ export interface MessageCardType {
   };
 }
 
+export type SuggestPrompt = { text: string };
 export interface ApiRequestData {
+  suggest_prompt?: SuggestPrompt[];
   content?: string;
   msg_type: MessageType;
   markdown?: MarkdownType;
@@ -389,9 +391,10 @@ export interface StreamMessageData {
    */
   input_mode?: 'append' | 'replace';
   /**
-   * 1 生成中 / 10 生成结束
+   * 1 生成中 / 10 生成结束 / 11 生成建议 / 20 发送完成
    */
-  input_state?: 1 | 10;
+  input_state?: 1 | 10 | 11 | 20;
+  suggest_prompt?: SuggestPrompt[];
   content_type?: 'text' | 'markdown';
   content_raw?: string;
   event_id?: string;

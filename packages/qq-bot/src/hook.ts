@@ -1,3 +1,4 @@
+import type { GroupManagementEvents } from './message/group/management';
 import type { SUBSCRIBE_MESSAGE_STATUS_TYPE } from './message/group/SUBSCRIBE_MESSAGE_STATUS';
 import type { GROUP_MEMBER_ADD } from './message/group/GROUP_MEMBER_ADD';
 import type { GROUP_MEMBER_REMOVE } from './message/group/GROUP_MEMBER_REMOVE';
@@ -63,6 +64,7 @@ type MAP = {
   'member.update': GUILD_MEMBER_UPDATE_TYPE;
   'notice.create':
     | SUBSCRIBE_MESSAGE_STATUS_TYPE
+    | GroupManagementEvents[keyof GroupManagementEvents]
     | GROUP_MSG_RECEIVE_TYPE
     | GROUP_MSG_REJECT_TYPE
     | MESSAGE_AUDIT_PASS_TYPE

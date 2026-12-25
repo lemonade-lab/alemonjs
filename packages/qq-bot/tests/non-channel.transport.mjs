@@ -41,6 +41,20 @@ const packet = {
   d: { id: 'interaction', scene: 'c2c', user_openid: 'user', type: 11, data: { resolved: { button_id: 'b', button_data: 'click' } } }
 };
 
+const scopePacket = {
+  op: 0,
+  t: 'GROUP_BOT_RECV_SCOPE_CHANGE',
+  id: 'scope-event',
+  s: 3,
+  d: { group_openid: 'g', op_member_openid: 'admin', recv_msg_setting: 'all', previous_recv_msg_setting: 'only_mention' }
+};
+const checkScope = async start => {
+  await wait(() => events.slice(start).some(event => event._tag === scopePacket.t));
+  const event = events.slice(start).find(event => event._tag === scopePacket.t);
+  assert.equal(event.EventId, 'scope-event');
+  assert.equal(event.MessageId, 'scope-event');
+  assert.deepEqual(event.Notice, { type: 'receive-scope', operatorId: 'admin', mode: 'all', previousMode: 'only_mention' });
+};
 const unknownPacket = {
   op: 0,
   t: 'ACCOUNT_TEST_EVENT',
@@ -69,6 +83,7 @@ gateway.on('connection', ws => {
       ws.send(JSON.stringify({ op: 0, t: 'READY', s: 1, d: { session_id: 'test-session' } }));
       ws.send(JSON.stringify(packet));
       ws.send(JSON.stringify({ op: 0, t: 'RESUMED', s: 3, d: {} }));
+      ws.send(JSON.stringify(scopePacket));
       ws.send(JSON.stringify(unknownPacket));
       ws.send(JSON.stringify({ op: 0, t: 'SUBSCRIBE_MESSAGE_STATUS', id: 'subscription', s: 5, d: { openid: 'user', result: [] } }));
     }
@@ -84,6 +99,7 @@ attach(wsClient);
 wsClient.gateway = async () => ({ url: `ws://127.0.0.1:${gateway.address().port}` });
 wsClient.connect();
 await wait(() => events.some(event => event.name === 'private.interaction.create') && events.some(event => event._tag === 'SUBSCRIBE_MESSAGE_STATUS'));
+await checkScope(0);
 const wsInteraction = events.find(event => event.name === 'private.interaction.create');
 assert.equal(wsInteraction.MessageId, 'envelope');
 assert.equal(wsInteraction.InteractionId, 'interaction');
@@ -116,6 +132,8 @@ const post = async body => {
   });
 };
 const webhookStart = events.length;
+assert.equal((await post(scopePacket)).status, 204);
+await checkScope(webhookStart);
 assert.equal((await post(packet)).status, 204);
 await wait(() => events.slice(webhookStart).some(event => event.name === 'private.interaction.create'));
 const webhookInteraction = events.slice(webhookStart).find(event => event.name === 'private.interaction.create');

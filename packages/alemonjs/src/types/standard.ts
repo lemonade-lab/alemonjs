@@ -15,6 +15,8 @@ export type GuildInfo = {
   GuildIcon?: string;
   /** 服务器拥有者用户 ID */
   GuildOwnerId?: string;
+  GuildOwnerUnionId?: string;
+  UnionId?: string;
   /** 成员数量 */
   MemberCount?: number;
   /** 服务器描述 */

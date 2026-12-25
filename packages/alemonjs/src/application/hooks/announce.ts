@@ -29,7 +29,7 @@ export const useAnnounce = <T extends EventKeys>(event?: Events[T] | ActionConte
       });
       const result = results.find(item => item.code === ResultCode.Ok);
 
-      return result || createResult(ResultCode.Warn, translate('result.announce.set.not.supported.or.failed'), null);
+      return result || results[0] || createResult(ResultCode.Warn, translate('result.announce.set.not.supported.or.failed'), null);
     } catch {
       return createResult(ResultCode.Fail, translate('result.failed.to.set.announcement'), null);
     }
@@ -53,7 +53,7 @@ export const useAnnounce = <T extends EventKeys>(event?: Events[T] | ActionConte
       });
       const result = results.find(item => item.code === ResultCode.Ok);
 
-      return result || createResult(ResultCode.Warn, translate('result.announce.remove.not.supported.or.failed'), null);
+      return result || results[0] || createResult(ResultCode.Warn, translate('result.announce.remove.not.supported.or.failed'), null);
     } catch {
       return createResult(ResultCode.Fail, translate('result.failed.to.remove.announcement'), null);
     }

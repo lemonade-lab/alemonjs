@@ -72,7 +72,24 @@ export type GuildMuteState = {
   };
   members: { userId: string; userName?: string; unionId?: string; expiresAt: string }[];
 };
-export type GuildBotState = { userId: string; joinedAt?: string; role?: string; allowsProactiveMessages?: boolean; receiveMode?: string };
+export type GuildAnnouncement = {
+  content: string;
+  publishedAt: string;
+  pinned: boolean;
+  publisherId: string;
+  publisherName: string;
+  readCount: number;
+  images: string[];
+  type: 'announcement' | 'instruction';
+};
+export type GuildBotState = {
+  adminPermissions?: { permission: string; authorized: boolean }[];
+  userId: string;
+  joinedAt?: string;
+  role?: string;
+  allowsProactiveMessages?: boolean;
+  receiveMode?: string;
+};
 export type BlacklistMember = { userId: string; userName?: string; unionId?: string; isBot?: boolean; bannedAt?: string };
 export type MessageButton = {
   id: string;
@@ -108,13 +125,15 @@ export type MessageDelivery = {
   eventId?: string;
   referenceId?: string;
   sequence?: number;
+  /** C2C text, Markdown and final stream messages. */
+  suggestions?: string[];
   wakeup?: boolean;
 };
 export type MessageReceipt = { id: string; timestamp?: string; referenceId?: string };
 export type StreamMessageParams = MessageDelivery & {
   text: string;
   mode?: 'append' | 'replace';
-  state?: 'generating' | 'complete';
+  state?: 'generating' | 'complete' | 'suggesting' | 'finished';
   contentType?: 'text' | 'markdown';
   index?: number;
   streamId?: string;
@@ -181,6 +200,10 @@ export type StandardEventDetails = {
   Notice?:
     | { type: 'join-request'; request: JoinRequestInfo }
     | { type: 'subscription'; subscriptions: MessageSubscription[] }
+    | { type: 'receive-scope'; operatorId: string; mode: string; previousMode: string }
+    | { type: 'proactive-messages'; operatorId: string; enabled: boolean; previouslyEnabled: boolean }
+    | { type: 'member-role'; operatorId: string; role: string; previousRole: string; adminPermissions?: GuildBotState['adminPermissions'] }
+    | { type: 'bot-permissions'; operatorId: string; changes: { permission: string; enabled: boolean }[] }
     | { type: 'message-permission'; enabled: boolean };
   Interaction?: InteractionDetails;
   MessageContent?: ReceivedMessage;
@@ -207,6 +230,7 @@ export type MessagingActionMap = {
   'panel.targets.update': [{ id: string; operation: 'add' | 'remove'; userIds?: string[]; guildIds?: string[] }, unknown];
   'me.share': [{ data?: string }, { url: string }];
   'connection.gateway': [Record<string, never>, { url: string }];
+  'guild.announcements.list': [{ guildId?: string; pagination?: PaginationParams }, PaginatedResult<GuildAnnouncement>];
   'guild.bot.info': [{ guildId?: string }, GuildBotState];
   'guild.mute.get': [{ guildId?: string }, GuildMuteState];
   'member.kick.batch': [{ guildId?: string; userIds: string[]; blacklist?: boolean }, { status: string; failedBlacklistIds: string[] }];

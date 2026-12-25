@@ -16,27 +16,28 @@
 | 频道事件                            | [频道事件](#event-data-guild)             |
 | 字段读取 / @ 提及 / 按场景回复      | [数据使用方法](#event-data-usage)         |
 
-| QQ 事件                                                                                  | 标准事件                                               | 场景                       |
-| ---------------------------------------------------------------------------------------- | ------------------------------------------------------ | -------------------------- |
-| `GROUP_MESSAGE_CREATE` / `GROUP_AT_MESSAGE_CREATE`                                       | `message.create`                                       | 群消息 / 群 @              |
-| `AT_MESSAGE_CREATE` / `MESSAGE_CREATE`                                                   | `message.create`                                       | 频道 @ / 私域全量消息      |
-| `C2C_MESSAGE_CREATE`                                                                     | `private.message.create`                               | 单聊                       |
-| `DIRECT_MESSAGE_CREATE`                                                                  | `private.message.create`                               | 频道私信                   |
-| `INTERACTION_CREATE`                                                                     | `interaction.create` / `private.interaction.create`    | 互动按钮（群/单聊/频道）   |
-| `MESSAGE_DELETE` / `PUBLIC_MESSAGE_DELETE`                                               | `message.delete`                                       | 频道消息撤回               |
-| `DIRECT_MESSAGE_DELETE`                                                                  | `private.message.delete`                               | 私信撤回                   |
-| `GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE`                                               | `member.add` / `member.remove`                         | 群成员变动                 |
-| `GUILD_MEMBER_ADD` / `GUILD_MEMBER_REMOVE` / `GUILD_MEMBER_UPDATE`                       | `member.add` / `member.remove` / `member.update`       | 频道成员变动               |
-| `GROUP_ADD_ROBOT` / `GROUP_DEL_ROBOT`                                                    | `guild.join` / `guild.exit`                            | 机器人入群 / 退群          |
-| `GUILD_CREATE` / `GUILD_DELETE` / `GUILD_UPDATE`                                         | `guild.join` / `guild.exit` / `guild.update`           | 机器人加入/退出/频道更新   |
-| `CHANNEL_CREATE` / `CHANNEL_DELETE` / `CHANNEL_UPDATE`                                   | `channel.create` / `channel.delete` / `channel.update` | 子频道变动                 |
-| `MESSAGE_REACTION_ADD` / `MESSAGE_REACTION_REMOVE`                                       | `message.reaction.add` / `message.reaction.remove`     | 表情表态                   |
-| `FRIEND_ADD` / `FRIEND_DEL`                                                              | `private.friend.add` / `private.friend.remove`         | 好友添加 / 删除            |
-| `GROUP_JOIN_REQUEST`                                                                     | `notice.create`                                        | 用户申请加群（需群管理员） |
-| `GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT` / `MESSAGE_AUDIT_PASS` / `MESSAGE_AUDIT_REJECT` | `notice.create`                                        | 群推送开关 / 消息审核      |
-| `FORUM_*` / `AUDIO_*` / 频道 `MESSAGE_AUDIT_*`                                           | `notice.create`                                        | 私域论坛 / 音频 / 频道审核 |
-| `C2C_MSG_RECEIVE` / `C2C_MSG_REJECT`                                                     | `private.notice.create`                                | 单聊推送开关               |
-| `ERROR`                                                                                  | -                                                      | 连接 / 事件处理错误        |
+| QQ 事件                                                                                  | 标准事件                                               | 场景                                |
+| ---------------------------------------------------------------------------------------- | ------------------------------------------------------ | ----------------------------------- |
+| `GROUP_MESSAGE_CREATE` / `GROUP_AT_MESSAGE_CREATE`                                       | `message.create`                                       | 群消息 / 群 @                       |
+| `AT_MESSAGE_CREATE` / `MESSAGE_CREATE`                                                   | `message.create`                                       | 频道 @ / 私域全量消息               |
+| `C2C_MESSAGE_CREATE`                                                                     | `private.message.create`                               | 单聊                                |
+| `DIRECT_MESSAGE_CREATE`                                                                  | `private.message.create`                               | 频道私信                            |
+| `INTERACTION_CREATE`                                                                     | `interaction.create` / `private.interaction.create`    | 互动按钮（群/单聊/频道）            |
+| `MESSAGE_DELETE` / `PUBLIC_MESSAGE_DELETE`                                               | `message.delete`                                       | 频道消息撤回                        |
+| `DIRECT_MESSAGE_DELETE`                                                                  | `private.message.delete`                               | 私信撤回                            |
+| `GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE`                                               | `member.add` / `member.remove`                         | 群成员变动                          |
+| `GUILD_MEMBER_ADD` / `GUILD_MEMBER_REMOVE` / `GUILD_MEMBER_UPDATE`                       | `member.add` / `member.remove` / `member.update`       | 频道成员变动                        |
+| `GROUP_ADD_ROBOT` / `GROUP_DEL_ROBOT`                                                    | `guild.join` / `guild.exit`                            | 机器人入群 / 退群                   |
+| `GUILD_CREATE` / `GUILD_DELETE` / `GUILD_UPDATE`                                         | `guild.join` / `guild.exit` / `guild.update`           | 机器人加入/退出/频道更新            |
+| `CHANNEL_CREATE` / `CHANNEL_DELETE` / `CHANNEL_UPDATE`                                   | `channel.create` / `channel.delete` / `channel.update` | 子频道变动                          |
+| `MESSAGE_REACTION_ADD` / `MESSAGE_REACTION_REMOVE`                                       | `message.reaction.add` / `message.reaction.remove`     | 表情表态                            |
+| `FRIEND_ADD` / `FRIEND_DEL`                                                              | `private.friend.add` / `private.friend.remove`         | 好友添加 / 删除                     |
+| `GROUP_JOIN_REQUEST`                                                                     | `notice.create`                                        | 用户申请加群（需群管理员）          |
+| [群管理变更](#group-management)                                                          | `notice.create`                                        | 接收范围、主动消息、角色和权限      |
+| `GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT` / `MESSAGE_AUDIT_PASS` / `MESSAGE_AUDIT_REJECT` | `notice.create`                                        | 旧版群推送开关（已下线） / 消息审核 |
+| `FORUM_*` / `AUDIO_*` / 频道 `MESSAGE_AUDIT_*`                                           | `notice.create`                                        | 私域论坛 / 音频 / 频道审核          |
+| `C2C_MSG_RECEIVE` / `C2C_MSG_REJECT`                                                     | `private.notice.create`                                | 单聊推送开关                        |
+| `ERROR`                                                                                  | -                                                      | 连接 / 事件处理错误                 |
 
 ### 监听尚未映射的 QQ 事件
 
@@ -253,14 +254,14 @@ export default async () => {
 
 ### 群管理 / 成员 / 好友事件
 
-| 事件                                                        | 标准事件                                       | 原始数据关键字段                                                                                                           |
-| ----------------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `GROUP_JOIN_REQUEST`（用户申请加群）                        | `notice.create`                                | `group_openid`、`join_request_id`、`member_openid`、`username`、`apply_at`、`apply_source`、`verify_info`、`auto_approved` |
-| `GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE`（成员进/退群）   | `member.add` / `member.remove`                 | `group_openid`、`member_openid`、`op_member_openid`、`username`                                                            |
-| `GROUP_ADD_ROBOT` / `GROUP_DEL_ROBOT`（机器人进/退群）      | `guild.join` / `guild.exit`                    | `group_openid`、`op_member_openid`、`timestamp`                                                                            |
-| `FRIEND_ADD` / `FRIEND_DEL`（好友添加/删除）                | `private.friend.add` / `private.friend.remove` | `openid`、`timestamp`                                                                                                      |
-| `GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT`（群推送开关）      | `notice.create`                                | `group_openid`、`op_member_openid`、`timestamp`                                                                            |
-| `MESSAGE_AUDIT_PASS` / `MESSAGE_AUDIT_REJECT`（群消息审核） | `notice.create`                                | `group_openid`、`message_id`、`audit_time`                                                                                 |
+| 事件                                                               | 标准事件                                       | 原始数据关键字段                                                                                                           |
+| ------------------------------------------------------------------ | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `GROUP_JOIN_REQUEST`（用户申请加群）                               | `notice.create`                                | `group_openid`、`join_request_id`、`member_openid`、`username`、`apply_at`、`apply_source`、`verify_info`、`auto_approved` |
+| `GROUP_MEMBER_ADD` / `GROUP_MEMBER_REMOVE`（成员进/退群）          | `member.add` / `member.remove`                 | `group_openid`、`member_openid`、`op_member_openid`、`username`                                                            |
+| `GROUP_ADD_ROBOT` / `GROUP_DEL_ROBOT`（机器人进/退群）             | `guild.join` / `guild.exit`                    | `group_openid`、`op_member_openid`、`timestamp`                                                                            |
+| `FRIEND_ADD` / `FRIEND_DEL`（好友添加/删除）                       | `private.friend.add` / `private.friend.remove` | `openid`、`timestamp`                                                                                                      |
+| `GROUP_MSG_RECEIVE` / `GROUP_MSG_REJECT`（旧版群推送开关，已下线） | `notice.create`                                | `group_openid`、`op_member_openid`、`timestamp`                                                                            |
+| `MESSAGE_AUDIT_PASS` / `MESSAGE_AUDIT_REJECT`（群消息审核）        | `notice.create`                                | `group_openid`、`message_id`、`audit_time`                                                                                 |
 
 入群申请 `GROUP_JOIN_REQUEST` 完整字段：
 
@@ -392,3 +393,18 @@ await MessageDirect.create().sendToUser({
   format: Format.create().addText('收到')
 });
 ```
+
+<a id="group-management"></a>
+
+## 群管理变更
+
+沿用 `GROUP_AND_C2C_EVENT`（1 << 25）。四种事件均进入 `notice.create`，可按 `event.Notice?.type` 分支处理。原始数据保留在 `event.value`，操作者见 `Notice.operatorId`。
+
+| 平台事件                       | Notice.type        | 关键字段                                                        |
+| ------------------------------ | ------------------ | --------------------------------------------------------------- |
+| GROUP_BOT_RECV_SCOPE_CHANGE    | receive-scope      | mode、previousMode                                              |
+| GROUP_BOT_PROACTIVE_MSG_CHANGE | proactive-messages | enabled、previouslyEnabled                                      |
+| GROUP_MEMBER_ROLE_CHANGE       | member-role        | role、previousRole、adminPermissions，变更对象见 event.MemberId |
+| GROUP_BOT_PERMISSION_CHANGE    | bot-permissions    | changes 数组，每项含 permission 和 enabled                      |
+
+[接收范围](https://bot.q.qq.com/wiki/develop/api-v2/autogen/event/group_bot_recv_scope_change.html)可为全部消息（all）、仅提及（only_mention）、提及及上下文（mention_and_context）。旧的 GROUP_MSG_RECEIVE 和 GROUP_MSG_REJECT 监听仅用于兼容历史事件。新事件不会合成旧事件。四类新事件中仅接收范围变更支持以网关信封 ID 被动回复。其他三类不会自动携带回复 ID，主动发送仍受群权限与额度限制。

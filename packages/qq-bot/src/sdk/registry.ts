@@ -157,7 +157,7 @@ export class QQBotRegistry {
       if (method === 'streamOpen' && result?.streamId) {
         this.#streams.set(String(result.streamId), requested || this.#botIdFor(entry));
       }
-      if (streamId && (method === 'streamComplete' || method === 'streamCancel')) {
+      if (streamId && (method === 'streamCancel' || (method === 'streamComplete' && result))) {
         this.#streams.delete(String(streamId));
       }
       consume(results);

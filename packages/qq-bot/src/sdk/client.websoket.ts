@@ -213,13 +213,12 @@ export class QQBotClients extends QQBotAPI {
       const data: {
         access_token: string;
         expires_in: number;
-      } = await this.getAuthentication();
+      } = await this.refreshAuthentication();
 
       if (!data?.access_token) {
         throw new Error('QQ Bot access token is empty');
       }
 
-      this.config.set('access_token', data.access_token);
       const expiresIn = Number(data.expires_in);
       const refreshIn = Math.max(60000, (Number.isFinite(expiresIn) ? expiresIn * 1000 : 3600000) - 60000);
 

@@ -40,6 +40,11 @@ GROUP_AND_C2C_EVENT (1 << 25)
   - GROUP_AT_MESSAGE_CREATE // 用户在群里@机器人时收到的消息
   - GROUP_ADD_ROBOT         // 机器人被添加到群聊
   - GROUP_DEL_ROBOT         // 机器人被移出群聊
+  - GROUP_BOT_RECV_SCOPE_CHANGE // 接收范围变更
+  - GROUP_BOT_PROACTIVE_MSG_CHANGE // 主动消息开关
+  - GROUP_MEMBER_ROLE_CHANGE // 成员角色
+  - GROUP_BOT_PERMISSION_CHANGE // 管理员权限
+  旧版事件（仅兼容历史数据）
   - GROUP_MSG_REJECT        // 群管理员主动在机器人资料页操作关闭通知
   - GROUP_MSG_RECEIVE       // 群管理员主动在机器人资料页操作开启通知
   - GROUP_JOIN_REQUEST      // 用户申请加群，机器人是群管理员时触发
