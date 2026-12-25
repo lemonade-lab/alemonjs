@@ -48,6 +48,12 @@ export type State = {
   uploaded?: string;
   movedCount?: number;
 };
+export class AdminError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+  }
+}
+
 export async function admin<T = State>(token: string, path = 'state', revision = '', body?: unknown): Promise<T> {
   const file = body instanceof File;
   const res = await fetch(resolveAPIUrl('api/console/' + path), {
@@ -58,6 +64,6 @@ export async function admin<T = State>(token: string, path = 'state', revision =
   });
   if (!res.headers.get('content-type')?.includes('application/json')) throw Error('请检查服务版本及代理路径');
   const result = await res.json();
-  if (!res.ok) throw Error(result.message);
+  if (!res.ok) throw new AdminError(result.message, res.status);
   return result.data;
 }

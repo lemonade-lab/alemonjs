@@ -450,3 +450,25 @@ textarea {
     padding-top: 14px;
   }
 }
+.access-methods {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  background: #edf4f2;
+  border-radius: 10px;
+  padding: 4px;
+  button {
+    background: transparent;
+    padding: 8px 2px;
+    border: 0;
+    font-size: 14px;
+  }
+  button[aria-pressed='true'] {
+    color: #0a6755;
+    background: white;
+    box-shadow: 0 1px 4px #152d2621;
+  }
+}
+.access [role='alert'] {
+  color: #a33430;
+}

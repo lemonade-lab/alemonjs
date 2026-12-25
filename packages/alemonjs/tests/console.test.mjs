@@ -916,7 +916,12 @@ test('member flows, avatar rendering, ordered multi-condition branches, delay an
   assert.equal(await post(first.secret, { nested: {} }), 400);
   const second = await request('rotate-hook', { id: 'notify' });
   assert.equal(await post(first.secret), 401);
-  assert.equal(await post(second.secret), 202);
+  delete process.env.ALEMONJS_CONSOLE_TOKEN;
+  try {
+    assert.equal(await post(second.secret), 202);
+  } finally {
+    process.env.ALEMONJS_CONSOLE_TOKEN = token;
+  }
   await wait(60);
   assert.equal(sent[2]?.target.targetId, 'fixed');
   assert.equal(sent[2].params.format[0].value, '通知 完成');

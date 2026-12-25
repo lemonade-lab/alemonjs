@@ -1,3 +1,4 @@
+import { authenticate, requireAdmin } from './auth.js';
 import { capabilities, flows, saveFlows } from './workflow-store.js';
 import { avatarSource } from './avatar.js';
 import { previewFlow, recentFlows, runHook, cancelPending } from './workflow.js';
@@ -109,6 +110,7 @@ async function change(ctx: Context, action: string) {
       '未知操作'
     );
     const input = await body(ctx, (action === 'upload' ? 5 : action === 'import' || action === 'import-preview' ? 3 : 1) * 1024 * 1024);
+    requireAdmin(ctx.get('Authorization'));
     const { config, view } = state();
 
     check(ctx.get('X-Console-Revision') === view.revision, '数据已更新，请刷新后重试', 409);
@@ -235,9 +237,6 @@ export async function consoleApi(ctx: Context) {
   ctx.set('Cache-Control', 'no-store');
   ctx.set('X-Content-Type-Options', 'nosniff');
   try {
-    const token = process.env.ALEMONJS_CONSOLE_TOKEN;
-
-    check(token && token.length >= 16, '请设置至少 16 位的 ALEMONJS_CONSOLE_TOKEN 并重启服务', 403);
     const hookId = ctx.params.hookId;
 
     if (hookId) {
@@ -269,9 +268,22 @@ export async function consoleApi(ctx: Context) {
 
       return;
     }
-    check(timingSafeEqual(Buffer.from(hash(ctx.get('Authorization'))), Buffer.from(hash('Bearer ' + token))), '管理令牌无效', 401);
     const { action, id } = ctx.params;
-
+    const header = ctx.get('Authorization');
+    if (ctx.method === 'POST' && action?.startsWith('auth-')) {
+      check(ctx.is('application/json'), '需要 JSON 请求', 415);
+      const bytes = await body(ctx, 4096);
+      let input;
+      try {
+        input = JSON.parse(bytes.toString());
+      } catch {
+        throw new ConsoleError('需要 JSON 对象');
+      }
+      const data = await authenticate(action, header, input);
+      ctx.body = { code: 200, message: 'OK', data };
+      return;
+    }
+    requireAdmin(header);
     if (ctx.method === 'POST' && ['simulate', 'traces', 'flow-preview', 'flow-history'].includes(action)) {
       const bytes = await body(ctx, action === 'flow-preview' ? 1024 * 1024 : 16384);
       let request;

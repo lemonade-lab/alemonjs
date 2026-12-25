@@ -1,9 +1,10 @@
+import { Access, type Session } from './Access';
 import Workflows from './Workflows';
 import { Simulator, Traces } from './Debug';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { getRuntimeOverview, type RuntimeApp } from '@/api/runtime';
-import { admin, type State } from '@/api/console';
-import { ConsoleContext, Dialog, Gallery, Upload } from './shared';
+import { admin, AdminError, type State } from '@/api/console';
+import { ConsoleContext, Gallery, Upload } from './shared';
 import Commands from './Commands';
 import { Apps, Settings } from './Settings';
 
@@ -31,7 +32,56 @@ export default function App() {
   const [page, go] = useState(0);
   const [runtime, setRuntime] = useState<RuntimeApp[]>([]);
   const [online, status] = useState(false);
-  const [token, setToken] = useState('');
+  const [session, setSession] = useState<Session>();
+  const token = session?.token ?? '';
+  const active = useRef<Session | undefined>(undefined);
+  function reset() {
+    active.current = undefined;
+    pending(false);
+    fill('');
+    setConfigScope('');
+    notify('');
+    update(undefined);
+    setSession(undefined);
+    fail('');
+    prompt(false);
+    go(0);
+  }
+  useEffect(() => {
+    if (!session) return;
+    let checking = false;
+    let stopped = false;
+    function expire() {
+      if (stopped || active.current !== session) return;
+      reset();
+      notify('管理会话已结束，请重新登录');
+    }
+    let timer = setTimeout(expire, session.remainingMs);
+    async function sync() {
+      if (checking || document.hidden || stopped) return;
+      checking = true;
+      try {
+        const { remainingMs } = await admin<{ remainingMs: number }>(token, 'auth-session', '', {});
+        if (stopped || active.current !== session) return;
+        clearTimeout(timer);
+        timer = setTimeout(expire, remainingMs);
+      } catch (e) {
+        if (e instanceof AdminError && e.status === 401) expire();
+      } finally {
+        checking = false;
+      }
+    }
+    const interval = setInterval(sync, 30000);
+    document.addEventListener('visibilitychange', sync);
+    window.addEventListener('focus', sync);
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+      clearInterval(interval);
+      document.removeEventListener('visibilitychange', sync);
+      window.removeEventListener('focus', sync);
+    };
+  }, [session]);
   const [configScope, setConfigScope] = useState('');
   const [destination, target] = useState(0);
   const [login, prompt] = useState(false);
@@ -64,7 +114,8 @@ export default function App() {
     fail('');
     try {
       const result = await admin(token, action, state?.revision, body);
-      if (login) go(destination);
+
+      if (active.current !== session) return;
       update(result);
       setRuntime(result.runtime);
       status(true);
@@ -74,10 +125,17 @@ export default function App() {
       else notify(action === 'state' ? '已同步运行状态' : action === 'upload' ? '图片已入库' : '已保存');
       return result;
     } catch (e) {
+      if (active.current !== session) return;
+      if (e instanceof AdminError && (e.status === 401 || e.status === 403)) {
+        reset();
+        notify(e.message);
+        return;
+      }
       fail(e instanceof Error ? e.message : '请求失败');
       if (action === 'plugin' && state && (body as { operation?: string })?.operation !== 'options') {
         try {
           const latest = await admin(token);
+          if (active.current !== session) return;
           update(latest);
           setRuntime(latest.runtime);
         } catch {
@@ -85,7 +143,7 @@ export default function App() {
         }
       } else void overview();
     } finally {
-      pending(false);
+      if (active.current === session) pending(false);
     }
   }
   function navigate(i: number) {
@@ -127,14 +185,17 @@ export default function App() {
               <button disabled={busy} onClick={() => (state ? save('state') : overview())}>
                 刷新
               </button>
+              {session && session.method !== 'token' && (
+                <button disabled={busy} onClick={() => prompt(true)}>
+                  {session.method === 'code' ? '临时访问 · 设置密码' : '修改密码'}
+                </button>
+              )}
               <button
                 disabled={busy}
                 onClick={() => {
                   if (state) {
-                    update(undefined);
-                    setToken('');
-                    fail('');
-                    go(0);
+                    void admin(token, 'auth-logout', '', {}).catch(() => fail('本页已退出，服务端注销未确认'));
+                    reset();
                   } else {
                     target(page);
                     prompt(true);
@@ -203,28 +264,28 @@ export default function App() {
         </main>
       </div>
       {login && (
-        <Dialog
-          title='管理登录'
-          close={() => {
-            prompt(false);
-            setToken('');
+        <Access
+          session={session}
+          close={() => prompt(false)}
+          enter={(next, data) => {
+            active.current = next;
+            setSession(next);
+            update(data);
+            setRuntime(data.runtime);
+            status(true);
             fail('');
+            prompt(false);
+            go(destination);
+            if (next.method === 'code') notify('已临时登录，可在右上角设置固定密码');
           }}
-        >
-          <form
-            className='stack'
-            onSubmit={e => {
-              e.preventDefault();
-              void save('state');
-            }}
-          >
-            <p>输入服务环境变量 ALEMONJS_CONSOLE_TOKEN 设置的令牌，至少 16 位。仅在当前页面内存中保留。</p>
-            <input type='password' autoFocus autoComplete='off' placeholder='管理令牌' value={token} onChange={e => setToken(e.target.value)} />
-            <button className='primary' disabled={busy || !token}>
-              登录
-            </button>
-          </form>
-        </Dialog>
+          changed={() => {
+            reset();
+            target(0);
+            notify('密码已保存，请重新登录');
+            prompt(true);
+          }}
+          key={session?.method ?? 'login'}
+        />
       )}
       {(error || notice) && (
         <button
