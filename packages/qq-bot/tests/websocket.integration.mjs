@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, resolve } from 'node:path';
 import { setTimeout as delay } from 'node:timers/promises';
 import { WebSocketServer } from 'ws';
 
 const configPath = resolve(process.cwd(), 'alemon.config.yaml');
 const createdConfig = !existsSync(configPath);
-const sessionPath = resolve(process.cwd(), '.data', 'qq-bot', 'sessions', 'app.json');
-const createdSession = !existsSync(sessionPath);
+const storeRoot = mkdtempSync(resolve(tmpdir(), 'qq-ws-'));
 const { QQBotClients } = await import('../lib/sdk/client.websoket.js');
 const { FileSessionStore } = await import('../lib/sdk/session.js');
 const { QQBotRegistry } = await import('../lib/sdk/registry.js');
@@ -44,7 +44,8 @@ server.on('connection', ws => {
   });
 });
 
-const client = new QQBotClients({ app_id: 'app', secret: 'secret', intents: [] });
+const store = new FileSessionStore(storeRoot);
+const client = new QQBotClients({ sessionStore: store, app_id: 'app', secret: 'secret', intents: [] });
 client.getAuthentication = async () => ({ access_token: 'token', expires_in: 3_600 });
 client.gateway = async () => ({ url: `ws://127.0.0.1:${port}` });
 client.connect();
@@ -76,16 +77,12 @@ try {
   assert.equal(sent.media.file_info, 'file-info');
   assert.deepEqual(mediaResult[0].data, { id: 'message-id' });
 
-  const storeRoot = resolve(process.cwd(), '.data', 'qq-bot', 'sessions-test-fixture');
-  rmSync(storeRoot, { recursive: true, force: true });
-  const store = new FileSessionStore(storeRoot);
   await store.save({ botId: 'persisted', sessionId: 'session', sequence: 7 });
   assert.deepEqual(await store.load('persisted'), { botId: 'persisted', sessionId: 'session', sequence: 7 });
   const staleSave = store.save({ botId: 'stale', sessionId: 'old', sequence: 1 });
   const invalidate = store.clear('stale');
   await Promise.all([staleSave, invalidate]);
   assert.equal(await store.load('stale'), null, 'invalid session clear must win over queued saves');
-  rmSync(storeRoot, { recursive: true, force: true });
 
   const streamPackets = [];
   client.groupService = async request => {
@@ -188,15 +185,17 @@ try {
   assert.equal(chunkedMedia.data, undefined, 'large local media must not be copied into a Buffer');
   assert.equal(chunkedMedia.size, 5 * 1024 * 1024);
   rmSync(largeMediaPath, { force: true });
-  registry.disconnect();
+  await registry.disconnect();
+  await client.disconnect();
+  assert.deepEqual(await store.load('app'), { botId: 'app', sessionId: 'session-fixture', sequence: 43 });
   console.log('QQ Bot WebSocket resume fixture passed');
 } catch (error) {
   exitCode = 1;
   console.error(error);
 } finally {
-  client.disconnect();
+  await client.disconnect();
   await new Promise(resolve => server.close(resolve));
   if (createdConfig && existsSync(configPath)) rmSync(configPath);
-  if (createdSession && existsSync(sessionPath)) rmSync(sessionPath);
+  rmSync(storeRoot, { recursive: true, force: true });
   process.exit(exitCode);
 }

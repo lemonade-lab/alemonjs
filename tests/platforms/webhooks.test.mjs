@@ -10,7 +10,7 @@ import { createDriver as lineDriver } from '../../packages/line/src/driver.ts';
 import { createDriver as officialDriver } from '../../packages/wechat-official/src/driver.ts';
 import { createDriver as kfDriver } from '../../packages/wechat-kf/src/driver.ts';
 import WXBizMsgCrypt from 'wechat-crypto';
-import { mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, writeFile, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -269,4 +269,37 @@ test('WeChat KF resumes durable notifications and advances its saved cursor', as
   const stored = JSON.parse(await readFile(statePath, 'utf8'));
   assert.equal(stored.cursors.kf, 'next-cursor');
   assert.deepEqual(stored.pending, []);
+});
+
+test('WeChat KF never acknowledges or dispatches an uncommitted notification', async t => {
+  const directory = await mkdtemp(join(tmpdir(), 'alemon-kf-failure-'));
+  const statePath = join(directory, 'state.json');
+  const cb = await callback();
+  const key = Buffer.alloc(32, 1).toString('base64').slice(0, 43);
+  const driver = kfDriver(ctx({ corp_id: 'corp', secret: 'secret', token: 'token', encoding_aes_key: key, state_path: statePath, callback: cb }));
+  const dispatched = [];
+  driver.client.sync = async id => dispatched.push(id);
+  await driver.start();
+  t.after(async () => {
+    await driver.stop();
+    await rm(directory, { recursive: true, force: true });
+  });
+
+  const crypto = new WXBizMsgCrypt('token', key, 'corp');
+  const post = async id => {
+    const encrypted = crypto.encrypt(`<xml><Event>kf_msg_or_event</Event><OpenKfId>${id}</OpenKfId></xml>`);
+    const query = new URLSearchParams({ timestamp: '123', nonce: 'nonce', msg_signature: crypto.getSignature('123', 'nonce', encrypted) });
+    const res = await fetch(`http://127.0.0.1:${cb.port}/events?${query}`, { method: 'POST', body: `<xml><Encrypt>${encrypted}</Encrypt></xml>` });
+    return res.status;
+  };
+
+  // Force replacement to fail even when running with elevated file permissions.
+  await mkdir(statePath);
+  assert.equal(await post('uncommitted'), 500);
+  assert.deepEqual(dispatched, []);
+  await rm(statePath, { recursive: true });
+  assert.equal(await post('accepted'), 200);
+  await driver.client.idle();
+  assert.deepEqual(dispatched, ['accepted']);
+  assert.deepEqual(JSON.parse(await readFile(statePath, 'utf8')).pending, []);
 });

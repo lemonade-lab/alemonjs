@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { writeAtomicFileSync } from '../../file-storage.js';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { normalizeInboundMessage } from '../../common/cbp/normalize.js';
 
@@ -20,16 +21,14 @@ const maxBytes = () => {
 
 const writeAtomicJSON = (path: string, value: unknown) => {
   mkdirSync(dirname(path), { recursive: true });
-  const tempPath = `${path}.${process.pid}.${Date.now()}.tmp`;
-
-  writeFileSync(tempPath, `${JSON.stringify(value, null, 2)}\n`, 'utf8');
-  renameSync(tempPath, path);
+  writeAtomicFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 };
 
 const readJSON = (path: string): Record<string, unknown> => {
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
-  } catch {
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
     return {};
   }
 };
@@ -74,8 +73,8 @@ const appendEvent = (directory: string, event: Record<string, unknown>) => {
 
   try {
     lines = readFileSync(path, 'utf8').split('\n').filter(Boolean);
-  } catch {
-    // First event.
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
   }
 
   lines.push(JSON.stringify(event));
@@ -90,10 +89,7 @@ const appendEvent = (directory: string, event: Record<string, unknown>) => {
 
 const writeAtomicJSONLines = (path: string, lines: string[]) => {
   mkdirSync(dirname(path), { recursive: true });
-  const tempPath = `${path}.${process.pid}.${Date.now()}.tmp`;
-
-  writeFileSync(tempPath, lines.length ? `${lines.join('\n')}\n` : '', 'utf8');
-  renameSync(tempPath, path);
+  writeAtomicFileSync(path, lines.length ? `${lines.join('\n')}\n` : '');
 };
 
 const updateStatus = (directory: string, name: string, data: Record<string, unknown>, at: number) => {

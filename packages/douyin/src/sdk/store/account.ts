@@ -1,6 +1,6 @@
 // Adapted from karin-plugin-adapter-douyin (MIT); see THIRD_PARTY_NOTICES.md.
-import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync, writeFileSync, renameSync } from 'node:fs';
-import { randomUUID } from 'node:crypto';
+import { existsSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { writeAtomicFileSync } from 'alemonjs/file-storage';
 import { join } from 'node:path';
 import type { AccountRecord, TicketGuardRecord } from './types.js';
 
@@ -47,16 +47,7 @@ export class AccountStore {
     const dir = join(this.accountsDir, platformUid);
 
     mkdirSync(dir, { recursive: true, mode: 0o700 });
-    const temporary = join(dir, `${SESSION_FILE}.${randomUUID()}.tmp`);
-
-    try {
-      writeFileSync(temporary, JSON.stringify(data, null, 2), { mode: 0o600, flag: 'wx' });
-      renameSync(temporary, join(dir, SESSION_FILE));
-    } finally {
-      if (existsSync(temporary)) {
-        unlinkSync(temporary);
-      }
-    }
+    writeAtomicFileSync(join(dir, SESSION_FILE), JSON.stringify(data, null, 2));
   }
 
   /** 更新 ticket_guard 密钥（ImClient 持久化用） */

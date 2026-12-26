@@ -2,8 +2,9 @@ import { simulation } from './diagnostics.js';
 import { validatePermission } from './permission.js';
 import type { CommandPermission } from '../../../types/console-debug.js';
 import type { CanvasLayer, ReplyCanvas, ReplyBlock } from '../../../types/console.js';
-import { createHash, randomUUID } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync, renameSync, unlinkSync, mkdirSync, realpathSync, statSync } from 'node:fs';
+import { writeAtomicFileSync } from '../../../file-storage.js';
+import { createHash } from 'node:crypto';
+import { existsSync, readFileSync, mkdirSync, realpathSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { getConfig } from '../../../common/config.js';
 
@@ -21,16 +22,7 @@ export const hash = (data: string | Buffer) => createHash('sha256').update(data)
 export function atomic(file: string, data: string | Buffer) {
   mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
   const target = existsSync(file) ? realpathSync(file) : file;
-  const tmp = target + '.' + randomUUID() + '.tmp';
-
-  try {
-    writeFileSync(tmp, data, { flag: 'wx', mode: existsSync(target) ? statSync(target).mode & 0o777 : 0o600 });
-    renameSync(tmp, target);
-  } finally {
-    if (existsSync(tmp)) {
-      unlinkSync(tmp);
-    }
-  }
+  writeAtomicFileSync(target, data, existsSync(target) ? statSync(target).mode & 0o777 : 0o600);
 }
 export const home = () => simulation.getStore()?.home ?? getConfig().path + '.console';
 export const assetPattern = /^[a-f0-9]{64}\.(png|gif|jpg|webp)$/;

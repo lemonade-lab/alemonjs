@@ -38,6 +38,14 @@
 
 ---
 
+**8. Windows 出现 `session persistence failed` 和 `EPERM: operation not permitted, rename` 怎么办？**
+
+WebSocket 客户端首次收到 READY 时立即保存会话，后续进度按秒合并。默认文件存储替换失败时会保留旧文件，对临时权限或占用错误最多重试 5 次。仍然失败时，客户端会保留最新进度，30 秒后再试。持续失败或进程被强制结束时，重启后可恢复的进度可能落后。
+
+若告警持续出现，请检查运行账号对 `.data/qq-bot/sessions` 的删除和替换权限、目标文件的只读属性，以及是否有多个进程共用同一份会话文件。可用 Process Monitor 按文件路径过滤，查看失败操作。手动关闭客户端或注册表时，请等待 `await client.disconnect()` 或 `await registry.disconnect()` 完成后再退出进程。
+
+本次修复从 `@alemonjs/qq-bot@2.1.51` 和 `alemonjs@2.1.134` 开始提供。维护者可查看[缺陷记录与回归检查](../../docs/file-persistence.md)。
+
 ## 群聊、单聊与机器人能力（2026-09-20 核对）
 
 [框架开发指南](./FRAMEWORK.md) 提供消息、群成员、审批策略、菜单、面板、媒体和事件的完整入口。业务代码只从 `alemonjs` 导入：

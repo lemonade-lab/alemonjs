@@ -227,6 +227,8 @@ frontends/     前端与桌面相关界面
 
 欢迎提交 issue、讨论与 PR。
 
+修改会话、游标、通知队列或配置写入前，请查阅[文件持久化缺陷记录与回归检查](./docs/file-persistence.md)。
+
 <a href="https://github.com/lemonade-lab/docs/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=lemonade-lab/alemonjs" alt="contributors" />
 </a>

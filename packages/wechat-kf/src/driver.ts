@@ -1,8 +1,8 @@
 import WXBizMsgCrypt from 'wechat-crypto';
 import { XMLParser } from 'fast-xml-parser';
-import { mkdir, readFile, writeFile, rename } from 'node:fs/promises';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { withFileQueue, writeAtomicFile } from 'alemonjs/file-storage';
 import { bytes, equal, mimeType, required, RestClient, sendActions, text, webhook, withMedia, type Context } from './utils.js';
 
 export function createDriver(ctx: Context, SDK: any = { WXBizMsgCrypt, XMLParser }) {
@@ -14,22 +14,17 @@ export function createDriver(ctx: Context, SDK: any = { WXBizMsgCrypt, XMLParser
   const api = new RestClient('https://qyapi.weixin.qq.com/cgi-bin/');
   const statePath = resolve(c.state_path ?? `./data/wechat-kf/${encodeURIComponent(c.corp_id)}.json`);
   let state: { cursors: Record<string, string>; pending: { openKfid: string; syncToken?: string }[] } = { cursors: {}, pending: [] };
-  let writes = Promise.resolve();
-  const save = () => {
-    const snapshot = JSON.stringify(state);
+  // Commit before exposing a cursor or pending-list change to the worker.
+  const commit = (change: (next: typeof state) => void | false) =>
+    withFileQueue(statePath, async () => {
+      const next = { cursors: { ...state.cursors }, pending: [...state.pending] };
 
-    writes = writes
-      .catch(() => {})
-      .then(async () => {
-        await mkdir(dirname(statePath), { recursive: true });
-        const temporary = `${statePath}.${randomUUID()}.tmp`;
-
-        await writeFile(temporary, snapshot, { mode: 0o600 });
-        await rename(temporary, statePath);
-      });
-
-    return writes;
-  };
+      if (change(next) === false) return false;
+      await mkdir(dirname(statePath), { recursive: true });
+      await writeAtomicFile(statePath, JSON.stringify(next));
+      state = next;
+      return true;
+    });
   let running = false;
   let task: Promise<void> | undefined;
   let retry: ReturnType<typeof setTimeout> | undefined;
@@ -92,8 +87,9 @@ export function createDriver(ctx: Context, SDK: any = { WXBizMsgCrypt, XMLParser
           throw new Error('WeChat KF pagination cursor did not advance');
         }
         if (r.next_cursor) {
-          state.cursors[openKfid] = r.next_cursor;
-          await save();
+          await commit(next => {
+            next.cursors[openKfid] = r.next_cursor;
+          });
         }
       }
     }
@@ -184,8 +180,9 @@ export function createDriver(ctx: Context, SDK: any = { WXBizMsgCrypt, XMLParser
 
         try {
           await client.sync(notification.openKfid, notification.syncToken);
-          state.pending.shift();
-          await save();
+          await commit(next => {
+            next.pending.shift();
+          });
         } catch {
           if (running) {
             ctx.state('reconnecting');
@@ -241,13 +238,13 @@ export function createDriver(ctx: Context, SDK: any = { WXBizMsgCrypt, XMLParser
           if (!event.OpenKfId) {
             return { status: 400 };
           }
-          if (!state.pending.some(n => n.openKfid === event.OpenKfId && n.syncToken === event.Token)) {
-            if (state.pending.length >= 1000) {
-              return { status: 503 };
-            }
-            state.pending.push({ openKfid: event.OpenKfId, syncToken: event.Token });
-          }
-          await save();
+          const accepted = await commit(next => {
+            if (next.pending.some(n => n.openKfid === event.OpenKfId && n.syncToken === event.Token)) return;
+            if (next.pending.length >= 1000) return false;
+            next.pending.push({ openKfid: event.OpenKfId, syncToken: event.Token });
+          });
+
+          if (!accepted) return { status: 503 };
           drain();
         }
 
@@ -261,7 +258,7 @@ export function createDriver(ctx: Context, SDK: any = { WXBizMsgCrypt, XMLParser
       clearTimeout(retry);
       await close?.();
       await task;
-      await writes;
+      await withFileQueue(statePath, async () => {});
     }
   };
 }

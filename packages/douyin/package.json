@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/douyin",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "抖音桌面端IM",
   "author": "lemonade",
   "license": "MIT",
@@ -18,6 +18,9 @@
   "scripts": {
     "build": "lvy build",
     "test": "yarn build && node --test tests/*.test.mjs"
+  },
+  "peerDependencies": {
+    "alemonjs": "^2.1.134"
   },
   "dependencies": {
     "protobufjs": "^7.5.5",

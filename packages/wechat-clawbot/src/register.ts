@@ -16,10 +16,17 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
   let botId = '';
   let currentCredentials: Credentials | null = credentials || null;
 
+  let warnAfter = 0;
+  const warnStorage = (error: unknown) => {
+    if (Date.now() < warnAfter) return;
+    warnAfter = Date.now() + 60_000;
+    logger.warn('WeChat local persistence failed', error);
+  };
+
   // Persist the sync cursor on every poll so restarts resume without gaps
   client.onSyncBufPersist = buf => {
     if (botId) {
-      void contextStorage.save(botId, { syncBuf: buf });
+      contextStorage.schedule(botId, { syncBuf: buf }, warnStorage);
     }
   };
 
@@ -92,7 +99,7 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
     if (msg.context_token) {
       client.setContextToken(msg.context_token);
       if (botId) {
-        await contextStorage.save(botId, { contextToken: msg.context_token });
+        contextStorage.schedule(botId, { contextToken: msg.context_token }, warnStorage);
       }
     }
     logger.debug('Raw inbound item_list:', JSON.stringify(msg.item_list));
@@ -130,7 +137,7 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
   // Register session expired handler
   client.onSessionExpired(async () => {
     logger.warn('Session expired, attempting re-login...');
-    await tokenStorage.delete();
+    await tokenStorage.delete().catch(warnStorage);
     if (config.auto_relogin) {
       try {
         await initBot();
@@ -152,12 +159,12 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
       botId = storedCredentials.accountId || storedCredentials.userId;
       client.setCredentials(storedCredentials);
 
-      const savedContext = await contextStorage.load(botId);
+      const savedContext = await contextStorage.load(botId).catch(warnStorage);
 
-      if (savedContext.syncBuf) {
+      if (savedContext && savedContext.syncBuf) {
         client.syncBuf = savedContext.syncBuf;
       }
-      if (savedContext.contextToken) {
+      if (savedContext && savedContext.contextToken) {
         client.contextToken = savedContext.contextToken;
       }
     } else {

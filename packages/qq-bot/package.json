@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/qq-bot",
-  "version": "2.1.50",
+  "version": "2.1.51",
   "description": "QQ官方平台",
   "author": "lemonade",
   "license": "MIT",
@@ -8,7 +8,7 @@
   "main": "lib/index.js",
   "scripts": {
     "build": "lvy build",
-    "test:ws": "yarn build && node tests/websocket.integration.mjs",
+    "test:ws": "yarn build && node tests/session.persistence.mjs && node tests/websocket.integration.mjs",
     "test:send": "yarn build && node tests/use-send.notice.mjs",
     "test:channel": "yarn --cwd ../alemonjs build && yarn build && node tests/channel.contract.mjs",
     "test:qr": "yarn build && node tests/qr-auth.mjs",
@@ -21,6 +21,9 @@
     "test:buttons": "yarn build && node tests/markdown-buttons.contract.mjs",
     "test:markdown-extension": "yarn build && node tests/markdown-extension.contract.mjs && node ../../node_modules/typescript/bin/tsc --noEmit --strict --skipLibCheck --module ESNext --moduleResolution Bundler --target ES2022 tests/markdown-extension.types.ts",
     "test:changelog": "yarn --cwd ../alemonjs build && yarn build && node tests/changelog.contract.mjs && node tests/december.contract.mjs && node tests/everyone.contract.mjs"
+  },
+  "peerDependencies": {
+    "alemonjs": "^2.1.134"
   },
   "dependencies": {
     "@noble/curves": "^1.7.0",

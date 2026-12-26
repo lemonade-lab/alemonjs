@@ -1,5 +1,5 @@
-import { randomUUID } from 'node:crypto';
-import { openSync, closeSync, readdirSync, readFileSync, realpathSync, statSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { writeAtomicFileSync } from '../file-storage.js';
+import { openSync, closeSync, readdirSync, readFileSync, realpathSync, statSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import YAML from 'yaml';
@@ -60,14 +60,7 @@ type Snapshot = ReturnType<typeof readConfigFiles>;
 
 function replace(file: string, text: string) {
   file = realpathSync(file);
-  const temp = join(dirname(file), '.' + randomUUID());
-
-  try {
-    writeFileSync(temp, text, { mode: statSync(file).mode & 0o777, flag: 'wx' });
-    renameSync(temp, file);
-  } finally {
-    rmSync(temp, { force: true });
-  }
+  writeAtomicFileSync(file, text, statSync(file).mode & 0o777);
 }
 
 // Update existing leaves in their owning file. Deletion must also remove shadowed defaults.

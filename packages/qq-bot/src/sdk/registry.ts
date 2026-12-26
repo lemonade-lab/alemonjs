@@ -85,10 +85,10 @@ export class QQBotRegistry {
   }
 
   disconnect() {
-    for (const { client } of this.#bots.values()) {
-      client.disconnect();
-    }
+    const pending = Array.from(this.#bots.values(), ({ client }) => client.disconnect());
     this.#streams.clear();
+
+    return Promise.all(pending).then(() => undefined);
   }
 
   #requestedBotId(data: any) {

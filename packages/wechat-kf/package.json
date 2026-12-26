@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/wechat-kf",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "wechat-kf social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",
@@ -25,7 +25,7 @@
     "fast-xml-parser": "5.11.2"
   },
   "peerDependencies": {
-    "alemonjs": "^2.1.0"
+    "alemonjs": "^2.1.134"
   },
   "publishConfig": {
     "access": "public"

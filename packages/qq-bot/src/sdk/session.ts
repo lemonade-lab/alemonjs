@@ -1,5 +1,5 @@
-import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
-import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, unlink } from 'node:fs/promises';
+import { retryFileOperation, withFileQueue, writeAtomicFile } from 'alemonjs/file-storage';
 import { dirname, join } from 'node:path';
 
 export type PersistedSession = { botId: string; sessionId: string; sequence: number };
@@ -12,7 +12,6 @@ export interface SessionStore {
 
 /** Default store. Sessions contain no access token or application secret. */
 export class FileSessionStore implements SessionStore {
-  #queues = new Map<string, Promise<void>>();
   #generations = new Map<string, number>();
 
   constructor(private readonly root = join(process.cwd(), '.data', 'qq-bot', 'sessions')) {}
@@ -33,35 +32,101 @@ export class FileSessionStore implements SessionStore {
 
   async save(session: PersistedSession) {
     const generation = this.#generations.get(session.botId) || 0;
-    await this.#enqueue(session.botId, async () => {
+    await withFileQueue(this.#path(session.botId), async () => {
       // An invalid-session clear happened after this save was scheduled.
       if (generation !== (this.#generations.get(session.botId) || 0)) return;
       const path = this.#path(session.botId);
-      const temp = `${path}.${process.pid}.${randomUUID()}.tmp`;
 
       await mkdir(dirname(path), { recursive: true });
-      await writeFile(temp, JSON.stringify(session), 'utf8');
-      await rename(temp, path);
+      await writeAtomicFile(path, JSON.stringify(session));
     });
   }
 
   async clear(botId: string) {
     this.#generations.set(botId, (this.#generations.get(botId) || 0) + 1);
-    await this.#enqueue(botId, async () => {
-      await unlink(this.#path(botId)).catch(() => undefined);
+    await withFileQueue(this.#path(botId), async () => {
+      await retryFileOperation(() => unlink(this.#path(botId))).catch(error => {
+        if (error.code !== 'ENOENT') throw error;
+      });
     });
   }
+}
 
-  #enqueue(botId: string, task: () => Promise<void>) {
-    const previous = this.#queues.get(botId) || Promise.resolve();
-    const next = previous.catch(() => undefined).then(task);
-    this.#queues.set(botId, next);
-    void next
-      .finally(() => {
-        if (this.#queues.get(botId) === next) this.#queues.delete(botId);
+type Update = { botId: string; session: PersistedSession | null };
+
+/** One writer per gateway. Retain only the newest update while storage is busy. */
+export class SessionWriter {
+  #pending?: Update;
+  #active?: Promise<void>;
+  #timer?: NodeJS.Timeout;
+  #last?: PersistedSession;
+  #warnAfter = 0;
+  #immediate = false;
+
+  constructor(private readonly store: SessionStore) {}
+
+  save(session: PersistedSession, immediate = false) {
+    const last = this.#last;
+
+    if (last && last.botId === session.botId && last.sessionId === session.sessionId && last.sequence === session.sequence && !immediate) return;
+    this.#last = session;
+    this.#pending = { botId: session.botId, session };
+    this.#schedule(immediate);
+  }
+
+  clear(botId: string) {
+    this.#last = undefined;
+    this.#pending = { botId, session: null };
+    this.#schedule(true);
+  }
+
+  #schedule(immediate: boolean) {
+    if (immediate) this.#immediate = true;
+    if (this.#active) return;
+    if (this.#immediate) {
+      void this.#start();
+    } else if (!this.#timer) {
+      this.#defer(1000);
+    }
+  }
+
+  #defer(ms: number) {
+    this.#timer = setTimeout(() => this.#start(), ms);
+    this.#timer.unref();
+  }
+
+  #start(final = false) {
+    clearTimeout(this.#timer);
+    this.#timer = undefined;
+    const update = this.#pending;
+    if (!update) return;
+    this.#pending = undefined;
+    this.#immediate = false;
+    let failed = false;
+
+    this.#active = Promise.resolve()
+      .then(() => (update.session ? this.store.save(update.session) : this.store.clear(update.botId)))
+      .catch(error => {
+        failed = true;
+        this.#pending ??= update;
+        if (Date.now() >= this.#warnAfter) {
+          this.#warnAfter = Date.now() + 60_000;
+          console.warn('[ws-qqbot] session persistence failed', error);
+        }
       })
-      .catch(() => undefined);
+      .finally(() => {
+        this.#active = undefined;
+        if (!this.#pending || (final && this.#pending === update)) return;
+        if (this.#immediate) this.#start();
+        else this.#defer(failed ? 30_000 : 1000);
+      });
 
-    return next;
+    return this.#active;
+  }
+
+  /** Drain in-flight work and make one final bounded attempt, including during backoff. */
+  async flush() {
+    while (this.#active) await this.#active;
+    await this.#start(true);
   }
 }

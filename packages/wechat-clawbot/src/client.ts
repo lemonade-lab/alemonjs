@@ -1,5 +1,6 @@
 import { createCipheriv } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import { mkdir, readFile, rm } from 'node:fs/promises';
+import { retryFileOperation, withFileQueue, writeAtomicFile } from 'alemonjs/file-storage';
 import path from 'node:path';
 import { DEFAULT_CONFIG } from './config.js';
 
@@ -415,35 +416,31 @@ export class TokenStorage {
   }
 
   async save(credentials: Credentials): Promise<void> {
-    const { mkdir, writeFile } = await import('node:fs/promises');
+    const file = this.filePath();
+    const data = JSON.stringify(credentials, null, 2) + '\n';
 
-    await this.ensureDir();
-    await writeFile(this.filePath(), JSON.stringify(credentials, null, 2) + '\n', { mode: 0o600 });
+    await withFileQueue(file, async () => {
+      await mkdir(this.dir, { recursive: true, mode: 0o700 });
+      await writeAtomicFile(file, data);
+    });
   }
 
   async delete(): Promise<void> {
-    const { rm } = await import('node:fs/promises');
+    const file = this.filePath();
 
-    try {
-      await rm(this.filePath(), { force: true });
-    } catch {
-      // Ignore errors
-    }
+    await withFileQueue(file, () => retryFileOperation(() => rm(file, { force: true })));
   }
 
   private filePath(): string {
     return path.join(this.dir, this.fileName);
   }
-
-  private async ensureDir(): Promise<void> {
-    const { mkdir } = await import('node:fs/promises');
-
-    await mkdir(this.dir, { recursive: true, mode: 0o700 });
-  }
 }
+
+type ContextUpdate = { syncBuf?: string; contextToken?: string };
 
 // Context Storage
 export class ContextStorage {
+  private pending = new Map<string, { next?: ContextUpdate }>();
   private dir: string;
 
   constructor(dir?: string) {
@@ -456,30 +453,56 @@ export class ContextStorage {
       const raw = await readFile(filePath, 'utf8');
 
       return JSON.parse(raw);
-    } catch {
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
       return { syncBuf: '', contextToken: '' };
     }
   }
 
-  async save(botId: string, data: { syncBuf?: string; contextToken?: string }): Promise<void> {
-    const { writeFile } = await import('node:fs/promises');
+  /** Polling must not accumulate a write for every message while the disk is busy. */
+  schedule(botId: string, data: ContextUpdate, warn: (error: unknown) => void) {
+    const active = this.pending.get(botId);
 
-    await this.ensureDir();
-    const existing = await this.load(botId);
-    const updated = { ...existing, ...data };
+    if (active) {
+      active.next = { ...active.next, ...data };
+      return;
+    }
+    const batch = { next: data as ContextUpdate | undefined };
+    this.pending.set(botId, batch);
+    const drain = async () => {
+      while (batch.next) {
+        const update = batch.next;
 
-    await writeFile(this.filePath(botId), JSON.stringify(updated, null, 2) + '\n', { mode: 0o600 });
+        batch.next = undefined;
+        try {
+          await this.save(botId, update);
+        } catch (error) {
+          warn(error);
+          batch.next = { ...update, ...batch.next };
+          setTimeout(drain, 30_000).unref();
+          return;
+        }
+      }
+      this.pending.delete(botId);
+    };
+
+    void drain();
+  }
+
+  async save(botId: string, data: ContextUpdate): Promise<void> {
+    const file = this.filePath(botId);
+
+    await withFileQueue(file, async () => {
+      await mkdir(this.dir, { recursive: true, mode: 0o700 });
+      const existing = await this.load(botId);
+
+      await writeAtomicFile(file, JSON.stringify({ ...existing, ...data }, null, 2) + '\n');
+    });
   }
 
   private filePath(botId: string): string {
     const safeId = botId.replace(/[^a-zA-Z0-9_-]/g, '_');
 
     return path.join(this.dir, `context_${safeId}.json`);
-  }
-
-  private async ensureDir(): Promise<void> {
-    const { mkdir } = await import('node:fs/promises');
-
-    await mkdir(this.dir, { recursive: true, mode: 0o700 });
   }
 }

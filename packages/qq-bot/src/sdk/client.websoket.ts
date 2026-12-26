@@ -4,7 +4,7 @@ import { getIntentsMask } from './intents.js';
 import { QQBotEventMap } from './message.js';
 import { isControlEvent, isDispatch, normalizeDispatch, type RawDispatch, type RawDispatchListener } from './dispatch.js';
 import { Options } from './typing.js';
-import { FileSessionStore, SessionStore } from './session.js';
+import { FileSessionStore, SessionStore, SessionWriter } from './session.js';
 
 /**
  * QQ 机器人网关连接。
@@ -20,6 +20,7 @@ export class QQBotClients extends QQBotAPI {
   #sessionId: string | null = null;
 
   #sessionStore: SessionStore;
+  #sessionWriter: SessionWriter;
 
   #sessionLoaded = false;
 
@@ -55,6 +56,7 @@ export class QQBotClients extends QQBotAPI {
   constructor(option: Options) {
     super({ ...option });
     this.#sessionStore = option.sessionStore || new FileSessionStore();
+    this.#sessionWriter = new SessionWriter(this.#sessionStore);
   }
 
   async #loadSession() {
@@ -69,19 +71,17 @@ export class QQBotClients extends QQBotAPI {
     }
   }
 
-  #persistSession() {
+  #persistSession(immediate: boolean) {
     const botId = String(this.config.get('app_id') || '');
     if (!botId || !this.#sessionId || this.#sequence === null) return;
-    void this.#sessionStore.save({ botId, sessionId: this.#sessionId, sequence: this.#sequence }).catch(err => {
-      console.warn('[ws-qqbot] session persistence failed', err);
-    });
+    this.#sessionWriter.save({ botId, sessionId: this.#sessionId, sequence: this.#sequence }, immediate);
   }
 
   #clearSession() {
     const botId = String(this.config.get('app_id') || '');
     this.#sessionId = null;
     this.#sequence = null;
-    if (botId) void this.#sessionStore.clear(botId).catch(() => undefined);
+    if (botId) this.#sessionWriter.clear(botId);
   }
 
   #clearHeartbeat() {
@@ -188,6 +188,8 @@ export class QQBotClients extends QQBotAPI {
       ws.close(1000, 'client stopped');
     }
     this.updateConnectionStatus({ state: 'stopped', heartbeatAcknowledged: false });
+
+    return this.#sessionWriter.flush();
   }
 
   #scheduleAccessTokenRefresh(delay: number) {
@@ -419,7 +421,7 @@ export class QQBotClients extends QQBotAPI {
             if (t === 'READY' && d?.session_id) {
               this.#sessionId = String(d.session_id);
             }
-            this.#persistSession();
+            this.#persistSession(t === 'READY');
             if (isDispatch(packet)) this.#handleDispatch(packet);
             if (t === 'READY' || t === 'RESUMED') {
               this.#reconnectAttempts = 0;

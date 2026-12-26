@@ -1,6 +1,6 @@
 {
   "name": "alemonjs",
-  "version": "2.1.133",
+  "version": "2.1.134",
   "description": "bot script",
   "author": "lemonade",
   "license": "MIT",
@@ -21,6 +21,11 @@
       "import": "./lib/index.js",
       "types": "./lib/index.d.ts",
       "require": "./lib/index.js"
+    },
+    "./file-storage": {
+      "types": "./lib/file-storage.d.ts",
+      "import": "./lib/file-storage.js",
+      "require": "./lib/file-storage.js"
     },
     "./utils": {
       "import": "./lib/utils.js",
