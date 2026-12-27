@@ -1,3 +1,4 @@
+import { managedDir } from './managed.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { withAppContext } from '../app-context.js';
 import { dirname, join } from 'path';
@@ -33,6 +34,11 @@ initRequire.resolve = () => '';
 const require = module?.createRequire?.(import.meta.url) ?? initRequire;
 
 export const resolvePackageDir = (appName: string) => {
+  const managed = managedDir(appName);
+
+  if (managed) {
+    return managed;
+  }
   const resolveWithPaths = require.resolve as typeof require.resolve & {
     paths?: (request: string) => string[] | null;
   };
@@ -49,7 +55,7 @@ export const resolvePackageDir = (appName: string) => {
   return null;
 };
 
-const resolvePackageEntryFromPackageJson = (packageDir: string) => {
+export const resolvePackageEntryFromPackageJson = (packageDir: string) => {
   const packageJsonPath = join(packageDir, 'package.json');
 
   if (!existsSync(packageJsonPath)) {
@@ -420,7 +426,7 @@ const resolvePackage = (appName: string, refresh: boolean) => {
   const packageDir = resolvePackageDir(appName);
   const entry = packageDir && resolvePackageEntryFromPackageJson(packageDir);
 
-  if (refresh && entry) {
+  if ((refresh || managedDir(appName)) && entry) {
     if (!existsSync(entry)) {
       throw new Error('The application package entry does not exist: ' + entry);
     }

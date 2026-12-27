@@ -131,6 +131,7 @@ export function MessagePreview({
   updateSamples,
   title,
   literal,
+  hint,
   workflow = false
 }: {
   blocks: ReplyBlock[];
@@ -138,6 +139,7 @@ export function MessagePreview({
   updateSamples: (s: Samples) => void;
   title: string;
   literal?: string;
+  hint?: string;
   workflow?: boolean;
 }) {
   return (
@@ -159,7 +161,10 @@ export function MessagePreview({
         ))}
       </div>
       <SampleFields values={values} update={updateSamples} />
-      <p>{workflow ? '编辑器使用示例值。应用后请模拟运行，确认实际分支和图文顺序。' : '实际目录按平台、会话与应用访问策略过滤。图片发送效果取决于平台。'}</p>
+      <p>
+        {hint ??
+          (workflow ? '编辑器使用示例值。应用后请模拟运行，确认实际分支和图文顺序。' : '实际目录按平台、会话与应用访问策略过滤。图片发送效果取决于平台。')}
+      </p>
     </aside>
   );
 }

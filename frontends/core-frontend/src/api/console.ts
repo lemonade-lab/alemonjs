@@ -27,7 +27,10 @@ export type Plugin = {
   channelMentionOnly?: boolean;
 };
 export type Value = string | number | boolean | null;
+export type EventReply = { event: string; enabled: boolean; forward: boolean; blocks: ReplyBlock[] };
 export type State = {
+  eventNames: Record<string, string>;
+  responses: EventReply[];
   revision: string;
   workflowError: string;
   configuredHooks: string[];
@@ -60,7 +63,7 @@ export async function admin<T = State>(token: string, path = 'state', revision =
     method: body === undefined ? 'GET' : 'POST',
     headers: { Authorization: 'Bearer ' + token, 'X-Console-Revision': revision, 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
     body: file ? body : JSON.stringify(body),
-    signal: AbortSignal.timeout(45000)
+    signal: AbortSignal.timeout(path === 'manage' ? 900000 : 45000)
   });
   if (!res.headers.get('content-type')?.includes('application/json')) throw Error('请检查服务版本及代理路径');
   const result = await res.json();

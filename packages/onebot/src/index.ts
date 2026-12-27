@@ -201,8 +201,12 @@ const main = () => {
       );
     } else if (detail === 'notice.group_message_delete' || detail === 'notice.private_message_delete') {
       const isGroup = detail === 'notice.group_message_delete';
-      let formatted = FormatEvent.create(isGroup ? 'message.delete' : 'private.message.delete').addPlatform({ Platform: platform, value: event, BotId });
-      if (isGroup) formatted = formatted.addGuild({ GuildId: groupId, SpaceId: groupId }).addChannel({ ChannelId: groupId });
+      const formatted = isGroup
+        ? FormatEvent.create('message.delete')
+            .addPlatform({ Platform: platform, value: event, BotId })
+            .addGuild({ GuildId: groupId, SpaceId: groupId })
+            .addChannel({ ChannelId: groupId })
+        : FormatEvent.create('private.message.delete').addPlatform({ Platform: platform, value: event, BotId });
       cbp.send(formatted.addMessage({ MessageId: String(event.message_id ?? '') }).add({ tag: `onebot.v12.${detail}` }).value);
     }
   });
@@ -901,7 +905,7 @@ const main = () => {
             : undefined;
         if (event['name'] === 'private.message.create') {
           return sendPrivate(String(event.UserId ?? ''), val, self);
-        } else if (event['name'] === 'message.create') {
+        } else if (event['name'] === 'message.create' || (event.ChannelId && event.name?.startsWith('member.'))) {
           return sendGroup(String(event.ChannelId ?? ''), val, self);
         }
 
@@ -961,6 +965,12 @@ const main = () => {
 
   const onactions = async (data, consume) => {
     switch (data.action) {
+      case 'connection.status': {
+        const status = client.getConnectionStatus();
+        const bots = status.bots.map(bot => ({ BotId: bot.id, state: bot.online ? 'ready' : 'offline' }));
+        if (!bots.length && BotMe.id) bots.push({ BotId: String(BotMe.id), state: status.state });
+        return consume([createResult(ResultCode.Ok, data.action, { Platform: platform, state: status.state, bots })]);
+      }
       case 'me.info': {
         const res = await (client.isV12 ? client.getSelfInfo() : client.getLoginInfo());
         const UserId = String(res?.user_id);
@@ -1077,9 +1087,9 @@ const main = () => {
       case 'member.info': {
         const guildId = data.payload.params?.guildId ?? data.payload.GuildId;
         const userId = data.payload.params?.userId ?? data.payload.UserId;
-        const res = await client[client.isV12 ? 'getV12GroupMemberInfo' : 'getGroupMemberInfo'](
-          client.isV12 ? String(guildId) : { group_id: String(guildId), user_id: String(userId) },
-          client.isV12 ? String(userId) : undefined
+        const res = await (client.isV12
+          ? client.getV12GroupMemberInfo(String(guildId), String(userId))
+          : client.getGroupMemberInfo({ group_id: String(guildId), user_id: String(userId) })
         )
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
@@ -1088,7 +1098,7 @@ const main = () => {
       }
       case 'member.list': {
         const guildId = data.payload.GuildId;
-        const res = await client[client.isV12 ? 'getV12GroupMemberList' : 'getGroupMemberList'](client.isV12 ? String(guildId) : { group_id: String(guildId) })
+        const res = await (client.isV12 ? client.getV12GroupMemberList(String(guildId)) : client.getGroupMemberList({ group_id: String(guildId) }))
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -1128,7 +1138,7 @@ const main = () => {
       // ─── 服务器/群 ───
       case 'guild.info': {
         const guildId = data.payload.GuildId;
-        const res = await client[client.isV12 ? 'getV12GroupInfo' : 'getGroupInfo'](client.isV12 ? String(guildId) : { group_id: String(guildId) })
+        const res = await (client.isV12 ? client.getV12GroupInfo(String(guildId)) : client.getGroupInfo({ group_id: String(guildId) }))
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 

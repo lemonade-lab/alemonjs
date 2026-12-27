@@ -1,4 +1,6 @@
-import { beginTrace, step } from './console/diagnostics.js';
+import { observe } from './console/social.js';
+import { matchEventReply, respondToEvent } from './console/event-replies.js';
+import { beginTrace, step, simulation } from './console/diagnostics.js';
 import { trackRuntimeTask, runtimeScope, runtimeNow, scopedMap } from '../../common/runtime-scope.js';
 import { conversationIdentity } from '../conversation.js';
 import { captureMessageContext, checkMessageRateLimit, startMessageTyping } from './message-processing.js';
@@ -88,7 +90,9 @@ const cleanupStoreAll = (): boolean => {
   const b = cleanupStore({ Now, INTERVAL: USER_INTERVAL, store: ProcessorEventUserAutoClearMap });
 
   for (const [key, pending] of pendingMentions) {
-    if (Now - pending.time >= EVENT_INTERVAL) pendingMentions.delete(key);
+    if (Now - pending.time >= EVENT_INTERVAL) {
+      pendingMentions.delete(key);
+    }
   }
 
   return a && b;
@@ -265,11 +269,16 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
           // 重复消息
           if (filter({ Now, INTERVAL: EVENT_INTERVAL, store: ProcessorEventAutoClearMap }, messageKey)) {
             const pending = name === 'message.create' ? pendingMentions.get(messageKey) : undefined;
-            if (pending?.replayed) blockedBeforeDispatch.add(event);
+
+            if (pending?.replayed) {
+              blockedBeforeDispatch.add(event);
+            }
             if (event.IsAtMe && pending && !pending.replayed && Now - pending.time < EVENT_INTERVAL) {
               pending.replayed = true;
               mentionReplayTargets.set(event, pending.apps);
-              if (data) event['value'] = data;
+              if (data) {
+                event['value'] = data;
+              }
               await pending.capture;
               await dispatchEventStart({ event, name });
               expendCycle(event, name, value);
@@ -329,7 +338,19 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
           event['value'] = data;
         }
 
-        if (messageKey && capture && name === 'message.create' && !event.IsAtMe) {
+        observe(event);
+        const response = (!runtimeScope.getStore() || simulation.getStore()) && matchEventReply(name);
+
+        if (response && !response.forward) {
+          blockedBeforeDispatch.add(event);
+          await capture;
+          await respondToEvent(response, event);
+          finishCurrentTrace('consumed');
+
+          return;
+        }
+
+        if (messageKey && capture !== undefined && name === 'message.create' && !event.IsAtMe) {
           const apps = new Set(
             listChildrenApps()
               .map(app => app.name)
@@ -339,12 +360,18 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
           if (apps.size) {
             if (pendingMentions.size >= processorMaxMapSize) {
               const oldest = pendingMentions.keys().next().value;
-              if (oldest !== undefined) pendingMentions.delete(oldest);
+
+              if (oldest !== undefined) {
+                pendingMentions.delete(oldest);
+              }
             }
             pendingMentions.set(messageKey, { time: Now, apps, capture });
           }
         }
         await capture;
+        if (response) {
+          await respondToEvent(response, event);
+        }
         await dispatchEventStart({ event, name });
         if (isMessage) {
           startMessageTyping(event, value?.processor ?? {});

@@ -70,9 +70,14 @@ test(
       }
     }
     t.diagnostic(JSON.stringify(totals));
-    // Compare the complete production panel with the pre-theme build.
+    // Keep the pre-theme budget plus a bounded allowance for the event reply editor.
+    const eventEditor = { identity: 3072, gzip: 768, br: 640 };
+    const operations = { identity: 13312, gzip: 5120, br: 4352 };
     for (const [encoding, limit] of Object.entries({ identity: 117753, gzip: 40732, br: 37139 })) {
-      assert.ok(totals[encoding] <= limit, `Panel ${encoding}: ${totals[encoding]} bytes exceeds ${limit}`);
+      assert.ok(
+        totals[encoding] <= limit + eventEditor[encoding] + operations[encoding],
+        `Panel ${encoding}: ${totals[encoding]} bytes exceeds ${limit + eventEditor[encoding] + operations[encoding]}`
+      );
     }
     const js = '/assets/index.js';
     assert.equal((await get(js, 'gzip, deflate, br')).headers['content-encoding'], 'br');

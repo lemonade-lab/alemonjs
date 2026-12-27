@@ -925,3 +925,192 @@ test('member flows, avatar rendering, ordered multi-condition branches, delay an
   await request('workflows', []);
   assert.equal(await post(second.secret), 401);
 });
+
+test('event replies run before plugins and support silent interception', async t => {
+  const calls = [];
+  let success = true;
+  const app = new ChildrenApp('welcome');
+  const routes = Router.create({ events: ['member.add', 'member.remove'] });
+  routes.res({}, () => () => {
+    calls.push('plugin');
+  });
+  app.register({ responseRouter: routes.define });
+  app.pushCycle({
+    onEventStart: () => {
+      calls.push('start');
+    },
+    onEventFinished: () => {
+      calls.push('finish');
+    }
+  });
+  app.on();
+  t.after(() => {
+    setDirectSend(null);
+    app.un();
+  });
+  setDirectSend(envelope => {
+    calls.push(envelope.payload.input.params.format[0].value);
+    queueMicrotask(() => {
+      clearTimeout(actionRequestTimeouts.get(envelope.id));
+      actionRequestTimeouts.delete(envelope.id);
+      actionRequestResolves.get(envelope.id)?.([{ code: success ? 2000 : 5000, data: {} }]);
+      actionRequestResolves.delete(envelope.id);
+    });
+    return true;
+  });
+  let id = 0;
+  const emit = async (name = 'member.add') => {
+    onProcessor(name, {
+      MessageId: 'welcome-' + ++id,
+      UserId: 'u',
+      UserName: '青柠',
+      Platform: 'qq-bot',
+      BotId: 'b',
+      GuildId: 'room',
+      ChannelId: 'room',
+      SpaceId: 'GROUP:room'
+    });
+    await wait(50);
+    return calls.splice(0);
+  };
+  const rule = { event: 'member.add', enabled: true, forward: false, blocks: [{ type: 'text', text: '欢迎 {{user.name}}' }] };
+  assert.deepEqual((await request()).responses, []);
+  await request('event-reply', { ...rule, event: 'unknown' }, 400);
+  await request('event-reply', { ...rule, forward: 'false' }, 400);
+  await request('event-reply', rule);
+  assert.deepEqual((await request()).responses, [rule]);
+  assert.deepEqual(await emit(), ['欢迎 青柠']);
+  assert.deepEqual(await emit('member.remove'), ['start', 'plugin', 'finish']);
+  success = false;
+  assert.deepEqual(await emit(), ['欢迎 青柠']);
+  success = true;
+  await request('event-reply', { ...rule, forward: true });
+  assert.deepEqual(await emit(), ['欢迎 青柠', 'start', 'plugin', 'finish']);
+  await request('event-reply', { ...rule, blocks: [] });
+  assert.deepEqual(await emit(), []);
+  await request('event-reply', { ...rule, enabled: false });
+  assert.deepEqual(await emit(), ['start', 'plugin', 'finish']);
+});
+
+test('metrics and account-scoped social actions use authenticated console endpoints', async t => {
+  await request('metrics', {}, 401, 'invalid');
+  const metrics = await request('metrics', {});
+  assert(metrics.samples.at(-1).rss > 0);
+  const actions = [];
+  t.after(() => setDirectSend(null));
+  setDirectSend(envelope => {
+    const { action, input } = envelope.payload;
+    actions.push({ action, input });
+    const data =
+      action === 'guild.list'
+        ? [{ group_id: 321, group_name: '测试群' }]
+        : action === 'member.list'
+        ? { Items: [{ UserId: '9', UserName: '柠檬' }] }
+        : [{ user_id: 8, nickname: '好友' }];
+    queueMicrotask(() => {
+      clearTimeout(actionRequestTimeouts.get(envelope.id));
+      actionRequestTimeouts.delete(envelope.id);
+      actionRequestResolves.get(envelope.id)?.([{ code: 2000, data }]);
+      actionRequestResolves.delete(envelope.id);
+    });
+    return true;
+  });
+  onProcessor('private.friend.add', { BotId: '10001', Platform: 'onebot', UserId: '9', MessageId: 'private-request-1', tag: 'REQUEST_ADD_FRIEND' });
+  await wait(30);
+  const bot = (await request('social', { op: 'bots' })).find(b => b.BotId === '10001').key;
+  const call = (op, data = {}, status = 200) => request('social', { bot, op, ...data }, status);
+  assert.equal((await call('friends'))[0].name, '好友');
+  assert.equal((await call('groups'))[0].id, '321');
+  assert.equal((await call('members', { group: '321' }))[0].name, '柠檬');
+  await call('kick', { user: '9', group: '321' }, 400);
+  await call('deleteFriend', { confirm: true, user: '9' }, 400);
+  await call('mute', { group: '321', user: '9', value: 60, confirm: true });
+  assert.equal(actions.at(-1).action, 'member.mute');
+  assert.equal(actions.at(-1).input.BotId, '10001');
+  assert.equal(actions.at(-1).input.GuildId, '321');
+  assert.equal(actions.at(-1).input.params.duration, 60);
+  const [record] = await call('requests');
+  assert(!JSON.stringify(record).includes('private-request-1'));
+  await call('decide', { id: record.id, confirm: true, value: false });
+  assert.equal(actions.at(-1).input.params.approve, false);
+  await call('decide', { id: record.id, confirm: true, value: true }, 400);
+});
+
+test(
+  'market installs a local Git fixture, updates, restores failed activation, rolls back and uninstalls',
+  { skip: !process.getBuiltinModule('node:module').registerHooks },
+  async t => {
+    const { execFileSync } = await import('node:child_process');
+    const repo = join(dir, 'fixture');
+    mkdirSync(repo);
+    const git = (...args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' }).trim();
+    git('init', '-q');
+    const name = 'console-market-fixture';
+    const source = 'https://github.com/example/console-market-fixture';
+    const id = 'resource-test';
+    const item = { id, name, installMode: 'git', repositoryUrl: source, type: 'js-plugin' };
+    const original = globalThis.fetch;
+    t.mock.method(globalThis, 'fetch', (url, ...args) =>
+      String(url).startsWith('https://open.alemonjs.com/')
+        ? Response.json({ data: String(url).includes('?') ? [item] : item, total: 1 })
+        : original(url, ...args)
+    );
+    const env = { GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'url.file://' + repo + '.insteadOf', GIT_CONFIG_VALUE_0: source };
+    for (const [k, v] of Object.entries(env)) {
+      const old = process.env[k];
+      process.env[k] = v;
+      t.after(() => {
+        if (old === undefined) delete process.env[k];
+        else process.env[k] = old;
+      });
+    }
+    function release(version, valid = true) {
+      writeFileSync(join(repo, 'package.json'), JSON.stringify({ name, version, type: 'module', main: 'index.js', peerDependencies: { alemonjs: '>=2' } }));
+      writeFileSync(join(repo, 'index.js'), valid ? "export default {_name:'app',callback:{register(){return {}}}}" : "throw Error('broken fixture')");
+      git('add', '.');
+      git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', version);
+      return git('rev-parse', 'HEAD');
+    }
+    const first = release('1.0.0');
+    assert.equal((await request('catalog', {}))[0].name, name);
+    assert.equal((await request('details', { id })).versions[0], first);
+    const perform = (operation, version, status = 200) => request('manage', { id, source, operation, version }, status);
+    const current = async () => (await request('package-status', {})).installed[0]?.active.version;
+    await request();
+    await perform('install', 'invalid', 400);
+    await perform('install', first);
+    assert.equal(await current(), '1.0.0');
+    assert(YAML.parse(raw()).apps[name]);
+    await perform('update', release('2.0.0'));
+    assert.equal(await current(), '2.0.0');
+    await perform('update', release('3.0.0', false), 500);
+    assert.equal(await current(), '2.0.0');
+    assert.equal((await request()).runtime.find(x => x.name === name).status, 'ready');
+    await perform('rollback');
+    assert.equal(await current(), '1.0.0');
+    await perform('uninstall');
+    assert.equal(await current(), undefined);
+    assert.equal(YAML.parse(raw()).apps[name], undefined);
+  }
+);
+
+test('console conversation honors event interception without contacting the platform', async t => {
+  let outgoing = 0;
+  setDirectSend(() => {
+    outgoing++;
+    return false;
+  });
+  t.after(() => setDirectSend(null));
+  await request();
+  await request('rules', [{ trigger: '/帮助', aliases: [], text: '菜单', image: '', enabled: true, help: true, automatic: false }]);
+  const rule = { event: 'message.create', enabled: true, forward: false, blocks: [{ type: 'text', text: '接管 {{user.name}}' }] };
+  await request('event-reply', rule);
+  assert.equal((await sim('/帮助')).messages[0][0].value, '接管 访客');
+  await request('event-reply', { ...rule, forward: true });
+  assert.equal((await sim('/帮助')).messages.length, 2);
+  await request('event-reply', { ...rule, blocks: [] });
+  assert.equal((await sim('/帮助')).messages.length, 0);
+  await request('event-reply', { ...rule, enabled: false });
+  assert.equal((await sim('/帮助')).messages.length, 1);
+  assert.equal(outgoing, 0);
+});

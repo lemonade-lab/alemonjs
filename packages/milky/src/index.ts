@@ -265,7 +265,7 @@ const main = () => {
             .addGuild({ GuildId: groupId, SpaceId: groupId })
             .addChannel({ ChannelId: groupId })
             .addUser(user)
-            .addMessage({ MessageId: `member_${data.time ?? Date.now()}` })
+            .addMessage({ MessageId: `member_increase_${UserId}_${data.time ?? Date.now()}` })
             .add({ tag: 'milky.group_member_increase' }).value
         );
 
@@ -283,7 +283,7 @@ const main = () => {
             .addGuild({ GuildId: groupId, SpaceId: groupId })
             .addChannel({ ChannelId: groupId })
             .addUser(user)
-            .addMessage({ MessageId: `member_${data.time ?? Date.now()}` })
+            .addMessage({ MessageId: `member_decrease_${UserId}_${data.time ?? Date.now()}` })
             .add({ tag: 'milky.group_member_decrease' }).value
         );
 
@@ -541,7 +541,7 @@ const main = () => {
 
         if (event['name'] === 'private.message.create') {
           return sendPrivate(String(event.UserId ?? ''), val);
-        } else if (event['name'] === 'message.create') {
+        } else if (event['name'] === 'message.create' || (event.ChannelId && event.name?.startsWith('member.'))) {
           return sendGroup(String(event.ChannelId ?? ''), val);
         }
 
@@ -943,6 +943,14 @@ const main = () => {
 
       // ─── me ───
 
+      case 'friend.delete': {
+        const res = await client
+          .deleteFriend({ user_id: String(data.payload.UserId) })
+          .then(r => createResult(ResultCode.Ok, data.action, r?.data ?? r))
+          .catch(err => createResult(ResultCode.Fail, data.action, err));
+
+        return consume([res]);
+      }
       case 'me.friends': {
         const res = await client
           .getFriendList()

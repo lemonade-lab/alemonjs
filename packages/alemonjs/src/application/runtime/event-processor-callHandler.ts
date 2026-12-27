@@ -1,3 +1,4 @@
+import { countHandler } from './console/metrics.js';
 import { step } from './console/diagnostics.js';
 import { trackRuntimeTask } from '../../common/runtime-scope.js';
 import { showErrorModule } from '../../common/index.js';
@@ -30,6 +31,8 @@ export const createCallHandler = valueEvent => {
         return;
       }
 
+      const started = performance.now();
+
       try {
         step(valueEvent, meta?.phase ?? '处理器', '进入处理器', meta?.appName);
         // 统一使用 await，无需区分同步/异步函数
@@ -43,6 +46,7 @@ export const createCallHandler = valueEvent => {
           phase: meta?.phase
         });
 
+        countHandler(meta?.appName, performance.now() - started, false);
         // return true → 局部中间件放行，继续执行 children handler
         // return void/false → 处理完毕或拦截，停止当前链
         if (res !== true) {
@@ -56,6 +60,7 @@ export const createCallHandler = valueEvent => {
           isClose = true;
         }
       } catch (err) {
+        countHandler(meta?.appName, performance.now() - started, true);
         step(valueEvent, meta?.phase ?? '处理器', '处理器抛出异常', meta?.appName, 'error');
         finishCurrentTrace('error');
         const shouldContinue =

@@ -387,3 +387,21 @@ export function transferConfig(s: Settings, action: 'import' | 'export', input: 
   writeConfigFiles(s.snapshot, next);
   getConfig().reload();
 }
+
+export function changeManagedApp(s: Settings, name: string, add: boolean, removeConfig = false) {
+  if (s.doc.get('apps') === undefined || s.doc.get('apps') === null) {
+    s.doc.set('apps', s.doc.createNode({}));
+  }
+  const map = appMap(s);
+
+  if (add) {
+    check(!map.has(name), '插件已配置');
+    map.set(name, s.doc.createNode(true));
+  } else {
+    map.delete(name);
+    if (removeConfig) {
+      s.doc.delete(name);
+    }
+  }
+  commit(s);
+}

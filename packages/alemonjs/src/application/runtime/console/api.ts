@@ -1,3 +1,9 @@
+import { social } from './social.js';
+import { catalogItems, details } from './catalog.js';
+import { packageStatus, manage } from './packages.js';
+import { installed } from '../load-modules/managed.js';
+import { metrics } from './metrics.js';
+import { eventNames, eventReplies, saveEventReply } from './event-replies.js';
 import { authenticate, requireAdmin } from './auth.js';
 import { capabilities, flows, saveFlows } from './workflow-store.js';
 import { avatarSource } from './avatar.js';
@@ -50,6 +56,7 @@ const hookFile = (id: string) => join(home(), 'hooks', hash(id));
 function state() {
   const config = settings();
   const { rules } = content(true);
+  const responses = [...eventReplies(true).values()];
   const dir = join(home(), 'assets');
   const permissions = policies(true);
   let workflowError = '';
@@ -62,7 +69,7 @@ function state() {
       return [];
     }
   })();
-  const revision = hash(JSON.stringify([config.raw, rules, permissions, workflows]));
+  const revision = hash(JSON.stringify([config.raw, rules, permissions, workflows, responses, installed()]));
   const apps = config.apps.map(({ name, order, enabled, command, channelMentionOnly }) => ({
     name,
     order,
@@ -89,6 +96,8 @@ function state() {
       values: config.values,
       apps,
       rules,
+      eventNames,
+      responses,
       runtime: listRuntimeApps(),
       commands: catalog(),
       variables: variableList(),
@@ -103,12 +112,26 @@ async function change(ctx: Context, action: string) {
   writing = true;
   try {
     check(
-      ['upload', 'import-preview', 'import', 'export', 'split', 'merge', 'config', 'rules', 'plugin', 'permission', 'workflows', 'rotate-hook'].includes(
-        action
-      ),
+      [
+        'manage',
+        'upload',
+        'import-preview',
+        'import',
+        'export',
+        'split',
+        'merge',
+        'config',
+        'event-reply',
+        'rules',
+        'plugin',
+        'permission',
+        'workflows',
+        'rotate-hook'
+      ].includes(action),
       '未知操作'
     );
     const input = await body(ctx, (action === 'upload' ? 5 : action === 'import' || action === 'import-preview' ? 3 : 1) * 1024 * 1024);
+
     requireAdmin(ctx.get('Authorization'));
     const { config, view } = state();
 
@@ -139,7 +162,12 @@ async function change(ctx: Context, action: string) {
           status,
           apps: moved ?? selected,
           app: ['plugin', 'export', 'import', 'split', 'merge'].includes(action) && config.apps.some(a => a.name === data.name) ? data.name : undefined,
-          operation: action === 'plugin' && ['options', 'enable', 'disable', 'reload'].includes(data.operation) ? data.operation : undefined
+          operation:
+            action === 'manage'
+              ? data.operation
+              : action === 'plugin' && ['options', 'enable', 'disable', 'reload'].includes(data.operation)
+              ? data.operation
+              : undefined
         }) + '\n',
         { mode: 0o600 }
       );
@@ -186,6 +214,11 @@ async function change(ctx: Context, action: string) {
       } else if (action === 'permission') {
         check(view.commands.some(c => c.id === data.id) || (data.permission === null && Object.hasOwn(view.permissions, data.id)), '指令已经变化，请刷新');
         setPolicy(data.id, data.permission);
+      } else if (action === 'manage') {
+        check(getConfig().value.apps === getConfig().storedValue.apps, '插件列表被启动参数覆盖');
+        await manage(data, config);
+      } else if (action === 'event-reply') {
+        saveEventReply(data);
       } else if (action === 'rules') {
         saveRules(data);
       } else if (action === 'plugin') {
@@ -269,10 +302,12 @@ export async function consoleApi(ctx: Context) {
     }
     const { action, id } = ctx.params;
     const header = ctx.get('Authorization');
+
     if (ctx.method === 'POST' && action?.startsWith('auth-')) {
       check(ctx.is('application/json'), '需要 JSON 请求', 415);
       const bytes = await body(ctx, 4096);
       let input;
+
       try {
         input = JSON.parse(bytes.toString());
       } catch {
@@ -280,10 +315,39 @@ export async function consoleApi(ctx: Context) {
       }
       const result = await authenticate(action, header, input);
       const data = action === 'auth-session' && input.runtime === true ? { ...result, runtime: listRuntimeApps() } : result;
+
       ctx.body = { code: 200, message: 'OK', data };
+
       return;
     }
     requireAdmin(header);
+    if (ctx.method === 'POST' && ['metrics', 'catalog', 'details', 'package-status', 'social'].includes(action)) {
+      const bytes = await body(ctx, 16384);
+
+      requireAdmin(header);
+      let input;
+
+      try {
+        input = JSON.parse(bytes.toString());
+      } catch {
+        throw new ConsoleError('需要 JSON 对象');
+      }
+      check(input && typeof input === 'object', '参数错误');
+      const data =
+        action === 'social'
+          ? await social(input)
+          : action === 'metrics'
+          ? metrics()
+          : action === 'catalog'
+          ? await catalogItems(input.refresh === true)
+          : action === 'details'
+          ? await details(input.id)
+          : packageStatus();
+
+      ctx.body = { code: 200, data };
+
+      return;
+    }
     if (ctx.method === 'POST' && ['simulate', 'traces', 'flow-preview', 'flow-history'].includes(action)) {
       const bytes = await body(ctx, action === 'flow-preview' ? 1024 * 1024 : 16384);
       let request;

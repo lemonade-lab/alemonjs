@@ -1,3 +1,7 @@
+import Performance from './Performance';
+import Market from './Market';
+import Social from './Social';
+import EventReplies from './EventReplies';
 import { Theme } from './Theme';
 import { useVisiblePoll } from './useVisiblePoll';
 import { Login, PasswordDialog, type Session } from './Access';
@@ -10,8 +14,25 @@ import { ConsoleContext, Dialog, Gallery, Upload } from './shared';
 import Commands from './Commands';
 import { Apps, Settings } from './Settings';
 
-const pages = ['运行概览', '应用管理', '指令中心', '帮助菜单', '素材库', '框架配置', '模拟对话', '事件追踪', '自动化工作流'];
-const groups = { 工作台: [0, 1], 消息与内容: [2, 3, 4], 自动化: [8], 开发与调试: [6, 7], 系统: [5] };
+const pages = [
+  '运行概览',
+  '应用管理',
+  '指令中心',
+  '帮助菜单',
+  '素材库',
+  '框架配置',
+  '模拟对话',
+  '事件追踪',
+  '自动化工作流',
+  '事件响应',
+  '性能监控',
+  '应用市场',
+  '安装记录',
+  '好友管理',
+  '群聊管理',
+  '申请管理'
+];
+const groups = { 工作台: [0, 10], 应用: [1, 11, 12], 社交管理: [13, 14, 15], 消息与内容: [9, 2, 3, 4], 自动化: [8], 开发与调试: [6, 7], 系统: [5] };
 const paths = [
   'M3 3h7v7H3z M14 3h7v7h-7z M3 14h7v7H3z M14 14h7v7h-7z',
   'M12 2 2 7l10 5 10-5z M2 12l10 5 10-5 M2 17l10 5 10-5',
@@ -21,7 +42,14 @@ const paths = [
   'M4 6h16 M4 12h16 M4 18h16 M9 3v6 M16 9v6 M8 15v6',
   'M4 4h16v13H9l-5 4z M8 9h8 M8 13h5',
   'M2 12h5l3-8 4 16 3-8h5',
-  'M3 3h6v6H3z M15 15h6v6h-6z M9 6h9v9 M3 15h6v6H3z M6 9v6'
+  'M3 3h6v6H3z M15 15h6v6h-6z M9 6h9v9 M3 15h6v6H3z M6 9v6',
+  'M4 4h16v12H9l-5 4z M15 10H9m3-3-3 3 3 3',
+  'M3 20h18M5 16V9m7 7V4m7 12v-5',
+  'M4 9h16v12H4z M3 9l3-6h12l3 6 M10 21v-7h4v7',
+  'M4 4v6h6 M4 10a9 9 0 1 1 0 5 M12 7v6l4 2',
+  'M8 12a4 4 0 1 0 0-8 4 4 0 1 0 0 8M2 21v-3q6-7 12 0v3M19 8v8m-4-4h8',
+  'M3 4h18v13H9l-6 4zM7 10h10',
+  'M4 3h16v18H4z M7 11l4 4 6-7'
 ];
 function Icon({ i }: { i: number }) {
   return (
@@ -240,6 +268,7 @@ export default function App() {
                   <h2>运行检查</h2>
                   <button onClick={() => navigate(1, failed.length ? 'failed' : '')}>{failed.length ? '查看异常 · ' + failed.length : '管理应用'} ↗</button>
                 </div>
+                <Performance compact />
                 {failed.slice(0, 3).map(a => (
                   <p className='warn' key={a.name}>
                     {a.name} · {a.error?.message || '加载失败'}
@@ -257,7 +286,7 @@ export default function App() {
               <section className='card'>
                 <h2>快捷操作</h2>
                 <div className='actions footer'>
-                  {[3, 6, 7, 5].map(i => (
+                  {[10, 11, 3, 6, 7, 5].map(i => (
                     <button key={i} onClick={() => navigate(i)}>
                       <Icon i={i} />
                       {pages[i]}
@@ -289,6 +318,10 @@ export default function App() {
           )}
           {page === 6 && <Simulator initial={testText} />}
           {page === 7 && <Traces />}
+          {page === 10 && <Performance />}
+          {(page === 11 || page === 12) && <Market key={page} history={page === 12} />}
+          {page >= 13 && <Social key={page} mode={['friends', 'groups', 'requests'][page - 13]} />}
+          {page === 9 && <EventReplies />}
           {page === 8 && <Workflows />}
           {page === 5 && <Settings key={state.revision} scope={configScope} select={setConfigScope} />}
         </main>

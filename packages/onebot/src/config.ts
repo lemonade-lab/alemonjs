@@ -34,7 +34,7 @@ export const getOneBotConfig = (): Options => {
 };
 
 /** Fail early instead of silently starting a bot with an ambiguous protocol. */
-export const validateOneBotConfig = (config: Options): asserts config is Options & { version: OneBotVersion } => {
+export function validateOneBotConfig(config: Options): asserts config is Options & { version: OneBotVersion } {
   const version = config.version ?? 11;
 
   if (version !== 11 && version !== 12) {
@@ -44,7 +44,7 @@ export const validateOneBotConfig = (config: Options): asserts config is Options
     throw new Error('[OneBot] 配置 onebot.default_bot 必须为 <platform>:<user_id>，例如 qq:123456');
   }
   config.version = version;
-};
+}
 
 export const getMaster = (UserId: string) => {
   const isMasterUser = isMaster(UserId, platform);

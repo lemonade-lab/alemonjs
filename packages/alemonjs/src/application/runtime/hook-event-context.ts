@@ -1,3 +1,4 @@
+import { countMessage, countSent } from './console/metrics.js';
 import { delivery, finishTrace } from './console/diagnostics.js';
 import { currentAppContext, withAppContext } from './app-context.js';
 import { runtimeExecution, trackRuntimeTask } from '../../common/runtime-scope.js';
@@ -109,6 +110,9 @@ const createEventTrace = <T extends EventKeys>(select: T): EventTrace<T> => {
         return;
       }
 
+      if (select === 'message.create' || select === 'private.message.create') {
+        countMessage(duration, reason === 'error');
+      }
       finishTrace(event, reason);
       if (shouldShowLog(event)) {
         if (process.env.NODE_ENV === 'development') {
@@ -265,6 +269,7 @@ export const markEventSendSuccess = <T extends EventKeys>(event?: Events[T]) => 
   }
 
   setSendAttempted(target);
+  countSent();
   delivery(target, 'ok', getCurrentAppName());
   setSendSucceeded(target);
   setLastSendError(target, null);

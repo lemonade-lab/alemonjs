@@ -16,7 +16,7 @@ import {
   NOTICE_NOTIFY_TYPE
 } from './sdk/types';
 
-type MAP = {
+type MAP = Partial<Record<EventKeys, unknown>> & {
   'message.create': MESSAGES_TYPE | NOTICE_GROUP_UPLOAD_TYPE;
   'private.message.create': DIRECT_MESSAGE_TYPE | NOTICE_OFFLINE_FILE_TYPE;
   'interaction.create': undefined;
@@ -52,7 +52,7 @@ type MAP = {
  * @returns
  */
 export const useValue = <T extends EventKeys>(event: Events[T]) => {
-  const value = createEventValue<T, MAP>(event);
+  const value = createEventValue<T, MAP>(event as { value: MAP[T] });
 
   return [value] as const;
 };
@@ -64,7 +64,7 @@ export const useValue = <T extends EventKeys>(event: Events[T]) => {
  */
 export const useClient = <T extends EventKeys>(event: Events[T]) => {
   const [client] = createUseClient(event, API);
-  const value = createEventValue<T, MAP>(event);
+  const value = createEventValue<T, MAP>(event as { value: MAP[T] });
 
   return [client, value] as const;
 };

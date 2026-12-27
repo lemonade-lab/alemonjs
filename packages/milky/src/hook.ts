@@ -2,7 +2,7 @@ import { createEventValue, EventKeys, useClient as createUseClient, Events } fro
 import { MilkyAPI as API } from './sdk/api';
 import type { MilkyEvent } from './sdk/types';
 
-type MAP = {
+type MAP = Partial<Record<EventKeys, unknown>> & {
   'message.create': MilkyEvent;
   'private.message.create': MilkyEvent;
   'interaction.create': MilkyEvent;
@@ -38,7 +38,7 @@ type MAP = {
  * @returns
  */
 export const useValue = <T extends EventKeys>(event: Events[T]) => {
-  const value = createEventValue<T, MAP>(event);
+  const value = createEventValue<T, MAP>(event as { value: MAP[T] });
 
   return [value] as const;
 };
@@ -50,7 +50,7 @@ export const useValue = <T extends EventKeys>(event: Events[T]) => {
  */
 export const useClient = <T extends EventKeys>(event: Events[T]) => {
   const [client] = createUseClient(event, API);
-  const value = createEventValue<T, MAP>(event);
+  const value = createEventValue<T, MAP>(event as { value: MAP[T] });
 
   return [client, value] as const;
 };
