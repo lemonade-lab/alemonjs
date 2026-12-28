@@ -1,3 +1,4 @@
+import { c2cText } from './format';
 import { qqFailure } from './sdk/instance';
 import { promptsFor } from './sdk/suggestions';
 import { GROUP_AT_MESSAGE_CREATE, C2C_MESSAGE_CREATE } from './sends';
@@ -675,10 +676,21 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
       }
     });
   }
+  const recipient = (UserId: string) => ({ UserId, UserName: event.UserId === UserId ? event.UserName : undefined });
+
   if (data.action === 'message.send' && p.content) {
     actions['message.send'] = async () => {
       const t = destination();
       const body = { ...toQQMessage(p.content), ...delivery(), ...promptsFor(p.suggestions) };
+
+      if (t.scope === 'c2c') {
+        if (body.content) {
+          body.content = c2cText(body.content, recipient(t.targetId));
+        }
+        if (body.markdown?.content) {
+          body.markdown.content = c2cText(body.markdown.content, recipient(t.targetId));
+        }
+      }
 
       return receipt(await (t.scope === 'group' ? client.groupOpenMessages(t.targetId, body) : client.usersOpenMessages(t.targetId, body)));
     };
@@ -701,7 +713,7 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
 
       return target.scope === 'group'
         ? await GROUP_AT_MESSAGE_CREATE(client, { ChannelId: target.targetId }, p.format, options)
-        : await C2C_MESSAGE_CREATE(client, { UserId: target.targetId }, p.format, options);
+        : await C2C_MESSAGE_CREATE(client, recipient(target.targetId), p.format, options);
     } catch (error) {
       return [createResult(ResultCode.Fail, data.action, qqFailure(error))];
     }

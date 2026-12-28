@@ -32,7 +32,7 @@ export function assetFile(id: string) {
 
   return join(home(), 'assets', id);
 }
-export function upload(data: Buffer) {
+export function assetId(data: Buffer) {
   const ext = data.subarray(0, 8).equals(Buffer.from('89504e470d0a1a0a', 'hex'))
     ? 'png'
     : data.subarray(0, 3).toString('hex') === 'ffd8ff'
@@ -44,7 +44,10 @@ export function upload(data: Buffer) {
     : '';
 
   check(ext && data.length > 12, '只支持 PNG、JPEG、GIF、WebP 图片');
-  const id = hash(data) + '.' + ext;
+  return hash(data) + '.' + ext;
+}
+export function upload(data: Buffer) {
+  const id = assetId(data);
   const file = assetFile(id);
 
   if (!existsSync(file)) {
@@ -70,10 +73,12 @@ function string(value: unknown, max: number) {
 
   return value;
 }
-function validateImage(image: string) {
+// Import previews can validate referenced assets before anything is written.
+const storedAsset = (id: string) => existsSync(assetFile(id));
+function validateImage(image: string, hasAsset: typeof storedAsset) {
   if (image) {
     if (assetPattern.test(image)) {
-      check(existsSync(assetFile(image)), '找不到素材');
+      check(hasAsset(image), '找不到素材');
     } else {
       check(URL.canParse(image), '图片地址无效');
       const url = new URL(image);
@@ -92,7 +97,7 @@ function color(value: string) {
 
   return value;
 }
-export function validateCanvas(input: unknown): ReplyCanvas {
+export function validateCanvas(input: unknown, hasAsset = storedAsset): ReplyCanvas {
   check(input && typeof input === 'object' && 'layers' in input && Array.isArray(input.layers) && input.layers.length <= 40, '每张图片最多 40 层');
   const spec = input as ReplyCanvas;
   const width = integer(spec.width, 200, 1600);
@@ -126,10 +131,7 @@ export function validateCanvas(input: unknown): ReplyCanvas {
     if (type === 'box') {
       return { ...bounds, type, radius, color: color(layer.color) };
     }
-    check(
-      ++images <= 6 && ['contain', 'cover'].includes(layer.fit) && (layer.asset === '@avatar' || existsSync(assetFile(layer.asset))),
-      '每张设计图最多使用 6 个有效素材'
-    );
+    check(++images <= 6 && ['contain', 'cover'].includes(layer.fit) && (layer.asset === '@avatar' || hasAsset(layer.asset)), '每张设计图最多使用 6 个有效素材');
 
     return { ...bounds, type, radius, asset: layer.asset, fit: layer.fit };
   });
@@ -148,19 +150,19 @@ function publicUrl(value: unknown) {
   check(/^https?:$/.test(url.protocol) && !url.username && !url.password, '请输入不含账号密码的 HTTP(S) 地址');
   return url.href;
 }
-export function validateBlocks(input: unknown): ReplyBlock[] {
+export function validateBlocks(input: unknown, hasAsset = storedAsset): ReplyBlock[] {
   check(Array.isArray(input) && input.length && input.length <= 16, '请添加 1 至 16 个消息块');
   let pixels = 0;
   let designs = 0;
   const design = (input: unknown) => {
-    const canvas = validateCanvas(input);
+    const canvas = validateCanvas(input, hasAsset);
     pixels += canvas.width * canvas.height;
     check(++designs <= 3 && pixels <= 4800000, '单次最多 3 张设计图，总面积不超过 480 万像素');
     return canvas;
   };
   const source = (input: unknown) => {
     const image = required(input, 2048).trim();
-    validateImage(image);
+    validateImage(image, hasAsset);
     return image;
   };
 
@@ -272,7 +274,7 @@ export function validateBlocks(input: unknown): ReplyBlock[] {
     return block;
   });
 }
-export function validateRules(input: unknown): Rule[] {
+export function validateRules(input: unknown, hasAsset = storedAsset): Rule[] {
   check(Array.isArray(input) && input.length <= 300, '最多保存 300 条指令');
   const names = new Set<string>();
   let hasHelp = false;
@@ -290,7 +292,7 @@ export function validateRules(input: unknown): Rule[] {
     const text = string(item.blocks !== undefined ? '' : item.text, 4000);
     const image = string(item.blocks !== undefined ? '' : item.image, 2048);
 
-    validateImage(image);
+    validateImage(image, hasAsset);
     const { enabled, help } = item;
     const automatic = item.blocks !== undefined ? false : item.automatic;
 
@@ -299,7 +301,7 @@ export function validateRules(input: unknown): Rule[] {
       hasHelp = true;
     }
     if (item.blocks !== undefined) {
-      const blocks = validateBlocks(item.blocks);
+      const blocks = validateBlocks(item.blocks, hasAsset);
 
       return { ...permission, trigger, aliases, text: '', image: '', enabled, help, automatic: false, blocks };
     }

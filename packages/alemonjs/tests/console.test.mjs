@@ -1294,3 +1294,77 @@ test('structured Markdown preserves order, resolves variables, validates targets
     assert.throws(() => validateBlocks([{ type: 'markdown', items: invalid }]));
   }
 });
+
+test('custom command JSON migration previews without writing, restores assets and protects existing aliases', async () => {
+  await request();
+  const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.from('test-image')]);
+  const { uploaded } = await request('upload', png);
+  const canvas = {
+    width: 320,
+    height: 200,
+    background: '#ffffff',
+    layers: [{ type: 'image', x: 0, y: 0, width: 64, height: 64, asset: uploaded, radius: 0, fit: 'contain' }]
+  };
+  const baseRule = { enabled: true, help: false, automatic: false, text: 'hello', image: '', aliases: [] };
+  const original = { ...baseRule, trigger: '/原有', aliases: ['/别名'] };
+  const second = { ...baseRule, trigger: '/保留', aliases: ['/占用'] };
+  const portable = {
+    ...baseRule,
+    trigger: '/图文',
+    aliases: ['/图片'],
+    permission: { ...policy, scope: 'private' },
+    blocks: [
+      { type: 'text', text: '第一条' },
+      {
+        type: 'markdown',
+        newBubble: true,
+        items: [
+          { kind: 'image', canvas, width: 120, height: 80 },
+          { kind: 'image', url: uploaded }
+        ]
+      },
+      { type: 'image', image: uploaded }
+    ]
+  };
+  const conflict = { ...baseRule, trigger: '/不同', aliases: ['/占用'] };
+  const exported = await request('rules', [portable, { ...original, text: '新的回复' }, conflict, { ...baseRule, trigger: '/不导出' }]);
+  const triggers = ['/图文', '/原有', '/不同'];
+  await request('rules-export', { triggers }, 401, 'bad');
+  await request('rules-export', { triggers: ['/不存在'] }, 400);
+  const bundle = await request('rules-export', { triggers });
+  assert.deepEqual(bundle.rules, exported.rules.slice(0, 3));
+  assert.deepEqual(Object.keys(bundle.assets), [uploaded]);
+  assert.equal(JSON.stringify(bundle).includes('private-value'), false);
+  await request('rules', [original, second]);
+  const assetPath = join(file + '.console', 'assets', uploaded);
+  rmSync(assetPath);
+  const before = await request();
+  const entries = await request('rules-preview', { bundle });
+  assert.deepEqual(
+    entries.map(e => e.status),
+    ['add', 'replace', 'skip']
+  );
+  assert.deepEqual((await request()).assets, before.assets);
+  for (const invalid of [
+    { ...bundle, version: 2 },
+    { ...bundle, assets: {} },
+    { ...bundle, assets: { [uploaded]: 'AAAA' } },
+    { ...bundle, rules: bundle.rules.slice(1) },
+    { ...bundle, rules: [portable, portable] }
+  ]) {
+    await request('rules-import', { bundle: invalid, replace: true }, 400);
+  }
+  assert.deepEqual((await request()).rules, before.rules);
+  assert.deepEqual((await request()).assets, before.assets);
+  const merged = await request('rules-import', { bundle, replace: false });
+  assert.deepEqual(merged.rules, [original, second, exported.rules[0]]);
+  assert.ok(readFileSync(assetPath).equals(png));
+  const updated = await request('rules-import', { bundle, replace: true });
+  assert.deepEqual(updated.rules, [exported.rules[1], second, exported.rules[0]]);
+  assert.deepEqual((await request()).rules, updated.rules);
+  await request('rules-preview', { bundle: { version: 1, rules: [original] } });
+  const current = version;
+  version = before.revision;
+  await request('rules-import', { bundle, replace: true }, 409);
+  version = current;
+});

@@ -5,7 +5,7 @@ import { QQBotAPI } from './sdk/api';
 import { FileType } from './sdk/typing';
 import { DataButtonRow, DataButtonGroup, ClientAPIMessageResult, createResult, DataMention, ResultCode, logger, type DataEnums } from 'alemonjs';
 import axios from 'axios';
-import { dataEnumToText, createMarkdownText, formatQQContent, type QQMarkdownContext } from './format';
+import { prepareC2C, c2cMention, dataEnumToText, createMarkdownText, formatQQContent, type QQMarkdownContext } from './format';
 import { getQQBotConfig } from './config';
 import type { DataArkBigCard, DataArkCard, DataArkList } from './types';
 
@@ -198,6 +198,10 @@ const formatMention = (item: DataMention, mode: MentionMode): string => {
     return '';
   }
 
+  if (mode === 'c2c') {
+    return item.options?.belong === 'user' ? c2cMention(value) : '';
+  }
+
   // 群聊支持 @全体成员；C2C 不生成群专用标签。
   if (isEmptyMention) {
     return mode === 'group' ? '<qqbot-at-everyone />' : '';
@@ -349,6 +353,13 @@ const buildMdAndButtonsParams = (val: DataEnums[], context: QQMarkdownContext = 
     }
     if (keyboardExtra.rawData) {
       Object.assign(params['keyboard'].content, keyboardExtra.rawData);
+    }
+  }
+
+  if (context === 'c2c' && !params.markdown?.content?.trim()) {
+    delete params.markdown;
+    if (!params.keyboard) {
+      return null;
     }
   }
 
@@ -782,17 +793,18 @@ export const GROUP_AT_MESSAGE_CREATE = async (
  */
 export const C2C_MESSAGE_CREATE = async (
   client: Client,
-  event: { UserId: string; MessageId?: string; _tag?: string },
+  event: { UserId: string; UserName?: string; MessageId?: string; _tag?: string },
   val: DataEnums[],
   options?: MessageDelivery & { forceVerifyImageResource?: boolean }
 ): Promise<ClientAPIMessageResult[]> => {
   const baseParams = buildBaseParams(event._tag, event.MessageId, 'INTERACTION_CREATE_C2C');
-  const content = extractContent(val, 'c2c');
+  const prepared = prepareC2C(val, event);
+  const content = extractContent(prepared, 'c2c');
 
   try {
     return await sendOpenApiMessage(
       content,
-      val,
+      prepared,
       baseParams,
       data => client.postRichMediaByUser(event.UserId, data),
       data => client.usersOpenMessages(event.UserId, data),

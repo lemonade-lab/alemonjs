@@ -3,6 +3,60 @@ import type { DataEnums, DataMarkDown } from 'alemonjs';
 
 export type QQMarkdownContext = 'group' | 'c2c' | 'guild';
 
+type Recipient = { UserId: string; UserName?: string };
+
+// QQ 私聊拒绝原生提及。昵称是外部输入，不能让它在 Markdown 中变成标签或链接。
+export const c2cMention = (id?: string, recipient?: Recipient): string => {
+  if (!id || id === 'everyone' || id === 'all') {
+    return '';
+  }
+  if (id !== recipient?.UserId && /^[a-zA-Z0-9_-]+$/.test(id)) {
+    return '@' + id;
+  }
+  const name = id === recipient?.UserId ? recipient.UserName?.trim() || '你' : id;
+
+  return '@' + name.replace(/\s+/g, ' ').replace(/[<>[\]\\*_~`]/g, char => String.fromCharCode(char.charCodeAt(0) + 0xfee0));
+};
+
+export const c2cText = (text: string, recipient: Recipient) => {
+  return text.replace(/<qqbot-at-everyone\s*\/?>/gi, '').replace(/<qqbot-at-user\s+id\s*=\s*["']([^"']+)["']\s*\/?>/gi, (_, id) => c2cMention(id, recipient));
+};
+
+/** 在原生 Markdown、纯文本和媒体附文分流前转换，保留可复用的原始 Format。 */
+export const prepareC2C = (items: DataEnums[], recipient: Recipient): DataEnums[] => {
+  const render = (id?: string) => c2cMention(id, recipient);
+  const raw = (text: string) => c2cText(text, recipient);
+  const markdown = (nodes: DataMarkDown['value']): DataMarkDown['value'] => {
+    return nodes.map(node => {
+      if (node.type === 'MD.mention') {
+        return { type: 'MD.content', value: node.options?.belong === 'channel' ? '' : render(node.value) };
+      }
+      if (node.type === 'MD.blockquote') {
+        return { ...node, value: typeof node.value === 'string' ? raw(node.value) : markdown(node.value) };
+      }
+      if (node.type === 'MD.content' || node.type === 'MD.text') {
+        return { ...node, value: raw(node.value) };
+      }
+
+      return node;
+    });
+  };
+
+  return items.map(item => {
+    if (item.type === 'Mention') {
+      return { type: 'Text', value: item.options?.belong === 'user' ? render(item.value) : '' };
+    }
+    if (item.type === 'Markdown') {
+      return { ...item, value: markdown(item.value) };
+    }
+    if (item.type === 'MarkdownOriginal' || item.type === 'Text') {
+      return { ...item, value: raw(item.value) };
+    }
+
+    return item;
+  });
+};
+
 /** 群聊、私聊和频道共用有序正文；提及等原生文本由发送上下文提供。 */
 export const formatQQContent = (
   items: DataEnums[],
@@ -246,11 +300,11 @@ const mdFormatters: Record<string, (value: any, options?: any, context?: QQMarkd
     if (belong === 'channel') {
       return '';
     }
-    if (value === 'everyone') {
-      return context === 'c2c' ? '' : '<qqbot-at-everyone />';
+    if (context === 'c2c') {
+      return c2cMention(value);
     }
-    if (belong === 'user') {
-      return `<qqbot-at-user id="${value}" />`;
+    if (value === 'everyone') {
+      return '<qqbot-at-everyone />';
     }
 
     return `<qqbot-at-user id="${value}" />`;

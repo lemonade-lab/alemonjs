@@ -1197,6 +1197,7 @@ export const register = (
           _tag: string;
           ChannelId: string;
           UserId: string;
+          UserName?: string;
           MessageId?: string;
         },
         val: DataEnums[],
@@ -1257,7 +1258,7 @@ export const register = (
           return await GROUP_AT_MESSAGE_CREATE(client, { ChannelId: event.ChannelId }, val, options);
         }
         if (C2C_NOTICE_TAGS.has(tag) && event.UserId) {
-          return await C2C_MESSAGE_CREATE(client, { UserId: event.UserId }, val, options);
+          return await C2C_MESSAGE_CREATE(client, { UserId: event.UserId, UserName: event.UserName }, val, options);
         }
 
         // 未覆盖的 tag 显式失败，调用方通过 code 感知，而非静默空数组

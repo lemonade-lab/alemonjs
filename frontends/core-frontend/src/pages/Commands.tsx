@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { CommandScope, PermissionButton } from './Permissions';
 import type { Samples } from './CanvasPreview';
+import { CommandTransfer } from './CommandTransfer';
 import { BlockList } from './BlockList';
 
 import { useState } from 'preact/hooks';
@@ -186,9 +187,18 @@ export default function Commands({ initialFilter = 'all' }: { initialFilter?: st
     <>
       <div className='row toolbar'>
         <SearchInput placeholder='搜索触发词、别名或回复内容' value={query} onValueChange={search} />
-        <Button variant='default' onClick={() => edit(-1)}>
-          ＋ 新增指令
-        </Button>
+        <div className='actions'>
+          <CommandTransfer
+            visible={rules.map(({ rule }) => rule)}
+            imported={() => {
+              search('');
+              filterBy('all');
+            }}
+          />
+          <Button variant='default' onClick={() => edit(-1)}>
+            ＋ 新增指令
+          </Button>
+        </div>
       </div>
       <Card>
         <div className='row'>

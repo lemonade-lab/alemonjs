@@ -35,6 +35,7 @@ import {
 } from './settings.js';
 import { atomic, assetFile, assetPattern, check, ConsoleError, content, hash, home, saveRules, upload } from './storage.js';
 import { catalog } from './replies.js';
+import { exportRules, planImport, commitImport } from './rule-transfer.js';
 type Context = KoaRouter.RouterContext;
 async function body(ctx: Context, limit: number) {
   const chunks: Buffer[] = [];
@@ -120,6 +121,9 @@ async function change(ctx: Context, action: string) {
         'config',
         'event-reply',
         'rules',
+        'rules-export',
+        'rules-preview',
+        'rules-import',
         'plugin',
         'permission',
         'workflows',
@@ -127,7 +131,9 @@ async function change(ctx: Context, action: string) {
       ].includes(action),
       '未知操作'
     );
-    const input = await body(ctx, (action === 'upload' ? 5 : action === 'import' || action === 'import-preview' ? 3 : 1) * 1024 * 1024);
+    const limit =
+      action === 'rules-preview' || action === 'rules-import' ? 33 : action === 'upload' ? 5 : action === 'import' || action === 'import-preview' ? 3 : 1;
+    const input = await body(ctx, limit * 1024 * 1024);
 
     requireAdmin(ctx.get('Authorization'));
     const { config, view } = state();
@@ -142,6 +148,9 @@ async function change(ctx: Context, action: string) {
         throw new ConsoleError('请求格式无效');
       }
       check(data && typeof data === 'object', '请求格式无效');
+    }
+    if (action === 'rules-preview') {
+      return planImport(view.rules, data.bundle).entries;
     }
     if (action === 'import-preview') {
       return { names: previewImport(config, data) };
@@ -216,6 +225,12 @@ async function change(ctx: Context, action: string) {
         await manage(data, config);
       } else if (action === 'event-reply') {
         saveEventReply(data);
+      } else if (action === 'rules-export') {
+        const bundle = exportRules(view.rules, data.triggers);
+        audit('ok');
+        return bundle;
+      } else if (action === 'rules-import') {
+        commitImport(view.rules, data.bundle, data.replace);
       } else if (action === 'rules') {
         saveRules(data);
       } else if (action === 'plugin') {

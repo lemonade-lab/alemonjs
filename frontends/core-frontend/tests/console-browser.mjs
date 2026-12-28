@@ -1092,6 +1092,44 @@ async function verify(page, secret) {
   check((await scopeChoice(savedCommand, '仅私聊').getAttribute('aria-pressed')) === 'true', 'private scope did not persist');
   await page.keyboard.press('Escape');
   await savedCommand.waitFor({ state: 'hidden' });
+  {
+    const commands = page.getByRole('dialog', { name: '导出自定义指令' });
+    const importer = page.getByRole('dialog', { name: '导入自定义指令' });
+    const transferButton = name => page.getByRole('button', { name, exact: true });
+    await transferButton('导出').click();
+    check(await commands.getByLabel('导出 /帮助').isChecked(), 'filtered export omitted command');
+    const [download] = await Promise.all([page.waitForEvent('download'), text('导出所选 · 1', commands).click()]);
+    const file = await download.path();
+    const selectFile = async () => {
+      await transferButton('导入').click();
+      await importer.locator('input[type=file]').setInputFiles(file);
+    };
+    await page.setViewportSize({ width: 320, height: 812 });
+    await selectFile();
+    await text('跳过', importer).waitFor();
+    check(await text('确认导入 · 0', importer).isDisabled(), 'should not overwrite by default');
+    await importer.getByLabel('覆盖同名指令').check();
+    check(await importer.evaluate(el => el.scrollWidth <= el.clientWidth), 'mobile import overflow');
+    await text('确认导入 · 1', importer).click();
+    await answer('取消');
+    await text('取消', importer).click();
+    await page.setViewportSize({ width: 1366, height: 840 });
+    await transferButton('删除').click();
+    await answer('删除');
+    await text('/帮助').waitFor({ state: 'hidden' });
+    await selectFile();
+    await text('确认导入 · 1', importer).click();
+    await importer.waitFor({ state: 'hidden' });
+    await page.getByPlaceholder('搜索触发词、别名或回复内容').fill('/帮助');
+    await text('编辑').click();
+    check((await scopeChoice(savedCommand, '仅私聊').getAttribute('aria-pressed')) === 'true', 'import lost permission');
+    await text('编辑气泡', savedCommand).click();
+    await nestedImage.click();
+    check((await imageSize()) === '120x80', 'import lost Markdown design');
+    await text('取消', canvas).click();
+    await page.keyboard.press('Escape');
+    await savedCommand.waitFor({ state: 'hidden' });
+  }
   let count = 0;
   for (const width of [1366, 961, 960, 768, 375, 320]) {
     await page.setViewportSize({ width, height: 812 });
