@@ -16,8 +16,7 @@ export type MarkdownPart =
   | { kind: 'sender' | 'everyone' | 'newline' | 'divider' }
   | { kind: 'mention'; userId: string }
   | { kind: 'link'; text: string; url: string }
-  | { kind: 'image'; url: string }
-  | { kind: 'image'; canvas: ReplyCanvas }
+  | ({ kind: 'image'; width?: number; height?: number } & ({ url: string } | { canvas: ReplyCanvas }))
   | { kind: 'button'; text: string; command: string };
 export type ReplyBlock = { newBubble?: true } & (
   | { type: 'text'; text: string; style?: ReplyStyle }

@@ -14,7 +14,7 @@ import { Card } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { PermissionButton } from './Permissions';
+import { CommandScope, PermissionButton } from './Permissions';
 import type { Samples } from './CanvasPreview';
 import { BlockList } from './BlockList';
 
@@ -83,6 +83,7 @@ function Editor({ index, close }: { index: number; close: () => void }) {
               <Input {...control} value={rule.trigger} placeholder='/早安' maxLength={100} onInput={e => patch({ trigger: e.currentTarget.value })} />
             )}
           </Field>
+          <CommandScope policy={rule.permission} change={permission => patch({ permission })} />
           <Collapsible open={!!current?.aliases.length} label={<>别名</>}>
             <Field label='其他触发词' description='多个别名用逗号分隔'>
               {control => <Input {...control} value={aliases} placeholder='/早上好，/早' onInput={e => setAliases(e.currentTarget.value)} />}
@@ -210,7 +211,7 @@ export default function Commands({ initialFilter = 'all' }: { initialFilter?: st
             )}
           </div>
         </div>
-        <p>群聊和私聊精确匹配。在中间件之后、插件响应路由之前执行。</p>
+        <p>指令和别名在选定的会话范围内精确匹配。群聊包含频道。</p>
         {!rules.length && <Empty>{query || filter !== 'all' ? '没有匹配的指令' : '新增指令后，可在气泡中添加「指令目录」制作 /帮助。'}</Empty>}
         {rules.map(({ rule: r, i }) => (
           <Item key={i}>

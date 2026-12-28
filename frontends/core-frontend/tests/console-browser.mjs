@@ -945,6 +945,9 @@ async function verify(page, secret) {
     await text('取消', canvas).click();
     await answer('放弃修改');
   }
+  const scopeChoice = (form, name) => form.getByRole('group', { name: '会话范围' }).getByRole('button', { name, exact: true });
+  check((await scopeChoice(newCommand, '群聊和私聊').getAttribute('aria-pressed')) === 'true', 'default command scope');
+  await scopeChoice(newCommand, '仅群聊').click();
   await newCommand.getByRole('textbox', { name: '触发词', exact: true }).fill('/帮助');
   await text('新增气泡', newCommand).click();
   // Leaving the only container clears the selection, not the bubble or its parent form.
@@ -973,7 +976,10 @@ async function verify(page, secret) {
   await text('编辑').click();
   const savedCommand = page.getByRole('dialog', { name: '编辑指令' });
   await savedCommand.waitFor();
+  check((await scopeChoice(savedCommand, '仅群聊').getAttribute('aria-pressed')) === 'true', 'group scope did not persist');
   await page.setViewportSize({ width: 320, height: 812 });
+  await scopeChoice(savedCommand, '仅私聊').click();
+  check(await savedCommand.evaluate(el => el.scrollWidth <= el.clientWidth), 'mobile command scope overflow');
   await text('编辑气泡').click();
   await canvas.getByLabel('气泡画布').waitFor();
   await canvas.getByRole('button', { name: '添加图片', exact: true }).click();
@@ -1000,7 +1006,17 @@ async function verify(page, secret) {
   await mdTool('图片').click();
   const urlInput = canvas.getByLabel('在线图片地址');
   const imageUrl = new URL('./assets/lemon.svg', page.url()).href;
+  const width = canvas.getByLabel('显示宽度', { exact: true });
+  const height = canvas.getByLabel('显示高度', { exact: true });
+  const imageSize = async () => (await width.inputValue()) + 'x' + (await height.inputValue());
+  check((await imageSize()) === '208x320', 'Markdown URL default size');
   await urlInput.fill(imageUrl);
+  await width.fill('0');
+  check(await text('应用气泡', canvas).isDisabled(), 'invalid width was allowed');
+  await text('恢复默认', canvas).click();
+  check((await imageSize()) === '208x320', 'reset URL dimensions');
+  await width.fill('150');
+  await height.fill('100');
   await text('自行设计', canvas).click();
   await text('取消', studio).click();
   check((await urlInput.inputValue()) === imageUrl, 'cancel lost Markdown URL');
@@ -1009,14 +1025,20 @@ async function verify(page, secret) {
   await canvas.getByLabel('编辑设计图').waitFor();
   const nestedImage = canvas.locator('[data-md=image] img[alt="设计图实时预览"]');
   await nestedImage.waitFor();
+  const canvasLabel = await canvas.getByLabel('编辑设计图').innerText();
+  check(canvasLabel.includes((await imageSize()).replace('x', ' × ')), 'design should use canvas dimensions');
+  await width.fill('120');
+  await height.fill('80');
   check(await canvas.evaluate(x => x.scrollWidth <= x.clientWidth), 'mobile Markdown design overflow');
   await text('图片 URL', canvas).click();
   await urlInput.waitFor();
-  check((await urlInput.inputValue()) === imageUrl, 'switch lost Markdown URL');
+  check((await urlInput.inputValue()) === imageUrl && (await imageSize()) === '150x100', 'switch lost Markdown URL or dimensions');
   await text('自行设计', canvas).click();
   await nestedImage.waitFor();
   await text('查看预览', canvas).click();
   const platformSelect = canvas.getByLabel('预览平台');
+  await platformSelect.selectOption('qq-bot');
+  check(await canvas.locator('.md-picture').evaluate(el => el.offsetWidth === 120 && el.offsetHeight === 80), 'Markdown preview dimensions');
   await platformSelect.selectOption('discord');
   check((await canvas.locator('.delivery-preview .bubble').count()) === 2, 'Discord should send text then image');
   await platformSelect.selectOption('onebot');
@@ -1061,10 +1083,13 @@ async function verify(page, secret) {
   await page.setViewportSize({ width: 1366, height: 840 });
   await text('编辑').click();
   await text('编辑气泡', savedCommand).click();
+  await nestedImage.click();
+  check((await imageSize()) === '120x80', 'design dimensions lost after save');
   await nestedImage.dblclick();
   await studio.waitFor();
   await text('取消', studio).click();
   await text('取消', canvas).click();
+  check((await scopeChoice(savedCommand, '仅私聊').getAttribute('aria-pressed')) === 'true', 'private scope did not persist');
   await page.keyboard.press('Escape');
   await savedCommand.waitFor({ state: 'hidden' });
   let count = 0;

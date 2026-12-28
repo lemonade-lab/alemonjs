@@ -462,6 +462,13 @@ test('custom permission covers aliases, help visibility, scope, actor, mention, 
   const directory = (await dispatch('/帮助', ok))[0];
   assert.match(directory, /目录\n.*限制/);
   assert.doesNotMatch(directory, /\/帮助/);
+  await request('rules', [{ ...rule, permission: { ...policy, scope: 'private' } }, menu]);
+  assert.deepEqual(await dispatch('/限制'), []);
+  assert.deepEqual(await dispatch('/别名'), []);
+  assert.deepEqual(await dispatch('/限制', { scope: 'private' }), ['收到 访客']);
+  assert.deepEqual(await dispatch('/别名', { scope: 'private' }), ['收到 访客']);
+  assert.doesNotMatch((await dispatch('/help'))[0], /限制/);
+  assert.match((await dispatch('/help', { scope: 'private' }))[0], /限制/);
   await request('rules', [{ ...rule, permission: { ...policy, master: true } }]);
   assert.deepEqual(await dispatch('/别名'), []);
   await request('rules', [{ ...rule, permission: { ...policy, users: 'wrong' } }], 400);

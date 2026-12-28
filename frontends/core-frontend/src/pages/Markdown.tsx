@@ -4,6 +4,8 @@ import type { MarkdownPart, ReplyBlock } from '@/api/console';
 import { ImagePreview } from './ImageFields';
 import {
   imageBlock,
+  markdownImageSize,
+  validImageSize,
   markdownParts,
   markdownLimit,
   validMentionId,
@@ -85,6 +87,7 @@ export function mdProblem(b: MarkdownBlock, problem: (block: ReplyBlock) => stri
       if (!p.text.trim()) return '请填写' + mdTools[p.kind][0] + '内容';
       total += p.text.length;
     }
+    if (p.kind === 'image' && !validImageSize(p)) return '显示宽高须为正整数';
     if (p.kind === 'image' || p.kind === 'link') {
       const issue = problem(p.kind === 'image' ? imageBlock(p) : { type: 'link', text: p.text, url: p.url });
       if (issue) return issue;
@@ -177,8 +180,20 @@ export function MdView({ part: p, values, chip = false, plain }: { plain?: boole
           {text}
         </span>
       );
-    case 'image':
-      return <ImagePreview image={imageBlock(p)} values={values} thumbnail={chip} />;
+    case 'image': {
+      const preview = <ImagePreview image={imageBlock(p)} values={values} thumbnail={chip} />;
+      if (chip || !validImageSize(p)) return preview;
+      const { width, height } = markdownImageSize(p);
+      return (
+        <div
+          className='md-picture'
+          title={width + ' × ' + height + ' px'}
+          style={{ width: Math.min(width, (480 * width) / height), aspectRatio: width + '/' + height }}
+        >
+          {preview}
+        </div>
+      );
+    }
     case 'button':
       return chip ? <>{text}</> : <Badge variant='outline'>{text}</Badge>;
     case 'raw':

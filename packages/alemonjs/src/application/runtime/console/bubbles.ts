@@ -40,6 +40,15 @@ export function validMentionId(id: string) {
 
 export type ImageBlock = Extract<ReplyBlock, { type: 'canvas' | 'image' }>;
 export type MarkdownImage = Extract<MarkdownPart, { kind: 'image' }>;
+// QQ Bot uses 208 × 320 for a URL without dimensions. Designs default to
+// their original size. Placement never changes the source canvas.
+export function markdownImageSize(part: MarkdownImage) {
+  const defaults = 'canvas' in part ? part.canvas : { width: 208, height: 320 };
+  return { width: part.width ?? defaults.width, height: part.height ?? defaults.height };
+}
+export function validImageSize(part: MarkdownImage) {
+  return [part.width, part.height].every(n => n === undefined || (Number.isSafeInteger(n) && n > 0));
+}
 export function imageBlock(part: MarkdownImage): ImageBlock {
   return 'canvas' in part ? { type: 'canvas', canvas: part.canvas } : { type: 'image', image: part.url };
 }

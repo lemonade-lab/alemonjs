@@ -196,6 +196,30 @@ test('console Markdown designs prepare inline images in replies and proactive me
   assert.equal(md.value[1].media.source.data, png);
   assert.deepEqual(md.value[1].options, { width: 320, height: 200 });
   assert.equal(md.value[2].value, url);
+  assert.deepEqual(md.value[2].options, { width: 208, height: 320 });
+  const sized = validateBlocks([
+    {
+      type: 'markdown',
+      items: [
+        { ...image, width: 120, height: 80 },
+        { kind: 'image', url, width: 360, height: 240 }
+      ]
+    }
+  ]);
+  const custom = await composeBlocks(sized, values, {});
+  const placed = custom.format.value[0].value;
+  assert.deepEqual(
+    placed.map(item => item.options),
+    [
+      { width: 120, height: 80 },
+      { width: 360, height: 240 }
+    ]
+  );
+  assert.equal(placed[0].media.source.data, png);
+  for (const invalid of [0, -1, 1.5, '160', null, Number.MAX_SAFE_INTEGER + 1]) {
+    assert.throws(() => validateBlocks([{ type: 'markdown', items: [{ kind: 'image', url, width: invalid }] }]), /正整数/);
+    assert.throws(() => validateBlocks([{ type: 'markdown', items: [{ ...image, height: invalid }] }]), /正整数/);
+  }
   const target = { scope: 'group', targetId: 'g', BotId: 'bot' };
   app.actions.on('media.resource.resolve', request => {
     assert.equal(request.payload.params.usage, 'markdown');

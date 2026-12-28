@@ -1,7 +1,7 @@
 import { useChanged } from './drafts';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
-import { NativeSelect } from '@/components/ui/native-select';
+import { ToggleGroup } from '@/components/ui/toggle-group';
 import { Button } from '@/components/ui/button';
 import './permissions.scss';
 import { useState } from 'preact/hooks';
@@ -20,6 +20,20 @@ const defaults: CommandPermission = {
   bots: [],
   platforms: []
 };
+const scopeLabels = { all: '群聊和私聊', channel: '仅群聊', private: '仅私聊' };
+export function CommandScope({ policy = defaults, change }: { policy?: CommandPermission; change: (policy: CommandPermission) => void }) {
+  return (
+    <div className='grid justify-items-start gap-2'>
+      <b>会话范围</b>
+      <ToggleGroup
+        label='会话范围'
+        items={(Object.keys(scopeLabels) as CommandPermission['scope'][]).map(value => ({ value, label: scopeLabels[value] }))}
+        value={policy.scope}
+        onValueChange={scope => change({ ...policy, scope })}
+      />
+    </div>
+  );
+}
 const lists = {
   users: '允许用户 ID',
   deniedUsers: '拒绝用户 ID',
@@ -37,7 +51,7 @@ export function PermissionButton(props: Props) {
     : !p.enabled
     ? '禁用'
     : [
-        p.scope === 'channel' ? '仅群聊' : p.scope === 'private' ? '仅私聊' : '',
+        p.scope === 'all' ? '' : scopeLabels[p.scope],
         p.master ? '仅主人' : '',
         p.mention ? '群聊须 @' : '',
         Object.keys(lists).some(key => p[key as keyof typeof lists].length) ? '名单限制' : ''
@@ -84,14 +98,7 @@ function Form({ id, index, title, policy, close }: Props & { close: () => void }
             <Checkbox checked={value.mention} onInput={e => update({ ...value, mention: e.currentTarget.checked })} /> 群聊必须 @
           </label>
         </div>
-        <label>
-          会话范围
-          <NativeSelect value={value.scope} onChange={e => update({ ...value, scope: e.currentTarget.value as CommandPermission['scope'] })}>
-            <option value='all'>群聊和私聊</option>
-            <option value='channel'>仅群聊 / 频道</option>
-            <option value='private'>仅私聊</option>
-          </NativeSelect>
-        </label>
+        <CommandScope policy={value} change={update} />
         <div className='fieldgrid'>
           {keys.map(key => (
             <label key={key}>

@@ -1,5 +1,5 @@
 import { getConfigValue } from '../../../common/config.js';
-import { deliveryLimit, imageDelivery, buttonRows, splitBubbles, validMentionId, imageBlock, type ImageBlock } from './bubbles.js';
+import { deliveryLimit, imageDelivery, buttonRows, markdownImageSize, splitBubbles, validMentionId, imageBlock, type ImageBlock } from './bubbles.js';
 import { readFile } from 'node:fs/promises';
 import type { ReplyBlock } from '../../../types/console-design.js';
 import type { FlowPart } from '../../../types/workflow.js';
@@ -47,13 +47,13 @@ export async function composeBlocks(
     }
   };
 
-  const addPicture = async (block: ImageBlock, md?: ReturnType<typeof Format.createMarkdown>) => {
+  const addPicture = async (block: ImageBlock, md?: ReturnType<typeof Format.createMarkdown>, size?: ReturnType<typeof markdownImageSize>) => {
     const caption = (text: string) => (md && !options.preview ? md.addContent(text) : addText(text));
     if (block.type === 'image') {
       const source = block.image;
       const asset = assetPattern.test(source);
       if (options.preview) parts.push({ type: 'image', value: source });
-      else if (md) md.addImage(asset ? Media.image({ filePath: assetFile(source) }) : source);
+      else if (md) md.addImage(asset ? Media.image({ filePath: assetFile(source) }) : source, size);
       else if (options.direct) format.addImage(asset ? await readFile(assetFile(source)) : source);
       else format.addImage(Media.image(asset ? { filePath: assetFile(source) } : { url: source }));
       return;
@@ -66,8 +66,7 @@ export async function composeBlocks(
         check(options.preview.remaining >= 0, '预览图片总计超过 12 MB，请缩小画布');
         parts.push({ type: 'canvas', value: png.toString('base64'), clipped });
       } else if (md) {
-        const { width, height } = block.canvas;
-        md.addImage(Media.image({ data: png.toString('base64'), name: 'canvas.png' }), { width, height });
+        md.addImage(Media.image({ data: png.toString('base64'), name: 'canvas.png' }), size);
       } else format.addImage(png);
       if (directoryClipped && values['help.commands']) caption(values['help.commands']);
     } catch (error) {
@@ -110,7 +109,7 @@ export async function composeBlocks(
             continue;
           }
           if (part.kind === 'image') {
-            await addPicture(imageBlock(part), md);
+            await addPicture(imageBlock(part), md, markdownImageSize(part));
             continue;
           }
           if (options.preview) {

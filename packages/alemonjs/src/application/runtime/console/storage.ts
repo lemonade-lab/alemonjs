@@ -1,4 +1,4 @@
-import { markdownLimit, validMentionId } from './bubbles.js';
+import { markdownLimit, validMentionId, validImageSize } from './bubbles.js';
 import type { MarkdownPart } from '../../../types/console-design.js';
 import { validatePermission } from './permission.js';
 import type { CommandPermission } from '../../../types/console-permission.js';
@@ -198,12 +198,15 @@ export function validateBlocks(input: unknown): ReplyBlock[] {
             check(validMentionId(userId), '请填写单个用户 ID');
             return { kind, userId };
           }
-          case 'image':
+          case 'image': {
+            check(validImageSize(part), 'Markdown 图片显示宽高须为正整数');
+            const size = { ...(part.width !== undefined && { width: part.width }), ...(part.height !== undefined && { height: part.height }) };
             if ('canvas' in part) {
               check(!('url' in part), '图片只能选择一种来源');
-              return { kind, canvas: design(part.canvas) };
+              return { kind, canvas: design(part.canvas), ...size };
             }
-            return { kind, url: source(part.url) };
+            return { kind, url: source(part.url), ...size };
+          }
           case 'link':
             return { kind, text: required(part.text, 256), url: publicUrl(part.url) };
           case 'button':

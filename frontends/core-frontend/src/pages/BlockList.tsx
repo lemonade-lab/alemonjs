@@ -41,7 +41,7 @@ import { useConfirm } from '@/components/ui/alert-dialog';
 import { FormatFields, FormatPreview, names, newElement, problem } from './FormatFields';
 import { ButtonGroup } from '@/components/ui/button-group';
 import './studio.scss';
-import { ImageFields, ImagePreview, useImageDrafts } from './ImageFields';
+import { ImageFields, ImagePreview, useImageDrafts, type DisplaySize } from './ImageFields';
 import { type MemberSource, MdFields, MdView, mdTools, mdPart } from './Markdown';
 import { Button } from '@/components/ui/button';
 import { useRef, useState, useLayoutEffect } from 'preact/hooks';
@@ -283,15 +283,15 @@ function BubbleDesigner({
   const full = blocks.length >= limit && !blank;
   const used = designBudget(blocks);
   const fits = (cost: typeof used) => other.count + cost.count <= 3 && other.pixels + cost.pixels <= 4800000;
-  const { selectedImage, alternate, replaceImage } = useImageDrafts(blocks, i, childIndex);
+  const { selectedImage, alternate, markdown, replaceImage } = useImageDrafts(blocks, i, childIndex);
   function editImage() {
     if (!selectedImage) return;
     if (selectedImage.type === 'canvas') design(i, selectedImage.canvas, childIndex);
     else if (used.count + other.count >= 3) void ask({ title: '无法添加设计图', description: '所有气泡合计最多使用 3 张设计图。' });
     else design(i, template(catalog && blocks.some(part => part.type === 'text' && part.text.includes('{{help.commands}}')), workflow, values), childIndex);
   }
-  function updateImage(index: number, child: number | undefined, image: ImageBlock) {
-    const next = replaceImage(index, child, image);
+  function updateImage(index: number, child: number | undefined, image: ImageBlock, size?: DisplaySize) {
+    const next = replaceImage(index, child, image, size);
     if (!next) return false;
     if (!fits(designBudget(next))) {
       void ask({ title: '无法应用设计图', description: '所有气泡合计最多使用 3 张设计图，总面积不超过 480 万像素。' });
@@ -948,7 +948,13 @@ function BubbleDesigner({
                 </div>
               )}
               {selectedImage ? (
-                <ImageFields image={selectedImage} alternate={alternate} change={value => updateImage(i, childIndex, value)} design={editImage} />
+                <ImageFields
+                  image={selectedImage}
+                  alternate={alternate}
+                  markdown={markdown}
+                  change={(value, size) => updateImage(i, childIndex, value, size)}
+                  design={editImage}
+                />
               ) : block.type === 'markdown' ? (
                 <MdFields
                   members={members}
