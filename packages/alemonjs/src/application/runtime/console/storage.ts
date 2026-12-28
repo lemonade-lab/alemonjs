@@ -1,6 +1,7 @@
-import { simulation } from './diagnostics.js';
+import { markdownLimit, validMentionId } from './bubbles.js';
+import type { MarkdownPart } from '../../../types/console-design.js';
 import { validatePermission } from './permission.js';
-import type { CommandPermission } from '../../../types/console-debug.js';
+import type { CommandPermission } from '../../../types/console-permission.js';
 import type { CanvasLayer, ReplyCanvas, ReplyBlock } from '../../../types/console.js';
 import { writeAtomicFileSync } from '../../../file-storage.js';
 import { createHash } from 'node:crypto';
@@ -24,7 +25,7 @@ export function atomic(file: string, data: string | Buffer) {
   const target = existsSync(file) ? realpathSync(file) : file;
   writeAtomicFileSync(target, data, existsSync(target) ? statSync(target).mode & 0o777 : 0o600);
 }
-export const home = () => simulation.getStore()?.home ?? getConfig().path + '.console';
+export const home = () => getConfig().path + '.console';
 export const assetPattern = /^[a-f0-9]{64}\.(png|gif|jpg|webp)$/;
 export function assetFile(id: string) {
   check(typeof id === 'string' && assetPattern.test(id), '素材编号无效');
@@ -135,40 +136,137 @@ export function validateCanvas(input: unknown): ReplyCanvas {
 
   return { width, height, background: color(spec.background), layers };
 }
+function required(value: unknown, max: number) {
+  const text = string(value, max);
+  check(text.trim(), '请补全消息内容');
+  return text;
+}
+function publicUrl(value: unknown) {
+  const text = required(value, 2048).trim();
+  check(URL.canParse(text), '链接地址无效');
+  const url = new URL(text);
+  check(/^https?:$/.test(url.protocol) && !url.username && !url.password, '请输入不含账号密码的 HTTP(S) 地址');
+  return url.href;
+}
 export function validateBlocks(input: unknown): ReplyBlock[] {
   check(Array.isArray(input) && input.length && input.length <= 16, '请添加 1 至 16 个消息块');
   let pixels = 0;
   let designs = 0;
+  const design = (input: unknown) => {
+    const canvas = validateCanvas(input);
+    pixels += canvas.width * canvas.height;
+    check(++designs <= 3 && pixels <= 4800000, '单次最多 3 张设计图，总面积不超过 480 万像素');
+    return canvas;
+  };
+  const source = (input: unknown) => {
+    const image = required(input, 2048).trim();
+    validateImage(image);
+    return image;
+  };
 
-  return input.map((item): ReplyBlock => {
+  const validate = (item: (typeof input)[number]): ReplyBlock => {
     check(item && typeof item === 'object', '无效的消息块');
     const { type } = item;
 
     if (type === 'mention') {
-      return { type };
+      if (item.userId === undefined) return { type };
+      const userId = required(item.userId, 128).trim();
+      check(!/^(all|everyone|here|@all|@everyone)$/i.test(userId) && !/[\s<>]/.test(userId), '请填写单个用户 ID');
+      return { type, userId };
     }
     if (type === 'text') {
       const text = string(item.text, 4000);
-
       check(text.trim(), '请填写消息块文字');
-
-      return { type, text };
+      if (item.style === undefined) return { type, text };
+      check(['bold', 'italic', 'boldItalic', 'block', 'strikethrough'].includes(item.style), '文字样式无效');
+      return { type, text, style: item.style };
     }
-    if (type === 'image') {
-      const image = string(item.image, 2048);
-
-      check(image, '请选择图片');
-      validateImage(image);
-
-      return { type, image };
+    if (type === 'markdown') {
+      if (item.items === undefined) return { type, text: required(item.text, 4000) };
+      check(item.text === undefined && Array.isArray(item.items) && item.items.length > 0 && item.items.length <= markdownLimit, 'Markdown 子积木数量无效');
+      const items: MarkdownPart[] = item.items.map((part: MarkdownPart): MarkdownPart => {
+        check(part && typeof part === 'object', '无效的 Markdown 子积木');
+        const { kind } = part;
+        switch (kind) {
+          case 'sender':
+          case 'everyone':
+          case 'newline':
+          case 'divider':
+            return { kind };
+          case 'mention': {
+            const userId = required(part.userId, 128).trim();
+            check(validMentionId(userId), '请填写单个用户 ID');
+            return { kind, userId };
+          }
+          case 'image':
+            if ('canvas' in part) {
+              check(!('url' in part), '图片只能选择一种来源');
+              return { kind, canvas: design(part.canvas) };
+            }
+            return { kind, url: source(part.url) };
+          case 'link':
+            return { kind, text: required(part.text, 256), url: publicUrl(part.url) };
+          case 'button':
+            return { kind, text: required(part.text, 80), command: required(part.command, 256) };
+          case 'text':
+          case 'raw':
+          case 'title':
+          case 'subtitle':
+          case 'bold':
+          case 'italic':
+          case 'strike':
+          case 'list':
+          case 'quote':
+          case 'code':
+            return { kind, text: required(part.text, 4000) };
+          default:
+            throw new ConsoleError('未知 Markdown 子积木');
+        }
+      });
+      check(items.reduce((n, p) => n + ('text' in p ? p.text.length : 0), 0) <= 4000, 'Markdown 文字超过 4000 字');
+      return { type, items };
     }
+    if (type === 'link') return { type, text: required(item.text, 256), url: publicUrl(item.url) };
+    if (type === 'audio' || type === 'video' || type === 'attachment') return { type, url: publicUrl(item.url) };
+    if (type === 'embed') return { type, title: required(item.title, 128), text: required(item.text, 4000) };
+    if (type === 'buttons' || type === 'select') {
+      check(Array.isArray(item.items) && item.items.length > 0 && item.items.length <= 25, '按钮或选项数量无效');
+      const choices = item.items.map((entry: unknown) => {
+        check(entry && typeof entry === 'object' && 'label' in entry && 'value' in entry, '按钮或选项无效');
+        return { label: required(entry.label, 80), value: required(entry.value, type === 'buttons' ? 2048 : 100) };
+      });
+      if (type === 'buttons') {
+        const rows: unknown = item.rowSizes === undefined ? [choices.length] : item.rowSizes;
+        check(
+          Array.isArray(rows) &&
+            rows.length > 0 &&
+            rows.length <= 5 &&
+            rows.every(size => Number.isInteger(size) && size > 0 && size <= 5) &&
+            rows.reduce((sum, n) => sum + n, 0) === choices.length,
+          '按钮组应有 1 至 5 行，每行 1 至 5 个按钮'
+        );
+        return {
+          type,
+          ...(rows.length > 1 ? { rowSizes: rows } : {}),
+          items: choices.map((choice, i) => {
+            const kind = item.items[i].kind;
+            check(kind === 'command' || kind === 'link', '按钮类型无效');
+            return { ...choice, kind, value: kind === 'link' ? publicUrl(choice.value) : required(choice.value, 256) };
+          })
+        };
+      }
+      check(new Set(choices.map(x => x.value)).size === choices.length, '选项值不能重复');
+      return { type, customId: required(item.customId, 100), placeholder: required(item.placeholder, 100), items: choices };
+    }
+    if (type === 'image') return { type, image: source(item.image) };
     check(type === 'canvas', '不支持的消息块');
-    const canvas = validateCanvas(item.canvas);
-
-    pixels += canvas.width * canvas.height;
-    check(++designs <= 3 && pixels <= 4800000, '单次最多 3 张设计图，总面积不超过 480 万像素');
-
-    return { type, canvas };
+    return { type, canvas: design(item.canvas) };
+  };
+  return input.map((item, index) => {
+    const block = validate(item);
+    check(item.newBubble === undefined || item.newBubble === true, '气泡分隔标记无效');
+    if (index && item.newBubble) block.newBubble = true;
+    return block;
   });
 }
 export function validateRules(input: unknown): Rule[] {

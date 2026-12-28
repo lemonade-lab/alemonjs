@@ -1,9 +1,9 @@
 import type { Workflow } from '../../../../packages/alemonjs/src/types/workflow';
 export type { Predicate, Workflow, FlowReport, Trigger, FlowSample, Condition, Operation, Destination } from '../../../../packages/alemonjs/src/types/workflow';
-import type { CommandPermission } from '../../../../packages/alemonjs/src/types/console-debug';
-export type { CommandPermission, MessageTrace, TraceStep, TestReply } from '../../../../packages/alemonjs/src/types/console-debug';
+import type { CommandPermission } from '../../../../packages/alemonjs/src/types/console-permission';
+export type { CommandPermission } from '../../../../packages/alemonjs/src/types/console-permission';
 import type { ReplyBlock } from '../../../../packages/alemonjs/src/types/console-design';
-export type { ReplyBlock, CanvasLayer, ReplyCanvas } from '../../../../packages/alemonjs/src/types/console-design';
+export type { MarkdownPart, ReplyBlock, CanvasLayer, ReplyCanvas } from '../../../../packages/alemonjs/src/types/console-design';
 import { resolveAPIUrl, type RuntimeApp } from './runtime';
 
 export type Rule = {
@@ -45,7 +45,6 @@ export type State = {
   runtime: RuntimeApp[];
   variables: { key: string; title: string; example: string }[];
   permissions: Record<string, CommandPermission>;
-  testPlugins: string[];
   commands: { id: string; app: string; trigger: string; kind: string; description?: string }[];
   assets: string[];
   uploaded?: string;

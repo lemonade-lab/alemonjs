@@ -17,7 +17,7 @@ const hooks = module.registerHooks?.({
 const { getConfig, shutdownLogger } = await import('alemonjs');
 await import('../lib/application/runtime/http/routers/router.js');
 const { composeBlocks } = await import('../lib/application/runtime/console/blocks.js');
-const { startFlows, stopFlows, onFlowMessage } = await import('../lib/application/runtime/console/workflow.js');
+const { startFlows, stopFlows } = await import('../lib/application/runtime/console/workflow.js');
 const { saveFlows, flows, activeFlows } = await import('../lib/application/runtime/console/workflow-store.js');
 after(async () => {
   hooks?.deregister();
@@ -41,15 +41,15 @@ test('load the renderer for canvas blocks and inspect dimensions only for bitmap
 });
 
 test('workflow scheduling follows enabled timers, refresh, invalid files and shutdown', t => {
-  const message = {
+  const webhook = {
     id: 'msg',
-    name: 'message',
+    name: 'webhook',
     enabled: true,
     steps: [{ kind: 'send', text: 'hello' }],
-    trigger: { kind: 'message', match: 'exact', text: 'hey' }
+    trigger: { kind: 'webhook', target: { scope: 'group', targetId: 'id', platform: 'test', botId: 'b' } }
   };
   const timer = {
-    ...message,
+    ...webhook,
     id: 'timer',
     trigger: { kind: 'timer', days: [(new Date().getDay() + 2) % 7], at: '00:00', target: { scope: 'group', targetId: 'id', platform: 'test', botId: 'b' } }
   };
@@ -63,22 +63,13 @@ test('workflow scheduling follows enabled timers, refresh, invalid files and shu
   t.mock.method(globalThis, 'clearTimeout', handle => pending.delete(handle));
   startFlows();
   assert.equal(pending.size, 0);
-  let reads = 0;
-  const noContext = {
-    get MessageText() {
-      reads++;
-      return 'hey';
-    }
-  };
-  assert.equal(onFlowMessage(noContext, 'message.create'), undefined);
-  assert.equal(reads, 0);
-  saveFlows([off, message]);
+  saveFlows([off, webhook]);
   assert.equal(pending.size, 0);
-  assert.equal(activeFlows('message').length, 1);
+  assert.equal(activeFlows('webhook').length, 1);
   assert.equal(activeFlows('join').length, 0);
   saveFlows([timer]);
   assert.equal(pending.size, 1);
-  assert.equal(activeFlows('message').length, 0);
+  assert.equal(activeFlows('webhook').length, 0);
   const [first] = pending;
   assert(first.ms > 0 && first.ms <= 60000);
   flows(true);
@@ -92,10 +83,12 @@ test('workflow scheduling follows enabled timers, refresh, invalid files and shu
   assert.equal(pending.size, 1);
   writeFileSync(process.env.CFG_PATH + '.console/workflows.json', 'invalid');
   assert.throws(() => flows(true), /已暂停/);
+  assert.throws(() => saveFlows([timer]));
+  writeFileSync(process.env.CFG_PATH + '.console/workflows.json', JSON.stringify({ version: 1, flows: [] }));
   assert.equal(pending.size, 0);
   saveFlows([timer]);
   stopFlows();
   assert.equal(pending.size, 0);
-  saveFlows([message, timer]);
+  saveFlows([webhook, timer]);
   assert.equal(pending.size, 0);
 });

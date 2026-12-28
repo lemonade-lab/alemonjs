@@ -7,13 +7,19 @@
   "private": true,
   "scripts": {
     "dev": "vite",
-    "build": "tsc && vite build"
+    "build": "tsc && vite build",
+    "test:browser": "node tests/console-browser.mjs"
   },
   "devDependencies": {
+    "@playwright/cli": "0.1.27",
     "autoprefixer": "^10.4.19",
+    "class-variance-authority": "0.7.1",
+    "clsx": "2.1.1",
+    "lucide-preact": "0.468.0",
     "postcss": "^8.4.38",
     "preact": "10.29.8",
     "sass": "^1.75.0",
+    "tailwindcss": "3.4.19",
     "terser": "^5.30.4",
     "typescript": "^5.7.2",
     "vite": "^5.2.0"

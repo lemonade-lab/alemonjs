@@ -1,3 +1,6 @@
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { useState, useEffect, useRef } from 'preact/hooks';
 import { resolveAPIUrl } from '@/api/runtime';
 import type { ReplyCanvas } from '@/api/console';
@@ -6,59 +9,136 @@ export type Samples = Record<string, string>;
 export function interpolate(text: string, values: Samples) {
   return text.replace(/\{\{([\w.:@/-]{1,300})\}\}/g, (_, key) => (Object.prototype.hasOwnProperty.call(values, key) ? values[key] : '—'));
 }
-export function VariableText({ text, update, label }: { text: string; update: (text: string) => void; label: string }) {
+export type VariableProps = {
+  values: Samples;
+  sample: (values: Samples) => void;
+  editor?: import('preact').RefObject<HTMLTextAreaElement>;
+};
+export function VariableText({
+  text,
+  update,
+  label,
+  values,
+  sample,
+  editor,
+  mentions
+}: VariableProps & {
+  mentions?: (start: number, end: number) => import('preact').ComponentChildren;
+  text: string;
+  update: (text: string) => void;
+  label: string;
+}) {
   const { state } = useConsole();
-  const input = useRef<HTMLTextAreaElement>(null);
+  const local = useRef<HTMLTextAreaElement>(null);
+  const input = editor ?? local;
+  const tokens = Array.from(text.matchAll(/\{\{([\w.:@/-]{1,300})\}\}/g)).slice(0, 16);
+  const [at, showAt] = useState<number>();
+  const [limit, warn] = useState(false);
   return (
     <div>
       <label>
         {label}
-        <textarea rows={3} maxLength={4000} placeholder='输入要发送的消息' ref={input} value={text} onInput={e => update(e.currentTarget.value)} />
+        <Textarea
+          rows={3}
+          maxLength={4000}
+          placeholder='输入要发送的消息'
+          ref={input}
+          value={text}
+          onInput={e => {
+            warn(false);
+            const { value, selectionStart } = e.currentTarget;
+            showAt(mentions && value[selectionStart - 1] === '@' ? selectionStart - 1 : undefined);
+            update(value);
+          }}
+        />
       </label>
-      <select
-        aria-label='插入变量'
-        className='varPick'
-        value=''
-        onChange={e => {
+      {mentions && at !== undefined && text[at] === '@' && (
+        <div className='flex flex-wrap gap-1 mt-2' onClick={() => showAt(undefined)}>
+          {mentions(at, at + 1)}
+        </div>
+      )}
+      {limit && (
+        <small role='alert' className='warn'>
+          插入后超过 4000 字，请先精简内容。
+        </small>
+      )}
+      {tokens.length > 0 && (
+        <div className='mt-2 flex flex-wrap gap-1'>
+          {tokens.map(token => (
+            <Button
+              key={token.index}
+              size='sm'
+              variant='secondary'
+              title={token[0]}
+              aria-label={'选中变量 ' + token[1]}
+              onClick={() => {
+                const el = input.current!;
+                el.focus();
+                el.setSelectionRange(token.index!, token.index! + token[0].length);
+              }}
+            >
+              <span className='truncate'>{state.variables.find(v => v.key === token[1])?.title ?? token[1]}</span>
+            </Button>
+          ))}
+        </div>
+      )}
+      <SampleFields
+        values={values}
+        sample={sample}
+        insert={key => {
           const el = input.current!;
-          const code = '{{' + e.currentTarget.value + '}}';
-          const caret = el.selectionStart + code.length;
-          update(text.slice(0, el.selectionStart) + code + text.slice(el.selectionEnd));
-          requestAnimationFrame(() => {
-            el.focus();
-            el.setSelectionRange(caret, caret);
-          });
+          const code = '{{' + key + '}}';
+          if (el.value.length - (el.selectionEnd - el.selectionStart) + code.length > el.maxLength) return warn(true);
+          warn(false);
+          el.setRangeText(code, el.selectionStart, el.selectionEnd, 'end');
+          update(el.value);
+          el.focus();
         }}
-      >
-        <option value='' disabled>
-          ＋ 插入动态变量
-        </option>
-        {state.variables.map(v => (
-          <option key={v.key} value={v.key}>
-            {v.title}
-          </option>
-        ))}
-      </select>
+      />
     </div>
   );
 }
-export function SampleFields({ values, update }: { values: Samples; update: (next: Samples) => void }) {
+
+export function SampleFields({ values, sample, insert }: VariableProps & { insert?: (key: string) => void }) {
   const { state } = useConsole();
+  const [editing, edit] = useState(false);
+  if (!state.variables.length) return null;
   return (
-    <details className='samples'>
-      <summary>预览变量 · 模拟数据</summary>
-      <p>修改只影响预览。发送时使用实际事件和插件数据。</p>
-      {state.variables.map(v => (
-        <label key={v.key}>
-          {v.title}
-          {v.key === 'help.commands' ? (
-            <textarea rows={4} value={values[v.key]} maxLength={16000} onInput={e => update({ ...values, [v.key]: e.currentTarget.value })} />
-          ) : (
-            <input value={values[v.key]} maxLength={1000} onInput={e => update({ ...values, [v.key]: e.currentTarget.value })} />
-          )}
-        </label>
-      ))}
-    </details>
+    <div className='variable-list'>
+      <div className='flex items-center justify-between'>
+        <b>{insert ? '点击插入变量' : '预览数据'}</b>
+        <Button size='sm' variant='ghost' onClick={() => edit(!editing)}>
+          {editing ? '完成' : '修改示例'}
+        </Button>
+      </div>
+      {editing && <small>示例仅用于预览，发送时会替换为实际值。</small>}
+      {state.variables.map(({ key, title, example }) => {
+        const value = values[key] ?? example;
+        const props = {
+          'aria-label': title + '示例',
+          value,
+          onInput: (e: Event) => sample({ ...values, [key]: (e.currentTarget as HTMLInputElement | HTMLTextAreaElement).value })
+        };
+        const content = (
+          <>
+            <span className='truncate'>{title}</span>
+            <span className='truncate text-muted-foreground font-normal'>{value || '—'}</span>
+          </>
+        );
+        return (
+          <div key={key} className='min-w-0'>
+            {insert ? (
+              <Button className='variable-row' variant='ghost' aria-label={'插入变量 ' + key} title={title + ' · {{' + key + '}}'} onClick={() => insert(key)}>
+                {content}
+              </Button>
+            ) : (
+              <div className='variable-row'>{content}</div>
+            )}
+            {editing && (key === 'help.commands' ? <Textarea rows={4} maxLength={16000} {...props} /> : <Input maxLength={1000} {...props} />)}
+          </div>
+        );
+      })}
+    </div>
   );
 }
 

@@ -8,9 +8,7 @@ import { authenticate, requireAdmin } from './auth.js';
 import { capabilities, flows, saveFlows } from './workflow-store.js';
 import { avatarSource } from './avatar.js';
 import { previewFlow, recentFlows, runHook, cancelPending } from './workflow.js';
-import { diagnostics } from './diagnostics.js';
 import { policies, setPolicy } from './permission.js';
-import { simulate, testPlugins } from './simulator.js';
 import { variableList } from './variables.js';
 import { validateCanvas } from './storage.js';
 import { randomBytes, timingSafeEqual } from 'node:crypto';
@@ -91,7 +89,6 @@ function state() {
       actions: capabilities().map(({ id, app, title, example }) => ({ id, app, title, example })),
       timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
       permissions,
-      testPlugins: testPlugins(),
       fields,
       values: config.values,
       apps,
@@ -322,7 +319,7 @@ export async function consoleApi(ctx: Context) {
     }
     requireAdmin(header);
     if (ctx.method === 'POST' && ['metrics', 'catalog', 'details', 'package-status', 'social'].includes(action)) {
-      const bytes = await body(ctx, 16384);
+      const bytes = await body(ctx, action === 'social' ? 1024 * 1024 : 16384);
 
       requireAdmin(header);
       let input;
@@ -348,26 +345,16 @@ export async function consoleApi(ctx: Context) {
 
       return;
     }
-    if (ctx.method === 'POST' && ['simulate', 'traces', 'flow-preview', 'flow-history'].includes(action)) {
+    if (ctx.method === 'POST' && ['flow-preview', 'flow-history'].includes(action)) {
       const bytes = await body(ctx, action === 'flow-preview' ? 1024 * 1024 : 16384);
       let request;
 
       try {
         request = JSON.parse(bytes.toString());
       } catch {
-        throw new ConsoleError('调试参数无效');
+        throw new ConsoleError('工作流参数无效');
       }
-      let data;
-
-      if (action === 'flow-preview') {
-        data = await previewFlow(request);
-      } else if (action === 'flow-history') {
-        data = recentFlows();
-      } else if (action === 'simulate') {
-        data = await simulate(request, state().view.revision);
-      } else {
-        data = diagnostics(request?.action);
-      }
+      const data = action === 'flow-preview' ? await previewFlow(request) : recentFlows();
 
       ctx.body = { code: 200, message: 'OK', data };
 

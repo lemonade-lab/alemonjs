@@ -91,7 +91,7 @@ export async function authenticate(action: string, header: string, input: Record
   const session = current(header);
   if (action === 'auth-password') {
     check(session, '请重新登录管理面板', 401);
-    check(typeof password === 'string' && password.trim().length >= 12 && password.length <= 128, '固定密码需为 12–128 个字符');
+    check(typeof password === 'string' && password.trim().length >= 8 && password.length <= 32, '固定密码需为 8–32 个字符');
   } else {
     check(action === 'auth-login' && method === 'password', '不支持的认证操作');
   }

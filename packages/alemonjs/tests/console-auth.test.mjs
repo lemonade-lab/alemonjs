@@ -78,8 +78,8 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   await request('auth-session', {}, first.token, 401);
   await request('state', undefined, first.token, 401);
   const temp = await request('auth-login', await pair());
-  const password = 'fixture-password-first';
-  await request('auth-password', { password: 'short' }, temp.token, 400);
+  const password = 'Abc12345';
+  await request('auth-password', { password: password.slice(0, 7) }, temp.token, 400);
   await request('auth-password', { password }, temp.token);
   await request('state', undefined, temp.token, 401);
   assert.deepEqual(await request('auth-options', {}), { hasPassword: true });
@@ -91,7 +91,7 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   const old = await request('auth-login', login);
   await request('auth-password', { password: 'fixture-password-second', value: 'wrong' }, old.token, 401);
   const reset = await request('auth-login', await pair());
-  const next = 'fixture-password-reset';
+  const next = 'aB19'.repeat(8);
   await request('auth-password', { password: next }, reset.token);
   await request('state', undefined, old.token, 401);
   await request('auth-session', {}, old.token, 401);
@@ -107,6 +107,7 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   await request('auth-session', {}, active.token, 401);
   await request('auth-session', {}, other.token);
   const pending = await pair();
+  await request('auth-password', { value: next, password: next + 'x' }, other.token, 400);
   await request('auth-password', { value: next, password }, other.token);
   await request('auth-login', pending, '', 401);
   await request('auth-session', {}, other.token, 401);

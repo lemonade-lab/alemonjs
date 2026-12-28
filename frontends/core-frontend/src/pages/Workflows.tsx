@@ -1,6 +1,20 @@
-import { memberCard } from './Designer';
+import { SearchInput } from '@/components/ui/input-group';
+import { ButtonGroup } from '@/components/ui/button-group';
+import { Field, FieldGroup } from '@/components/ui/field';
+import { Alert } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { useDraft } from './drafts';
+import { Collapsible } from '@/components/ui/collapsible';
+import { ToggleGroup } from '@/components/ui/toggle-group';
+import { useConfirm } from '@/components/ui/alert-dialog';
+import { Switch } from '@/components/ui/switch';
+import { Textarea } from '@/components/ui/textarea';
+import { Card } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { resolveAPIUrl } from '@/api/runtime';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import {
   admin,
   type Predicate,
@@ -13,17 +27,11 @@ import {
   type Trigger
 } from '@/api/console';
 import { FlowMessage, ResultSample, type DraftData } from './FlowMessage';
-import { Dialog, Picture, Gallery, Upload, useConsole } from './shared';
+import { Dialog, Picture, useConsole } from './shared';
 import './workflow.scss';
 
-const triggerNames = { message: '消息触发', timer: '定时触发', join: '成员入群', leave: '成员退群', webhook: 'Webhook' };
+const triggerNames = { webhook: 'Webhook', timer: '定时触发' };
 const fields = {
-  guildId: '群组 ID',
-  text: '消息正文',
-  userName: '昵称',
-  userId: '用户 ID',
-  master: '机器人主人',
-  mention: '提及机器人',
   targetId: '目标 ID',
   scope: '会话类型',
   platform: '平台',
@@ -36,87 +44,67 @@ const operators = { eq: '等于', ne: '不等于', contains: '包含', prefix: '
 const rooms = { group: '群聊', channel: '频道', c2c: '单聊', direct: '频道私信' };
 const weekdays = [1, 2, 3, 4, 5, 6, 0];
 const blank: Destination = { scope: 'group', targetId: '', botId: '', platform: 'qq-bot' };
-const message: Trigger = { kind: 'message', text: '/问候', match: 'exact' };
+const webhook: Trigger = { kind: 'webhook', target: blank };
 const clock: Trigger = { kind: 'timer', at: '09:00', days: weekdays, target: blank };
 const send = (text = ''): Operation => ({ kind: 'send', text });
 const condition = (): Condition => ({
   kind: 'if',
-  field: 'mention',
+  field: 'scope',
   operator: 'eq',
-  value: 'true',
-  yes: [send('你好，{{userName}}！')],
-  no: [send('大家好，欢迎来到这里。')]
+  value: 'group',
+  yes: [send('群聊通知')],
+  no: [send('通知')]
 });
+const defaultsFor = (kind: Trigger['kind']) =>
+  kind === 'timer' ? { name: '每日提醒', steps: [send('早上好，新的一天开始了！')] } : { name: 'Webhook 通知', steps: [send('{{payload.text}}')] };
 function draft(timer = false): Workflow {
   return {
     id: Array.from(crypto.getRandomValues(new Uint32Array(4))).join('-'),
-    name: timer ? '每日提醒' : '消息问候',
+    ...defaultsFor(timer ? 'timer' : 'webhook'),
     enabled: false,
-    trigger: timer ? clock : message,
-    steps: timer ? [send('早上好，新的一天开始了！')] : [condition()]
-  };
-}
-function memberDraft(leave = false): Workflow {
-  return {
-    ...draft(),
-    name: leave ? '退群告别' : '入群欢迎',
-    trigger: { kind: leave ? 'leave' : 'join' },
-    steps: [
-      {
-        kind: 'send',
-        blocks: [
-          { type: 'text', text: leave ? '再见，{{userName}}！' : '欢迎 {{userName}} 加入我们！' },
-          { type: 'canvas', canvas: memberCard(leave) }
-        ]
-      }
-    ]
+    trigger: timer ? clock : webhook
   };
 }
 function sample(w: Workflow): FlowSample {
   const now = new Date();
   const date = new Date(+now - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
   return {
-    ...blank,
     body: JSON.stringify({ text: '构建完成', status: 'ok' }, null, 2),
-    userId: '10001',
-    userName: '小柠檬',
-    botId: 'bot-1',
-    targetId: '20001',
-    mention: w.trigger.kind === 'message',
-    text: w.trigger.kind === 'message' ? w.trigger.text : '',
     date: date + 'T' + (w.trigger.kind === 'timer' ? w.trigger.at : '09:00')
   };
 }
 function Target({ value: v, set }: { value: Destination; set: (v: Destination) => void }) {
   return (
-    <div className='wfFields'>
-      <label>
-        会话
-        <select value={v.scope} onChange={e => set({ ...v, scope: e.currentTarget.value as Destination['scope'] })}>
-          {Object.entries(rooms).map(([k, t]) => (
-            <option key={k} value={k}>
-              {t}
-            </option>
-          ))}
-        </select>
-      </label>
+    <FieldGroup className='wfFields'>
+      <Field label='会话'>
+        {control => (
+          <NativeSelect {...control} value={v.scope} onChange={e => set({ ...v, scope: e.currentTarget.value as Destination['scope'] })}>
+            {Object.entries(rooms).map(([k, t]) => (
+              <option key={k} value={k}>
+                {t}
+              </option>
+            ))}
+          </NativeSelect>
+        )}
+      </Field>
       {(['platform', 'botId', 'targetId'] as const).map(k => (
-        <label key={k}>
-          {fields[k]}
-          <input placeholder='必填' value={v[k]} onInput={e => set({ ...v, [k]: e.currentTarget.value })} />
-        </label>
+        <Field key={k} label={fields[k]} required error={!v[k].trim() ? '请填写' + fields[k] : undefined}>
+          {control => <Input {...control} placeholder='必填' value={v[k]} onInput={e => set({ ...v, [k]: e.currentTarget.value })} />}
+        </Field>
       ))}
-    </div>
+    </FieldGroup>
   );
 }
 function Endpoint({ id }: { id: string }) {
+  const ask = useConfirm();
   const { state, token, save } = useConsole();
   const [secret, set] = useState('');
   const [error, fail] = useState('');
   const [busy, wait] = useState(false);
   const exists = !!secret || state.configuredHooks?.includes(id);
   async function rotate() {
-    if (exists && !confirm('更新令牌后，原调用方将无法再使用旧令牌。继续更新？')) return;
+    if (exists && !(await ask({ title: '更新令牌', description: '更新令牌后，原调用方将无法再使用旧令牌。继续更新？', action: '更新令牌', destructive: true })))
+      return;
     wait(true);
     fail('');
     try {
@@ -132,15 +120,15 @@ function Endpoint({ id }: { id: string }) {
     <div className='wfHook'>
       <label>
         POST · JSON 请求地址
-        <input readOnly onFocus={e => e.currentTarget.select()} value={resolveAPIUrl('api/console/hooks/' + id)} />
+        <Input readOnly onFocus={e => e.currentTarget.select()} value={resolveAPIUrl('api/console/hooks/' + id)} />
       </label>
-      <button onClick={rotate} disabled={busy}>
+      <Button onClick={rotate} disabled={busy}>
         {exists ? '更新独立令牌' : '生成独立令牌'}
-      </button>
+      </Button>
       {secret && (
         <label>
           Authorization 请求头 · 仅本次显示
-          <input readOnly onFocus={e => e.currentTarget.select()} value={'Bearer ' + secret} />
+          <Input readOnly onFocus={e => e.currentTarget.select()} value={'Bearer ' + secret} />
         </label>
       )}
       {error && <small className='warn'>{error}</small>}
@@ -153,63 +141,36 @@ function Start({ value: t, set }: { value: Trigger; set: (v: Trigger) => void })
     <section className='wfNode wfStart'>
       <div className='row'>
         <strong>触发器</strong>
-        <div className='actions'>
-          <button className={t.kind === 'message' ? 'selected' : ''} onClick={() => t.kind !== 'message' && set(message)}>
-            消息触发
-          </button>
-          {(['join', 'leave', 'webhook'] as const).map(k => (
-            <button
-              key={k}
-              className={t.kind === k ? 'selected' : ''}
-              onClick={() => t.kind !== k && set(k === 'webhook' ? { kind: k, target: blank } : { kind: k })}
-            >
-              {triggerNames[k]}
-            </button>
-          ))}
-          <button className={t.kind === 'timer' ? 'selected' : ''} onClick={() => t.kind !== 'timer' && set(clock)}>
-            定时触发
-          </button>
-        </div>
+        <ToggleGroup
+          label='触发器类型'
+          value={t.kind}
+          items={(['webhook', 'timer'] as const).map(value => ({ value, label: triggerNames[value] }))}
+          onValueChange={kind => set(kind === 'timer' ? clock : webhook)}
+        />
       </div>
-      {t.kind === 'message' ? (
-        <div className='wfMatch'>
-          <select aria-label='匹配方式' value={t.match} onChange={e => set({ ...t, match: e.currentTarget.value as typeof t.match })}>
-            <option value='exact'>完全等于</option>
-            <option value='prefix'>开头为</option>
-            <option value='contains'>包含</option>
-          </select>
-          <input aria-label='触发词' value={t.text} placeholder='消息触发词' onInput={e => set({ ...t, text: e.currentTarget.value })} />
-        </div>
-      ) : t.kind === 'webhook' ? (
+      {t.kind === 'webhook' ? (
         <>
           <Target value={t.target} set={target => set({ ...t, target })} />
           <small>保存后生成独立令牌。仅接收扁平 JSON，对外发送目标固定。</small>
         </>
-      ) : t.kind !== 'timer' ? (
-        <>
-          <p>跟随事件所在群或频道发送。未指定范围时对所有允许的群生效，可用条件判断限制群组或平台。</p>
-          <label>
-            无发送目标时的默认频道 ID
-            <input placeholder='仅用于缺少频道 ID 的成员事件' value={t.channelId ?? ''} onInput={e => set({ ...t, channelId: e.currentTarget.value })} />
-          </label>
-        </>
       ) : (
         <>
           <div className='actions'>
-            <input type='time' aria-label='执行时间' value={t.at} onInput={e => set({ ...t, at: e.currentTarget.value })} />
+            <Input type='time' aria-label='执行时间' value={t.at} onInput={e => set({ ...t, at: e.currentTarget.value })} />
             <small>服务器时区 · {state.timezone}</small>
           </div>
-          <div className='actions'>
-            {weekdays.map(n => (
-              <button
-                key={n}
-                aria-pressed={t.days.includes(n)}
-                className={t.days.includes(n) ? 'selected' : ''}
-                onClick={() => set({ ...t, days: t.days.includes(n) ? t.days.filter(x => x !== n) : [...t.days, n] })}
-              >
-                周{'日一二三四五六'[n]}
-              </button>
-            ))}
+          <div className='wfDays'>
+            <div className='row'>
+              <span>执行日期</span>
+              <small>{t.days.length === 7 ? '每天' : t.days.length ? '每周 ' + t.days.length + ' 天' : '请至少选择一天'}</small>
+            </div>
+            <ToggleGroup
+              multiple
+              label='执行日期'
+              value={t.days}
+              items={weekdays.map(value => ({ value, label: '周' + '日一二三四五六'[value] }))}
+              onValueChange={days => set({ ...t, days })}
+            />
           </div>
           <Target value={t.target} set={target => set({ ...t, target })} />
           <small>主动发送需要平台支持。启用前请核对机器人与目标 ID。</small>
@@ -219,49 +180,53 @@ function Start({ value: t, set }: { value: Trigger; set: (v: Trigger) => void })
   );
 }
 type Node = Operation | Condition;
-const initialRule: Predicate = { field: 'userId', operator: 'eq', value: '' };
+const initialRule: Predicate = { field: 'targetId', operator: 'eq', value: '' };
 type RuleGroup = { mode: 'all' | 'any'; rules: Predicate[] };
-function Tests({ group, set }: { group: RuleGroup; set: (g: RuleGroup) => void }) {
+function Tests({ group, set, trigger }: { trigger: Trigger['kind']; group: RuleGroup; set: (g: RuleGroup) => void }) {
   return (
     <div className='wfTests'>
       <div className='actions'>
-        <select aria-label='条件关系' value={group.mode} onChange={e => set({ ...group, mode: e.currentTarget.value as RuleGroup['mode'] })}>
+        <NativeSelect aria-label='条件关系' value={group.mode} onChange={e => set({ ...group, mode: e.currentTarget.value as RuleGroup['mode'] })}>
           <option value='all'>全部满足</option>
           <option value='any'>任一满足</option>
-        </select>
-        <button disabled={group.rules.length >= 8} onClick={() => set({ ...group, rules: [...group.rules, initialRule] })}>
+        </NativeSelect>
+        <Button disabled={group.rules.length >= 8} onClick={() => set({ ...group, rules: [...group.rules, initialRule] })}>
           ＋ 添加条件
-        </button>
+        </Button>
       </div>
       {group.rules.map((r, i) => {
         const patch = (v: Partial<Predicate>) => set({ ...group, rules: group.rules.map((o, j) => (j === i ? { ...o, ...v } : o)) });
         const dynamic = r.field.includes('.');
         return (
           <div className='wfCompare' key={i}>
-            <select
+            <NativeSelect
               aria-label='判断字段'
               value={dynamic ? r.field.split('.')[0] + '.' : r.field}
               onChange={e => patch({ field: e.currentTarget.value as Predicate['field'] })}
             >
-              {Object.entries({ ...fields, 'payload.': 'Webhook 字段', 'result.': '结果字段' }).map(([k, t]) => (
+              {Object.entries({
+                ...fields,
+                ...(trigger === 'webhook' || r.field.startsWith('payload.') ? { 'payload.': 'Webhook 字段' } : {}),
+                'result.': '结果字段'
+              }).map(([k, t]) => (
                 <option key={k} value={k}>
                   {t}
                 </option>
               ))}
-            </select>
-            <select aria-label='判断方式' value={r.operator} onChange={e => patch({ operator: e.currentTarget.value as Predicate['operator'] })}>
+            </NativeSelect>
+            <NativeSelect aria-label='判断方式' value={r.operator} onChange={e => patch({ operator: e.currentTarget.value as Predicate['operator'] })}>
               {Object.entries(operators).map(([k, t]) => (
                 <option key={k} value={k}>
                   {t}
                 </option>
               ))}
-            </select>
-            <input aria-label='比较值' value={r.value} placeholder='比较值' onInput={e => patch({ value: e.currentTarget.value })} />
-            <button title='移除条件' disabled={group.rules.length === 1} onClick={() => set({ ...group, rules: group.rules.filter((_, j) => j !== i) })}>
+            </NativeSelect>
+            <Input aria-label='比较值' value={r.value} placeholder='比较值' onInput={e => patch({ value: e.currentTarget.value })} />
+            <Button title='移除条件' disabled={group.rules.length === 1} onClick={() => set({ ...group, rules: group.rules.filter((_, j) => j !== i) })}>
               ×
-            </button>
+            </Button>
             {dynamic && (
-              <input
+              <Input
                 className='wfKey'
                 placeholder='字段名，如 status'
                 aria-label='字段名'
@@ -282,6 +247,7 @@ function Branches({ s, patch, data }: { s: Condition; patch: (s: Condition) => v
     <>
       <small>按顺序判断，执行首个匹配的分支，随后继续主流程。</small>
       <Tests
+        trigger={data.trigger}
         group={{ mode: s.mode ?? 'all', rules: [first, ...(s.extra ?? [])] }}
         set={v => patch({ ...s, ...v.rules[0], mode: v.mode, extra: v.rules.slice(1) })}
       />
@@ -296,9 +262,9 @@ function Branches({ s, patch, data }: { s: Condition; patch: (s: Condition) => v
             <div key={i}>
               <div className='row'>
                 <b>否则如果 · 分支 {i + 2}</b>
-                <button onClick={() => patch({ ...s, branches: branches.filter((_, j) => i !== j) })}>删除分支</button>
+                <Button onClick={() => patch({ ...s, branches: branches.filter((_, j) => i !== j) })}>删除分支</Button>
               </div>
-              <Tests group={b} set={edit} />
+              <Tests trigger={data.trigger} group={b} set={edit} />
               <Actions data={data} branch items={b.then} set={ops => edit({ then: ops as Operation[] })} />
             </div>
           );
@@ -308,16 +274,15 @@ function Branches({ s, patch, data }: { s: Condition; patch: (s: Condition) => v
           <Actions data={data} branch items={s.no} set={ops => patch({ ...s, no: ops as Operation[] })} />
         </div>
       </div>
-      <button disabled={branches.length >= 6} onClick={() => patch({ ...s, branches: [...branches, { mode: 'all', rules: [initialRule], then: [send()] }] })}>
+      <Button disabled={branches.length >= 6} onClick={() => patch({ ...s, branches: [...branches, { mode: 'all', rules: [initialRule], then: [send()] }] })}>
         ＋ 否则如果
-      </button>
+      </Button>
     </>
   );
 }
 function Actions({ items, set, data, branch = false }: { data: DraftData; items: Node[]; set: (nodes: Node[]) => void; branch?: boolean }) {
   const { state } = useConsole();
-  const timer = data.trigger !== 'message';
-  const actions = state.actions.filter(a => !timer || !a.id.startsWith('plugin:'));
+  const actions = state.actions;
   const move = (i: number, j: number) => {
     const next = [...items];
     next.splice(j, 0, ...next.splice(i, 1));
@@ -343,15 +308,17 @@ function Actions({ items, set, data, branch = false }: { data: DraftData; items:
             <div className='row'>
               <strong>{s.kind === 'delay' ? '延时执行' : s.kind === 'if' ? '条件判断' : s.kind === 'send' ? '发送消息' : '调用插件'}</strong>
               <div className='actions'>
-                <button title='上移' disabled={!i} onClick={() => move(i, i - 1)}>
-                  ↑
-                </button>
-                <button title='下移' disabled={i === items.length - 1} onClick={() => move(i, i + 1)}>
-                  ↓
-                </button>
-                <button title='移除节点' onClick={() => set(items.filter((_, j) => i !== j))}>
+                <ButtonGroup label={'第 ' + (i + 1) + ' 个节点排序'}>
+                  <Button aria-label='上移' title='上移' disabled={!i} onClick={() => move(i, i - 1)}>
+                    ↑
+                  </Button>
+                  <Button aria-label='下移' title='下移' disabled={i === items.length - 1} onClick={() => move(i, i + 1)}>
+                    ↓
+                  </Button>
+                </ButtonGroup>
+                <Button aria-label='移除节点' title='移除节点' onClick={() => set(items.filter((_, j) => i !== j))}>
                   ×
-                </button>
+                </Button>
               </div>
             </div>
             {s.kind === 'if' ? (
@@ -359,28 +326,26 @@ function Actions({ items, set, data, branch = false }: { data: DraftData; items:
             ) : s.kind === 'delay' ? (
               <label>
                 等待秒数 · 1 至 3600
-                <input type='number' min={1} max={3600} value={s.seconds || ''} onInput={e => patch({ ...s, seconds: Number(e.currentTarget.value) })} />
+                <Input type='number' min={1} max={3600} value={s.seconds || ''} onInput={e => patch({ ...s, seconds: Number(e.currentTarget.value) })} />
               </label>
             ) : s.kind === 'send' ? (
               <FlowMessage node={s} apply={patch} context={context} />
             ) : (
               <>
-                <select aria-label='插件动作' value={s.action} onChange={e => patch({ ...s, action: e.currentTarget.value })}>
+                <NativeSelect aria-label='插件动作' value={s.action} onChange={e => patch({ ...s, action: e.currentTarget.value })}>
                   {!action && <option value={s.action}>{s.action ? s.action + ' · 不可用' : '选择插件动作'}</option>}
                   {actions.map(a => (
                     <option value={a.id} key={a.id}>
                       {a.app} · {a.title}
                     </option>
                   ))}
-                </select>
-                {!s.action.startsWith('plugin:') && (
-                  <input
-                    aria-label='动作参数'
-                    value={s.input}
-                    placeholder='输入参数，可用模板变量'
-                    onInput={e => patch({ ...s, input: e.currentTarget.value })}
-                  />
-                )}
+                </NativeSelect>
+                <Input
+                  aria-label='动作参数'
+                  value={s.input}
+                  placeholder='输入参数，可用模板变量'
+                  onInput={e => patch({ ...s, input: e.currentTarget.value })}
+                />
                 <small>{action ? '示例返回 · ' + action.example : '请先加载声明 consoleActions 的插件'}</small>
               </>
             )}
@@ -388,10 +353,10 @@ function Actions({ items, set, data, branch = false }: { data: DraftData; items:
         );
       })}
       <div className='actions wfAdd'>
-        {!branch && <button onClick={() => set([...items, condition()])}>＋ 条件判断</button>}
-        <button onClick={() => set([...items, { kind: 'delay', seconds: 5 }])}>＋ 延时</button>
-        <button onClick={() => set([...items, { kind: 'call', action: actions[0]?.id ?? '', input: '' }])}>＋ 调用插件</button>
-        <button onClick={() => set([...items, send()])}>＋ 发送消息</button>
+        {!branch && <Button onClick={() => set([...items, condition()])}>＋ 条件判断</Button>}
+        <Button onClick={() => set([...items, { kind: 'delay', seconds: 5 }])}>＋ 延时</Button>
+        <Button onClick={() => set([...items, { kind: 'call', action: actions[0]?.id ?? '', input: '' }])}>＋ 调用插件</Button>
+        <Button onClick={() => set([...items, send()])}>＋ 发送消息</Button>
       </div>
     </>
   );
@@ -402,9 +367,9 @@ function PreviewImage({ png, filename }: { png: string; filename: string }) {
   const url = 'data:image/png;base64,' + png;
   return (
     <>
-      <button className='wfZoom' title='放大预览' onClick={() => show(true)}>
+      <Button variant='ghost' className='wfZoom' title='放大预览' onClick={() => show(true)}>
         <img src={url} alt='工作流设计图预览' />
-      </button>
+      </Button>
       {open && (
         <Dialog title='图文消息 · 设计图' close={() => show(false)}>
           <img style={{ display: 'block', maxWidth: '100%', margin: '16px auto' }} alt='设计图大图' src={url} />
@@ -451,8 +416,13 @@ function Result({ report: r }: { report: FlowReport }) {
   );
 }
 export default function Workflows() {
+  const ask = useConfirm();
   const { state, token, busy, save } = useConsole();
   const list = state.workflows;
+  const [query, search] = useState('');
+  const matching = list.filter(x =>
+    [x.name, triggerNames[x.trigger.kind], x.trigger.kind === 'timer' ? x.trigger.at : ''].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+  );
   const [w, edit] = useState(() => list[0] ?? draft());
   const [input, fill] = useState(() => sample(w));
   const [examples, mock] = useState<Record<string, string>>({});
@@ -465,17 +435,35 @@ export default function Workflows() {
   const [runs, history] = useState<FlowReport[]>();
   const [error, fail] = useState('');
   const [loading, wait] = useState(false);
-  const [dirty, mark] = useState(false);
+  const [changed, mark] = useState(false);
+  // Keep the initial value per trigger, including a saved task's non-default fields.
+  const defaults = useRef(new Map<Trigger['kind'], Trigger>([[w.trigger.kind, w.trigger]]));
   const [revision, base] = useState(state.revision);
+  const triggers = useRef(new Map<Trigger['kind'], Trigger>());
+  const hidden = [...triggers.current]
+    .filter(([kind, t]) => kind !== w.trigger.kind && JSON.stringify(t) !== JSON.stringify(defaults.current.get(kind)))
+    .map(([kind]) => triggerNames[kind]);
+  const dirty = changed || hidden.length > 0;
+  useDraft(dirty);
   const saved = list.find(f => f.id === w.id);
+  const original = useRef(w);
+  const request = useRef(0);
   const change = (patch: Partial<Workflow>) => {
+    request.current++;
+    wait(false);
     edit({ ...w, ...patch });
-    mark(true);
+    mark(JSON.stringify({ ...w, ...patch }) !== JSON.stringify(original.current));
     show(undefined);
     fail('');
   };
-  function select(next: Workflow, force = false) {
-    if (!force && dirty && !confirm('放弃未保存的修改？')) return;
+  async function select(next: Workflow, force = false) {
+    if (!force && dirty && !(await ask({ title: '切换工作流', description: '放弃未保存的修改？', action: '放弃修改', destructive: true }))) return;
+    request.current++;
+    wait(false);
+    original.current = next;
+    triggers.current.clear();
+    defaults.current.clear();
+    defaults.current.set(next.trigger.kind, next.trigger);
     edit(next);
     mock({});
     fill(sample(next));
@@ -490,7 +478,18 @@ export default function Workflows() {
       fail('配置已更新，请重新选择任务后编辑');
       return;
     }
-    if (remove && !confirm('删除工作流「' + w.name + '」？')) return;
+    if (remove && !(await ask({ title: '删除工作流', description: '删除工作流「' + w.name + '」？', action: '删除', destructive: true }))) return;
+    if (
+      !remove &&
+      hidden.length &&
+      !(await ask({
+        title: '只保存当前触发器？',
+        description: '当前为「' + triggerNames[w.trigger.kind] + '」。保存后将丢弃「' + hidden.join('、') + '」的临时修改。',
+        action: '仅保存当前触发器',
+        destructive: true
+      }))
+    )
+      return;
     const next = remove ? list.filter(x => x.id !== w.id) : saved ? list.map(x => (x.id === w.id ? w : x)) : [...list, w];
     const updated = await save('workflows', next);
     if (updated) {
@@ -498,47 +497,30 @@ export default function Workflows() {
       base(updated.revision);
     }
   }
-  const generation = useRef(0);
-  useEffect(() => {
-    const id = ++generation.current;
-    if (runs || !['join', 'leave'].includes(w.trigger.kind)) return;
-    const timer = setTimeout(() => {
-      void admin<FlowReport>(token, 'flow-preview', '', { flow: w, sample: input, examples })
-        .then(value => {
-          if (id === generation.current) {
-            show(value);
-            fail('');
-          }
-        })
-        .catch(e => {
-          if (id === generation.current) fail(e.message);
-        });
-    }, 320);
-    return () => {
-      clearTimeout(timer);
-      generation.current++;
-    };
-  }, [input, w, examples, token, runs]);
   async function run(realHistory = false) {
+    const id = ++request.current;
     fail('');
     show(undefined);
     wait(true);
     try {
-      if (realHistory) history((await admin<FlowReport[]>(token, 'flow-history', '', {})).filter(r => r.id === w.id));
-      else {
+      if (realHistory) {
+        const records = await admin<FlowReport[]>(token, 'flow-history', '', {});
+        if (id === request.current) history(records.filter(r => r.id === w.id));
+      } else {
         history(undefined);
-        show(await admin<FlowReport>(token, 'flow-preview', '', { flow: w, sample: input, examples }));
+        const report = await admin<FlowReport>(token, 'flow-preview', '', { flow: w, sample: input, examples });
+        if (id === request.current) show(report);
       }
     } catch (e) {
-      fail(e instanceof Error ? e.message : '读取失败');
+      if (id === request.current) fail(e instanceof Error ? e.message : '读取失败');
     } finally {
-      wait(false);
+      if (id === request.current) wait(false);
     }
   }
-  if (state.workflowError) return <p className='warn'>{state.workflowError}</p>;
+  if (state.workflowError) return <Alert variant='warning'>{state.workflowError}</Alert>;
   return (
     <div className='wf'>
-      <section className='card'>
+      <Card>
         <div className='row'>
           <div>
             <h2>任务列表</h2>
@@ -547,64 +529,78 @@ export default function Workflows() {
             </small>
           </div>
           <div className='actions'>
-            <button onClick={() => select(memberDraft())}>＋ 入群欢迎</button>
-            <button onClick={() => select(memberDraft(true))}>＋ 退群告别</button>
-            <button
-              onClick={() => select({ ...draft(), name: 'Webhook 通知', trigger: { kind: 'webhook', target: blank }, steps: [send('{{payload.text}}')] })}
-            >
+            <Button variant='default' onClick={() => select(draft())}>
               ＋ Webhook
-            </button>
-            <button onClick={() => select(draft())}>＋ 消息任务</button>
-            <button onClick={() => select(draft(true))}>＋ 定时任务</button>
+            </Button>
+            <Button onClick={() => select(draft(true))}>＋ 定时任务</Button>
           </div>
         </div>
         {!!list.length && (
-          <div className='actions wfList'>
-            {list.map(x => (
-              <button key={x.id} className={x.id === w.id ? 'selected' : ''} onClick={() => select(x)}>
-                {x.enabled ? '●' : '○'} {x.name} ·{' '}
-                {x.trigger.kind === 'timer' ? x.trigger.at : x.trigger.kind === 'message' ? x.trigger.text : triggerNames[x.trigger.kind]}
-              </button>
-            ))}
-          </div>
+          <>
+            <div className='actions mt-3'>
+              <SearchInput placeholder='搜索任务、触发方式或时间' value={query} onValueChange={search} />
+              {query && <small role='status'>{matching.length ? '匹配 ' + matching.length + ' 个任务' : '没有匹配的任务'}</small>}
+            </div>
+            <div className='actions wfList'>
+              {matching.map(x => (
+                <Button key={x.id} aria-current={x.id === w.id ? 'true' : undefined} variant={x.id === w.id ? 'selected' : 'outline'} onClick={() => select(x)}>
+                  {x.enabled ? '●' : '○'} {x.name} · {x.trigger.kind === 'timer' ? x.trigger.at : triggerNames[x.trigger.kind]}
+                </Button>
+              ))}
+            </div>
+          </>
         )}
-      </section>
+      </Card>
       <div className='wfBody'>
         <div>
           <div className='wfBar row'>
-            <input aria-label='任务名称' maxLength={60} value={w.name} onInput={e => change({ name: e.currentTarget.value })} />
+            <Input aria-label='任务名称' maxLength={60} value={w.name} onInput={e => change({ name: e.currentTarget.value })} />
             <div className='actions'>
+              {dirty && <Badge variant='secondary'>未保存</Badge>}
               <label>
-                <input type='checkbox' checked={w.enabled} onInput={e => change({ enabled: e.currentTarget.checked })} /> 启用
+                <Switch checked={w.enabled} onCheckedChange={enabled => change({ enabled })} /> 启用
               </label>
               {saved && (
-                <button className='danger' onClick={() => persist(true)} disabled={busy}>
+                <Button variant='destructive' onClick={() => persist(true)} disabled={busy}>
                   删除
-                </button>
+                </Button>
               )}
-              <button className='primary' onClick={() => persist()} disabled={busy || loading}>
+              <Button variant='default' onClick={() => persist()} disabled={busy || loading}>
                 {w.enabled ? '保存并启用' : '保存任务'}
-              </button>
+              </Button>
             </div>
           </div>
           <div className='wfBoard'>
+            {!!hidden.length && (
+              <p className='warn' role='status'>
+                另有未保存的触发器设置 · {hidden.join('、')}。切换回对应类型可继续编辑。
+              </p>
+            )}
             <Start
               value={w.trigger}
               set={trigger => {
-                change({ trigger });
+                if (trigger.kind !== w.trigger.kind) {
+                  if (!defaults.current.has(trigger.kind)) defaults.current.set(trigger.kind, trigger);
+                  triggers.current.set(w.trigger.kind, w.trigger);
+                  trigger = triggers.current.get(trigger.kind) ?? trigger;
+                }
+                const from = defaultsFor(w.trigger.kind);
+                const to = defaultsFor(trigger.kind);
+                change({
+                  trigger,
+                  ...(!saved && w.name === from.name ? { name: to.name } : {}),
+                  ...(!saved && JSON.stringify(w.steps) === JSON.stringify(from.steps) ? { steps: to.steps } : {})
+                });
                 if (trigger.kind === 'timer') fill({ ...input, date: input.date.slice(0, 10) + 'T' + trigger.at });
-                else if (trigger.kind === 'message') fill({ ...input, text: trigger.text });
-                else fill({ ...input, mention: false, text: '' });
               }}
             />
             {w.trigger.kind === 'webhook' && saved?.trigger.kind === 'webhook' && <Endpoint key={w.id} id={w.id} />}
             <Actions
               data={{
                 trigger: w.trigger.kind,
-                timer: ['timer', 'webhook'].includes(w.trigger.kind),
                 previous: [],
                 examples,
-                input: w.trigger.kind === 'timer' || w.trigger.kind === 'webhook' ? { ...input, ...w.trigger.target } : input
+                input: { ...input, ...w.trigger.target }
               }}
               items={w.steps}
               set={steps => change({ steps })}
@@ -612,24 +608,28 @@ export default function Workflows() {
             <span className='wfEnd'>结束</span>
           </div>
         </div>
-        <aside className='card'>
+        <Card as='aside'>
           <div className='row'>
             <h2>运行检查</h2>
-            <button disabled={loading} onClick={() => run(true)}>
+            <Button disabled={loading} onClick={() => run(true)}>
               执行记录
-            </button>
+            </Button>
           </div>
           {runs ? (
             <>
-              <button onClick={() => history(undefined)}>← 返回模拟</button>
+              <Button onClick={() => history(undefined)}>← 返回模拟</Button>
               {!runs.length && <p>暂无实际执行记录</p>}
               {runs.map((r, i) => (
-                <details key={i}>
-                  <summary>
-                    {new Date(r.time).toLocaleString()} · {status[r.status]}
-                  </summary>
+                <Collapsible
+                  key={i}
+                  label={
+                    <>
+                      {new Date(r.time).toLocaleString()} · {status[r.status]}
+                    </>
+                  }
+                >
                   <Result report={r} />
-                </details>
+                </Collapsible>
               ))}
             </>
           ) : (
@@ -639,61 +639,13 @@ export default function Workflows() {
                 {w.trigger.kind === 'webhook' ? (
                   <label>
                     模拟 JSON 请求体
-                    <textarea rows={5} value={input.body ?? ''} onInput={e => fill({ ...input, body: e.currentTarget.value })} />
-                  </label>
-                ) : w.trigger.kind === 'timer' ? (
-                  <label>
-                    模拟时间 · {state.timezone}
-                    <input type='datetime-local' value={input.date} onInput={e => fill({ ...input, date: e.currentTarget.value })} />
+                    <Textarea rows={5} value={input.body ?? ''} onInput={e => fill({ ...input, body: e.currentTarget.value })} />
                   </label>
                 ) : (
-                  <>
-                    {w.trigger.kind === 'message' ? (
-                      <label>
-                        测试消息
-                        <input value={input.text} onInput={e => fill({ ...input, text: e.currentTarget.value })} />
-                      </label>
-                    ) : (
-                      <>
-                        <b>{triggerNames[w.trigger.kind]} · 实时预览</b>
-                        <div className='actions'>
-                          <Upload choose={avatar => fill({ ...input, avatar })} />
-                          {input.avatar && <button onClick={() => fill({ ...input, avatar: '' })}>重置头像</button>}
-                        </div>
-                        <details>
-                          <summary>从素材库选择模拟头像</summary>
-                          <Gallery selected={input.avatar ?? ''} choose={avatar => fill({ ...input, avatar })} />
-                        </details>
-                        <small>模拟头像仅用于预览，实际发送时读取成员头像。</small>
-                      </>
-                    )}
-                    <div className='wfFields'>
-                      {(['userId', 'userName'] as const).map(k => (
-                        <label key={k}>
-                          {fields[k]}
-                          <input value={input[k]} onInput={e => fill({ ...input, [k]: e.currentTarget.value })} />
-                        </label>
-                      ))}
-                    </div>
-                    {w.trigger.kind === 'message' ? (
-                      <label>
-                        <input type='checkbox' checked={input.mention} onInput={e => fill({ ...input, mention: e.currentTarget.checked })} /> 提及机器人
-                      </label>
-                    ) : (
-                      <label>
-                        群组 ID
-                        <input value={input.guildId ?? input.targetId} onInput={e => fill({ ...input, guildId: e.currentTarget.value })} />
-                      </label>
-                    )}
-                    <details>
-                      <summary>平台、会话与时间</summary>
-                      <label>
-                        模拟时间 · {state.timezone}
-                        <input type='datetime-local' value={input.date} onInput={e => fill({ ...input, date: e.currentTarget.value })} />
-                      </label>
-                      <Target value={input} set={target => fill({ ...input, ...target })} />
-                    </details>
-                  </>
+                  <label>
+                    模拟时间 · {state.timezone}
+                    <Input type='datetime-local' value={input.date} onInput={e => fill({ ...input, date: e.currentTarget.value })} />
+                  </label>
                 )}
                 {used.map(a => (
                   <ResultSample
@@ -708,34 +660,29 @@ export default function Workflows() {
                   />
                 ))}
               </fieldset>
-              <button className='primary' disabled={loading} onClick={() => run()}>
+              <Button variant='default' disabled={loading} onClick={() => run()}>
                 {loading ? '运行中…' : '▷ 模拟运行'}
-              </button>
+              </Button>
               {result && <Result report={result} />}
-              <details>
-                <summary>可用变量</summary>
+              <Collapsible label={<>可用变量</>}>
                 <p>点击复制，粘贴到消息或插件参数中。result 代表最近一次动作的返回值。</p>
                 <div className='actions'>
                   {Object.keys(fields).map(k => (
-                    <button
+                    <Button
                       key={k}
                       onClick={() =>
                         navigator.clipboard ? navigator.clipboard.writeText('{{' + k + '}}').catch(() => fail('请手动复制变量')) : fail('请手动复制变量')
                       }
                     >
                       {'{{' + k + '}}'}
-                    </button>
+                    </Button>
                   ))}
                 </div>
-              </details>
+              </Collapsible>
             </>
           )}
-          {error && (
-            <p role='alert' className='warn'>
-              {error}
-            </p>
-          )}
-        </aside>
+          {error && <Alert variant='warning'>{error}</Alert>}
+        </Card>
       </div>
     </div>
   );

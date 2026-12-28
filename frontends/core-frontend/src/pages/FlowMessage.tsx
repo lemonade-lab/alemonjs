@@ -1,12 +1,19 @@
+import { invalidMention } from '../../../../packages/alemonjs/src/application/runtime/console/bubbles';
+import { problem, summary } from './FormatFields';
+import { useChanged } from './drafts';
+import { Collapsible } from '@/components/ui/collapsible';
+import { Textarea } from '@/components/ui/textarea';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { useState } from 'preact/hooks';
-import type { FlowSample, Operation, ReplyBlock, ReplyCanvas, State } from '@/api/console';
+import type { Destination, Trigger, FlowSample, Operation, ReplyBlock, State } from '@/api/console';
 import { ConsoleContext, Dialog, useConsole } from './shared';
-import { BlockList, MessagePreview } from './BlockList';
-import { Designer } from './Designer';
+import { BlockList } from './BlockList';
 import type { Samples } from './CanvasPreview';
 
 type Send = Extract<Operation, { kind: 'send' }>;
-export type DraftData = { trigger: string; input: FlowSample; examples: Samples; previous: string[]; timer: boolean };
+export type DraftData = { trigger: Trigger['kind']; input: FlowSample & Destination; examples: Samples; previous: string[] };
 function fieldsOf(result: string): Record<string, string | number | boolean> {
   if (!result.trimStart().startsWith('{')) return {};
   try {
@@ -24,7 +31,7 @@ export function ResultSample({ title, example, value, change }: { title: string;
   const raw = (
     <label>
       模拟返回 · {title}
-      <input maxLength={2000} value={value} onInput={e => change(e.currentTarget.value)} />
+      <Input maxLength={2000} value={value} onInput={e => change(e.currentTarget.value)} />
     </label>
   );
   if (!keys.length) return raw;
@@ -42,33 +49,30 @@ export function ResultSample({ title, example, value, change }: { title: string;
     <div className='wfSample'>
       <div className='row'>
         <b>模拟返回 · {title}</b>
-        <button type='button' onClick={() => change(example)}>
+        <Button type='button' onClick={() => change(example)}>
           重置
-        </button>
+        </Button>
       </div>
       <div className='wfFields'>
         {keys.map(key => (
           <label key={key}>
             {key}
             {typeof schema[key] === 'boolean' ? (
-              <select value={String(fields[key])} onChange={e => update(key, e.currentTarget.value)}>
+              <NativeSelect value={String(fields[key])} onChange={e => update(key, e.currentTarget.value)}>
                 <option>true</option>
                 <option>false</option>
-              </select>
+              </NativeSelect>
             ) : (
-              <input value={String(fields[key] ?? '')} onInput={e => update(key, e.currentTarget.value)} />
+              <Input value={String(fields[key] ?? '')} onInput={e => update(key, e.currentTarget.value)} />
             )}
           </label>
         ))}
       </div>
-      <details>
-        <summary>原始数据</summary>
-        {raw}
-      </details>
+      <Collapsible label={<>原始数据</>}>{raw}</Collapsible>
     </div>
   );
 }
-function variables(state: State, { input, examples, previous, timer, trigger }: DraftData) {
+function variables(state: State, { input, examples, previous, trigger }: DraftData) {
   const list = new Map<string, { key: string; title: string; example: string }>();
   function add(key: string, title: string, example: string) {
     list.set(key, { key, title, example });
@@ -77,78 +81,46 @@ function variables(state: State, { input, examples, previous, timer, trigger }: 
   for (const id of previous) {
     const action = state.actions.find(a => a.id === id);
     result = examples[id] ?? action?.example ?? '';
-    if (action) add(id.startsWith('plugin:') ? id : 'action:' + id, action.app + ' · ' + action.title, result);
+    if (action) add('action:' + id, action.app + ' · ' + action.title, result);
   }
   add('result', '最近一次插件结果', result);
   for (const [key, value] of Object.entries(fieldsOf(result))) add('result.' + key, '结果字段 · ' + key, String(value));
-  if (!timer) {
-    add('userName', '昵称', input.userName || (trigger === 'message' ? '' : input.userId));
-    add('userId', '用户 ID', input.userId);
-    add('text', '触发消息', input.text);
-    add('mention', '是否提及', String(input.mention));
-    add('master', '是否主人', 'false');
-  }
   add('platform', '平台', input.platform);
   add('botId', '机器人 ID', input.botId);
   add('targetId', '目标 ID', input.targetId);
   add('scope', '会话类型', input.scope);
   add('trigger', '触发方式', trigger);
   if (trigger === 'webhook') for (const [key, v] of Object.entries(fieldsOf(input.body ?? ''))) add('payload.' + key, '请求字段 · ' + key, String(v));
-  if (trigger === 'join' || trigger === 'leave') add('guildId', '群组 ID', input.guildId || input.targetId);
-
   add('time', '时间', input.date.slice(11, 16));
   add('time.date', '日期', new Date(input.date).toLocaleDateString('zh-CN'));
   return Array.from(list.values());
 }
 function Compose({ node, context, apply, close }: { node: Send; context: DraftData; apply: (v: Send) => void; close: () => void }) {
   const console = useConsole();
-  const { timer, input } = context;
+  const { input } = context;
   const choices = variables(console.state, context);
   const [blocks, set] = useState<ReplyBlock[]>(node.blocks ?? [{ type: 'text', text: node.text ?? '' }]);
-  const [design, open] = useState<{ index: number; canvas: ReplyCanvas }>();
   const [values, sample] = useState<Samples>(() => ({
     ...Object.fromEntries(choices.map(v => [v.key, v.example])),
-    'user.name': timer ? '访客' : input.userName || input.userId,
-    'user.id': timer ? '' : input.userId,
-    'message.text': timer ? '' : input.text,
-    avatar: input.avatar ?? '',
     'bot.id': input.botId
   }));
-  const valid = blocks.length && blocks.every(b => (b.type === 'text' ? b.text.trim() : b.type === 'image' ? b.image : b.type !== 'mention' || !timer));
+  const guard = useChanged(blocks);
+
+  const privateChat = ['c2c', 'direct'].includes(input.scope);
+  const valid = blocks.length && !blocks.some(b => problem(b) || invalidMention(b, privateChat));
   return (
     <ConsoleContext.Provider value={{ ...console, state: { ...console.state, variables: choices } }}>
-      <Dialog title='工作流 · 图文消息' close={close}>
-        <div className='editor'>
+      <Dialog title='工作流 · 图文消息' close={guard(close)}>
+        <div className='message-settings'>
           <div className='stack'>
-            <div className='row'>
-              <b>消息内容</b>
-              <small>{blocks.length} / 16</small>
-            </div>
             <p>{context.previous.length ? '文字和设计图可插入插件结果。字段来自模拟返回值。' : '要使用动态结果，请在发送前添加「调用插件」。'}</p>
-            <BlockList values={values} blocks={blocks} setBlocks={set} design={(index, canvas) => open({ index, canvas })} timer={timer} workflow />
+            <BlockList values={values} blocks={blocks} setBlocks={set} sample={sample} timer workflow privateChat={privateChat} />
           </div>
-          <MessagePreview
-            blocks={blocks}
-            values={values}
-            updateSamples={sample}
-            title={
-              context.trigger === 'message'
-                ? input.text
-                : context.trigger === 'webhook'
-                ? 'Webhook'
-                : timer
-                ? '定时发送 · ' + input.targetId
-                : context.trigger === 'join'
-                ? '成员入群'
-                : '成员退群'
-            }
-            workflow
-          />
         </div>
         <div className='row footer saveBar'>
-          <small>{valid ? '应用到当前草稿，保存任务后生效。' : '请补全消息块，当前触发器须有发送者才能 @。'}</small>
-          <button
-            className='primary'
+          <small>{valid ? '应用到当前草稿，保存任务后生效。' : '请补全消息块，请为提及积木指定用户 ID。'}</small>
+          <Button
+            variant='default'
             disabled={!valid || console.busy}
             onClick={() => {
               apply({ kind: 'send', blocks });
@@ -156,24 +128,9 @@ function Compose({ node, context, apply, close }: { node: Send; context: DraftDa
             }}
           >
             应用图文
-          </button>
+          </Button>
         </div>
       </Dialog>
-      {design && (
-        <Designer
-          workflow
-          initial={design.canvas}
-          values={values}
-          sample={sample}
-          cancel={() => open(undefined)}
-          apply={canvas => {
-            const next = blocks.slice();
-            next[design.index] = { type: 'canvas', canvas };
-            set(next);
-            open(undefined);
-          }}
-        />
-      )}
     </ConsoleContext.Provider>
   );
 }
@@ -184,19 +141,11 @@ export function FlowMessage({ node, context, apply }: { node: Send; context: Dra
       {node.blocks ? (
         <div className='wfParts'>
           {node.blocks.map((b, i) => (
-            <span key={i}>
-              {b.type === 'text'
-                ? b.text
-                : b.type === 'canvas'
-                ? '设计图 · ' + b.canvas.width + ' × ' + b.canvas.height
-                : b.type === 'mention'
-                ? '@发送者'
-                : '图片'}
-            </span>
+            <span key={i}>{summary(b)}</span>
           ))}
         </div>
       ) : (
-        <textarea
+        <Textarea
           aria-label='发送内容'
           rows={2}
           placeholder='输入消息，可使用 {{result}}'
@@ -204,9 +153,9 @@ export function FlowMessage({ node, context, apply }: { node: Send; context: Dra
           onInput={e => apply({ ...node, text: e.currentTarget.value })}
         />
       )}
-      <button className='designCall' onClick={() => edit(true)}>
+      <Button variant='secondary' className='designCall' onClick={() => edit(true)}>
         编辑图文{node.blocks ? ' · ' + node.blocks.length + ' 块' : ''} ↗
-      </button>
+      </Button>
       {editing && <Compose node={node} context={context} apply={apply} close={() => edit(false)} />}
     </>
   );

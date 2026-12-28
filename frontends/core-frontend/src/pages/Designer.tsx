@@ -1,8 +1,17 @@
+import { ButtonGroup } from '@/components/ui/button-group';
+import { ToggleGroup } from '@/components/ui/toggle-group';
+import { useConfirm } from '@/components/ui/alert-dialog';
+import { useDraft } from './drafts';
+import { DialogSurface } from '@/components/ui/dialog';
+import { Checkbox } from '@/components/ui/checkbox';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import type { JSX } from 'preact';
-import { useRef, useState } from 'preact/hooks';
+import { useRef, useState, useLayoutEffect } from 'preact/hooks';
 import type { ReplyCanvas, CanvasLayer } from '@/api/console';
 import { VariableText, CanvasPreview, SampleFields, type Samples } from './CanvasPreview';
-import { Gallery, Upload, useModal } from './shared';
+import { Gallery, Upload } from './shared';
 
 type Bounds = Pick<CanvasLayer, 'x' | 'y' | 'width' | 'height'>;
 const text = (
@@ -35,29 +44,19 @@ const box = (x: number, y: number, width: number, height: number, color: string,
   color,
   radius
 });
-export function memberCard(leave = false): ReplyCanvas {
-  const ink = '#123d36',
-    lime = '#ddff86';
-  return {
-    width: 900,
-    height: 460,
-    background: '#edf5ea',
-    layers: [
-      box(18, 18, 864, 424, ink, 36),
-      box(676, 46, 152, 152, lime, 76),
-      box(704, 40, 130, 130, ink, 65),
-      text(62, 64, 605, 36, leave ? 'A L E M O N J S    /    F A R E W E L L' : 'A L E M O N J S    /    W E L C O M E', 22, lime, true),
-      text(62, 118, 608, 92, leave ? '期待再次相遇' : '欢迎新成员', 64, '#ffffff', true),
-      box(49, 243, 802, 161, '#f0f8ef', 28),
-      box(79, 260, 126, 126, ink, 63),
-      { type: 'image', asset: '@avatar', fit: 'cover', x: 84, y: 265, width: 116, height: 116, radius: 58 },
-      text(233, 271, 570, 63, '{{userName}}', 42, ink, true),
-      text(235, 349, 575, 35, '{{time.date}}    /    {{platform}}', 22, '#486959')
-    ]
-  };
-}
 export function template(help: boolean, workflow = false, values: Samples = {}): ReplyCanvas {
-  if (workflow && (values.trigger === 'join' || values.trigger === 'leave')) return memberCard(values.trigger === 'leave');
+  if (!workflow && (values['target.id'] || values.trigger)) {
+    const canvas = template(false);
+    for (const layer of canvas.layers)
+      if (layer.type === 'text') {
+        layer.text = layer.text
+          .replace('欢迎回来', '消息通知')
+          .replace('你好，{{user.name}}', '{{platform}}')
+          .replace('用户编号   {{user.id}}', values.trigger ? '目标编号   {{targetId}}' : '目标编号   {{target.id}}')
+          .replace('{{time.date}}', '{{bot.id}}');
+      }
+    return canvas;
+  }
   const keys = Object.keys(values)
     .filter(k => k.startsWith('result.'))
     .slice(0, 3);
@@ -70,7 +69,7 @@ export function template(help: boolean, workflow = false, values: Samples = {}):
       box(646, 64, 82, 82, lime, 41),
       box(675, 86, 57, 57, dark, 30),
       text(66, 66, 550, 36, 'A L E M O N J S    /    R E P O R T', 20, lime, true),
-      text(64, 116, 554, 78, values.userName ? '{{userName}} 的数据卡' : '数据报告', 52, '#ffffff', true),
+      text(64, 116, 554, 78, '数据报告', 52, '#ffffff', true),
       text(68, 210, 670, 42, '{{time.date}}   ·   {{time}}', 24, '#bedbd0')
     ];
     for (const [i, key] of keys.entries()) {
@@ -116,7 +115,7 @@ function Numeric({ title, value, onChange, min = 0, max = 2000 }: { title: strin
   return (
     <label>
       {title}
-      <input
+      <Input
         type='number'
         value={draft ?? value}
         min={min}
@@ -145,11 +144,24 @@ export function Designer({
   apply: (c: ReplyCanvas) => void;
   cancel: () => void;
 }) {
+  const [panel, showPanel] = useState('properties');
+  const ask = useConfirm();
   const [canvas, set] = useState(initial);
   const [selected, choose] = useState(Math.max(0, initial.layers.length - 2));
   const [history, remember] = useState<ReplyCanvas[]>([]);
   const [future, redo] = useState<ReplyCanvas[]>([]);
   const [adding, pick] = useState(false);
+  const layerList = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const list = layerList.current;
+    const row = list?.querySelector<HTMLElement>('[aria-pressed=true]');
+    if (!list || !row || !list.clientHeight) return;
+    const scroll = list.scrollHeight > list.clientHeight ? list : list.parentElement!;
+    const bounds = scroll.getBoundingClientRect();
+    const item = row.getBoundingClientRect();
+    if (item.top < bounds.top) scroll.scrollTop += item.top - bounds.top;
+    else if (item.bottom > bounds.bottom) scroll.scrollTop += item.bottom - bounds.bottom;
+  }, [selected, panel, canvas.layers.length]);
   const surface = useRef<HTMLDivElement>(null);
   const drag = useRef<{ index: number; x: number; y: number; start: CanvasLayer; resize: boolean; original: ReplyCanvas } | null>(null);
   const { width, height, layers } = canvas;
@@ -169,6 +181,7 @@ export function Designer({
     const updated = [...layers, fit(layer, canvas)];
     commit({ ...canvas, layers: updated });
     choose(updated.length - 1);
+    showPanel('properties');
     pick(false);
   }
   function move(step: number) {
@@ -177,6 +190,18 @@ export function Designer({
     next.splice(selected + step, 0, layer);
     commit({ ...canvas, layers: next });
     choose(selected + step);
+  }
+  function nudge(e: JSX.TargetedKeyboardEvent<HTMLButtonElement>, index: number) {
+    if (e.altKey || e.ctrlKey || e.metaKey || drag.current) return;
+    const step = e.shiftKey ? 10 : 1;
+    const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
+    const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
+    if (!dx && !dy) return;
+    e.preventDefault();
+    choose(index);
+    const current = layers[index];
+    const moved = fit({ ...current, x: current.x + dx, y: current.y + dy }, canvas);
+    if (current.x !== moved.x || current.y !== moved.y) commit({ ...canvas, layers: layers.map((l, i) => (i === index ? moved : l)) });
   }
   function down(e: JSX.TargetedPointerEvent<HTMLButtonElement>, index: number) {
     e.preventDefault();
@@ -206,18 +231,10 @@ export function Designer({
     }
     drag.current = null;
   }
-  const ref = useModal();
+  const dismiss = useDraft(canvas !== initial)(cancel);
   const start = { x: 25, y: 35, width: width - 50, height: Math.round(height / 3) };
   return (
-    <dialog
-      ref={ref}
-      className='studio'
-      aria-label='图片设计器'
-      onCancel={e => {
-        e.preventDefault();
-        cancel();
-      }}
-    >
+    <DialogSurface className='studio' aria-label='图片设计器' close={dismiss}>
       <header className='row'>
         <div>
           <h2>图片设计器</h2>
@@ -226,55 +243,60 @@ export function Designer({
           </small>
         </div>
         <div className='actions'>
-          <button
-            disabled={!history.length}
-            onClick={() => {
-              redo([...future, canvas]);
-              set(history[history.length - 1]);
-              remember(history.slice(0, -1));
-              choose(-1);
-            }}
-          >
-            撤销
-          </button>
-          <button
-            disabled={!future.length}
-            onClick={() => {
-              remember([...history, canvas]);
-              set(future[future.length - 1]);
-              redo(future.slice(0, -1));
-              choose(-1);
-            }}
-          >
-            重做
-          </button>
-          <button onClick={cancel}>取消</button>
-          <button className='primary' onClick={() => apply(canvas)}>
+          <ButtonGroup label='编辑历史'>
+            <Button
+              disabled={!history.length}
+              onClick={() => {
+                redo([...future, canvas]);
+                set(history[history.length - 1]);
+                remember(history.slice(0, -1));
+                choose(-1);
+              }}
+            >
+              撤销
+            </Button>
+            <Button
+              disabled={!future.length}
+              onClick={() => {
+                remember([...history, canvas]);
+                set(future[future.length - 1]);
+                redo(future.slice(0, -1));
+                choose(-1);
+              }}
+            >
+              重做
+            </Button>
+          </ButtonGroup>
+          <Button onClick={dismiss}>取消</Button>
+          <Button variant='default' onClick={() => apply(canvas)}>
             应用到回复
-          </button>
+          </Button>
         </div>
       </header>
-      <div className='workspace'>
+      <div className='studio-panels'>
+        <ToggleGroup
+          label='设计面板'
+          items={[
+            { value: 'properties', label: '属性' },
+            { value: 'layers', label: '图层 · ' + layers.length }
+          ]}
+          value={panel}
+          onValueChange={showPanel}
+        />
+      </div>
+      <div className='workspace' data-panel={panel}>
         <aside className='tools'>
           <b>添加图层</b>
           <div className='actions'>
-            <button disabled={layers.length >= 40} onClick={() => add(text(25, 35, width - 50, 80, '双击编辑文字', 30, '#192925'))}>
+            <Button disabled={layers.length >= 40} onClick={() => add(text(25, 35, width - 50, 80, '双击编辑文字', 30, '#192925'))}>
               ＋ 文字
-            </button>
-            <button disabled={layers.length >= 40} onClick={() => add({ type: 'box', ...start, color: '#c6eddc', radius: 16 })}>
+            </Button>
+            <Button disabled={layers.length >= 40} onClick={() => add({ type: 'box', ...start, color: '#c6eddc', radius: 16 })}>
               ＋ 色块
-            </button>
-            {workflow && ['join', 'leave'].includes(values.trigger) && (
-              <button
-                disabled={layers.length >= 40 || layers.filter(l => l.type === 'image').length >= 6}
-                onClick={() => add({ type: 'image', asset: '@avatar', x: 32, y: 32, width: 120, height: 120, radius: 60, fit: 'cover' })}
-              >
-                ＋ 成员头像
-              </button>
-            )}
-            <button disabled={layers.length >= 40 || layers.filter(l => l.type === 'image').length >= 6} onClick={() => pick(!adding)}>
+            </Button>
+            <Button disabled={layers.length >= 40 || layers.filter(l => l.type === 'image').length >= 6} onClick={() => pick(!adding)}>
               ＋ 图片
-            </button>
+            </Button>
           </div>
           {adding && (
             <div className='picker'>
@@ -286,24 +308,43 @@ export function Designer({
             <b>图层</b>
             <small>上方优先显示</small>
           </div>
-          <div className='layers'>
+          <div className='layers' ref={layerList}>
             {layers
               .map((l, i) => (
-                <button key={i} className={selected === i ? 'selected' : ''} onClick={() => choose(i)}>
+                <Button
+                  key={i}
+                  aria-pressed={selected === i}
+                  variant={selected === i ? 'selected' : 'outline'}
+                  onClick={() => {
+                    choose(i);
+                    showPanel('properties');
+                  }}
+                >
                   <small>{i + 1}</small>
                   <span>{l.type === 'text' ? l.text || '空文字' : l.type === 'image' && l.asset === '@avatar' ? '成员头像' : labels[l.type]}</span>
-                </button>
+                </Button>
               ))
               .reverse()}
           </div>
-          <button
-            onClick={() => {
+          <Button
+            disabled={!layers.length}
+            variant='destructive'
+            onClick={async () => {
+              if (
+                !(await ask({
+                  title: '清空画布',
+                  description: '移除全部 ' + layers.length + ' 个图层？可通过撤销恢复。',
+                  action: '清空图层',
+                  destructive: true
+                }))
+              )
+                return;
               commit({ ...canvas, layers: [] });
               choose(-1);
             }}
           >
             清空图层
-          </button>
+          </Button>
         </aside>
         <section className='stage'>
           <div
@@ -324,6 +365,14 @@ export function Designer({
                 key={i}
                 className={'hit ' + (i === selected ? 'chosen' : '')}
                 aria-label={labels[l.type] + '图层 ' + (i + 1)}
+                type='button'
+                title='方向键微调，按住 Shift 每次移动 10 像素'
+                aria-pressed={selected === i}
+                onClick={() => {
+                  choose(i);
+                  showPanel('properties');
+                }}
+                onKeyDown={e => nudge(e, i)}
                 onPointerDown={e => down(e, i)}
                 onPointerMove={pointer}
                 onPointerUp={release}
@@ -340,7 +389,7 @@ export function Designer({
               </button>
             ))}
           </div>
-          <small>拖动定位 · 右下角缩放 · 保存{workflow ? '任务' : '指令'}后生效</small>
+          <small>拖动定位 · 右下角缩放 · 应用后还需保存</small>
         </section>
         <aside className='inspector'>
           <div className='row'>
@@ -353,7 +402,7 @@ export function Designer({
           </div>
           <div className='actions'>
             {[true, false].map(h => (
-              <button
+              <Button
                 key={String(h)}
                 onClick={() => {
                   const next = template(h, workflow && h, values);
@@ -361,8 +410,8 @@ export function Designer({
                   choose(next.layers.length - 2);
                 }}
               >
-                {h ? (workflow ? (['join', 'leave'].includes(values.trigger) ? '成员模板' : '结果模板') : '帮助模板') : '欢迎模板'}
-              </button>
+                {h ? (workflow ? '结果模板' : '帮助模板') : workflow ? '通知模板' : '欢迎模板'}
+              </Button>
             ))}
           </div>
           {layer && (
@@ -377,35 +426,35 @@ export function Designer({
               </div>
               {layer.type === 'text' ? (
                 <>
-                  <VariableText label='图层文字' text={layer.text} update={text => patch({ text })} />
+                  <VariableText values={values} sample={sample} label='图层文字' text={layer.text} update={text => patch({ text })} />
                   <div className='numeric'>
                     <Numeric title='字号' min={10} max={160} value={layer.size} onChange={size => patch({ size })} />
                     <label>
                       对齐
-                      <select value={layer.align} onChange={e => patch({ align: e.currentTarget.value as 'left' | 'center' | 'right' })}>
+                      <NativeSelect value={layer.align} onChange={e => patch({ align: e.currentTarget.value as 'left' | 'center' | 'right' })}>
                         <option value='left'>居左</option>
                         <option value='center'>居中</option>
                         <option value='right'>居右</option>
-                      </select>
+                      </NativeSelect>
                     </label>
                   </div>
                   <div className='numeric'>
                     <label>
                       字体
-                      <select value={layer.font ?? 'sans'} onChange={e => patch({ font: e.currentTarget.value as 'sans' | 'serif' | 'mono' })}>
+                      <NativeSelect value={layer.font ?? 'sans'} onChange={e => patch({ font: e.currentTarget.value as 'sans' | 'serif' | 'mono' })}>
                         <option value='sans'>无衬线</option>
                         <option value='serif'>衬线</option>
                         <option value='mono'>等宽</option>
-                      </select>
+                      </NativeSelect>
                     </label>
                     <label style={{ alignSelf: 'end', paddingBottom: 6 }}>
-                      <input type='checkbox' checked={layer.bold} onInput={e => patch({ bold: e.currentTarget.checked })} /> 粗体
+                      <Checkbox checked={layer.bold} onInput={e => patch({ bold: e.currentTarget.checked })} /> 粗体
                     </label>
                   </div>
                 </>
               ) : (
                 <>
-                  <button
+                  <Button
                     onClick={() => {
                       const background = { ...layer, x: 0, y: 0, width, height, radius: 0, ...(layer.type === 'image' ? { fit: 'cover' as const } : {}) };
                       commit({ ...canvas, layers: [background, ...layers.filter((_, i) => i !== selected)] });
@@ -413,15 +462,15 @@ export function Designer({
                     }}
                   >
                     铺满并设为背景
-                  </button>
+                  </Button>
                   <Numeric title='圆角' value={layer.radius} max={1000} onChange={radius => patch({ radius })} />
                   {layer.type === 'image' && (
                     <label>
                       适配
-                      <select value={layer.fit} onChange={e => patch({ fit: e.currentTarget.value as 'cover' | 'contain' })}>
+                      <NativeSelect value={layer.fit} onChange={e => patch({ fit: e.currentTarget.value as 'cover' | 'contain' })}>
                         <option value='contain'>完整显示</option>
                         <option value='cover'>铺满裁剪</option>
-                      </select>
+                      </NativeSelect>
                     </label>
                   )}
                 </>
@@ -439,33 +488,35 @@ export function Designer({
                 ))}
               </div>
               <div className='actions'>
-                <button disabled={selected >= layers.length - 1} onClick={() => move(1)}>
-                  上移
-                </button>
-                <button disabled={!selected} onClick={() => move(-1)}>
-                  下移
-                </button>
-                <button
+                <ButtonGroup label='图层顺序'>
+                  <Button disabled={selected >= layers.length - 1} onClick={() => move(1)}>
+                    上移
+                  </Button>
+                  <Button disabled={!selected} onClick={() => move(-1)}>
+                    下移
+                  </Button>
+                </ButtonGroup>
+                <Button
                   disabled={layers.length >= 40 || (layer.type === 'image' && layers.filter(l => l.type === 'image').length >= 6)}
                   onClick={() => add({ ...layer, x: layer.x + 15, y: layer.y + 15 })}
                 >
                   复制
-                </button>
-                <button
-                  className='danger'
+                </Button>
+                <Button
+                  variant='destructive'
                   onClick={() => {
                     commit({ ...canvas, layers: layers.filter((_, i) => i !== selected) });
                     choose(selected - 1);
                   }}
                 >
                   删除
-                </button>
+                </Button>
               </div>
             </section>
           )}
-          <SampleFields values={values} update={sample} />
+          {layer?.type !== 'text' && <SampleFields values={values} sample={sample} />}
         </aside>
       </div>
-    </dialog>
+    </DialogSurface>
   );
 }

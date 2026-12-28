@@ -321,6 +321,15 @@ test('editor preview and actual PNG reply use the same layout, assets and ordere
   assert.equal(nodes[3].value, 'https://example.com/banner.png');
   assert.equal(calls, 1);
   assert.equal((await send('/旧版'))[0].value, '{{user.name}}');
+  const bubbles = [{ type: 'text', text: '第一条' }, { type: 'text', text: '第二条 {{user.name}}', newBubble: true }, { type: 'mention' }];
+  await request('rules', [legacy, { ...rule, blocks: bubbles }]);
+  assert.deepEqual((await request()).rules[1].blocks, bubbles);
+  assert.equal((await send('/菜单'))[0].value, '第一条');
+  assert.deepEqual(
+    result.at(-1).map(x => x.value),
+    ['第二条 小明', 'u']
+  );
+  await request('rules', [legacy, rule]);
   app.un();
   assert.equal((await send('/菜单'))[1].value, '— / 小明');
   assert.equal(calls, 1);
@@ -376,9 +385,39 @@ const policy = {
   bots: [],
   platforms: []
 };
-const sim = (text, options = {}) =>
-  request('simulate', { text, userId: 'guest', userName: '访客', botId: 'b', platform: 'qq-bot', scope: 'group', channelId: 'g', ...options });
-test('custom permission covers aliases, help visibility, scope, actor, mention, platform and session limits', async () => {
+let messageNumber = 0;
+async function dispatch(text, { userId = 'guest', scope = 'group', mention = false, channelId = 'g', botId = 'b', platform = 'qq-bot' } = {}) {
+  const calls = [];
+  setDirectSend(envelope => {
+    calls.push(envelope.payload.input.params.format[0].value);
+    queueMicrotask(() => {
+      clearTimeout(actionRequestTimeouts.get(envelope.id));
+      actionRequestTimeouts.delete(envelope.id);
+      actionRequestResolves.get(envelope.id)?.([{ code: 2000, data: {} }]);
+      actionRequestResolves.delete(envelope.id);
+    });
+    return true;
+  });
+
+  try {
+    onProcessor(scope === 'private' ? 'private.message.create' : 'message.create', {
+      MessageId: 'permission-' + ++messageNumber,
+      Platform: platform,
+      BotId: botId,
+      UserId: userId,
+      UserName: '访客',
+      MessageText: text,
+      IsAtMe: mention,
+      ChannelId: channelId,
+      Target: { scope, targetId: scope === 'private' ? userId : channelId }
+    });
+    await wait(40);
+    return calls;
+  } finally {
+    setDirectSend(null);
+  }
+}
+test('custom permission covers aliases, help visibility, scope, actor, mention, platform and bot', async () => {
   await request();
   const rule = {
     trigger: '/限制',
@@ -412,29 +451,27 @@ test('custom permission covers aliases, help visibility, scope, actor, mention, 
     [{ botId: 'c' }, '机器人不在'],
     [{ platform: 'other' }, '平台不在']
   ]) {
-    const result = await sim('/别名', { ...ok, ...opts });
-    assert.equal(result.messages.length, 0);
-    assert.match(result.trace.summary, new RegExp(reason));
+    assert.deepEqual(await dispatch('/别名', { ...ok, ...opts }), [], reason);
   }
-  assert.equal((await sim('/别名', { ...ok, scope: 'channel' })).trace.scope, '频道');
-  const allowed = await sim('/别名', ok);
-  assert.equal(allowed.messages[0][0].value, '收到 访客');
-  assert.equal(allowed.trace.delivered, true);
-  assert.doesNotMatch((await sim('/帮助')).messages[0][0].value, /限制/);
-  assert.match((await sim('/帮助', ok)).messages[0][0].value, /限制/);
+  assert.deepEqual(await dispatch('/别名', ok), ['收到 访客']);
+  assert.doesNotMatch((await dispatch('/帮助'))[0], /限制/);
+  assert.match((await dispatch('/帮助', ok))[0], /限制/);
+  const menu = { ...help, help: false, automatic: false, aliases: ['/help'], blocks: [{ type: 'text', text: '目录\n{{help.commands}}' }] };
+  await request('rules', [rule, menu]);
+  assert.doesNotMatch((await dispatch('/help'))[0], /限制|\/帮助/);
+  const directory = (await dispatch('/帮助', ok))[0];
+  assert.match(directory, /目录\n.*限制/);
+  assert.doesNotMatch(directory, /\/帮助/);
   await request('rules', [{ ...rule, permission: { ...policy, master: true } }]);
-  assert.match((await sim('/别名')).trace.summary, /主人/);
+  assert.deepEqual(await dispatch('/别名'), []);
   await request('rules', [{ ...rule, permission: { ...policy, users: 'wrong' } }], 400);
-  await request('simulate', {}, 401, 'bad');
-  await request('traces', {}, 401, 'bad');
-  await request('config', { 'processor.repeated_user_time': 1000 });
-  const first = await sim('/missing');
-  assert.match(first.trace.summary, /没有处理器/);
-  const fast = await sim('/missing', { session: first.session });
-  assert.match(fast.trace.summary, /过于频繁/);
-  await request('config', { 'processor.repeated_user_time': 0 });
 });
-test('DSL and legacy policy, simulation isolation, actual plugin dispatch and trace privacy', async t => {
+test('console excludes removed debugging endpoints', async () => {
+  assert.equal('testPlugins' in (await request()), false);
+  await request('simulate', {}, 400);
+  await request('traces', {}, 400);
+});
+test('DSL and legacy permissions control plugin dispatch', async t => {
   const { useMessage, Format } = await import('alemonjs');
   let hits = 0;
   const app = new ChildrenApp('alpha');
@@ -451,77 +488,34 @@ test('DSL and legacy policy, simulation isolation, actual plugin dispatch and tr
   };
   app.register({ responseRouter: { current: [...routes.define.current, raw] } });
   app.on();
-  const prev = process.env.ALEMONJS_CONSOLE_SIMULATE_APPS;
-  t.after(() => {
-    app.un();
-    if (prev === undefined) delete process.env.ALEMONJS_CONSOLE_SIMULATE_APPS;
-    else process.env.ALEMONJS_CONSOLE_SIMULATE_APPS = prev;
-  });
-  delete process.env.ALEMONJS_CONSOLE_SIMULATE_APPS;
-  let view = await request();
+  t.after(() => app.un());
+  const view = await request();
   const dsl = view.commands.find(c => c.trigger === '/查看').id;
   const legacy = view.commands.find(c => c.trigger === '/原始').id;
-  const checkOnly = await sim('/查看', { execute: true });
-  assert.match(checkOnly.trace.summary, /未执行业务/);
-  assert.equal(hits, 0);
-  process.env.ALEMONJS_CONSOLE_SIMULATE_APPS = 'alpha';
   await request('permission', { id: dsl, permission: { ...policy, users: ['u'] } });
   await request('permission', { id: legacy, permission: { ...policy, enabled: false } });
-  assert.match((await sim('/原始', { execute: true })).trace.summary, /已禁用/);
-  assert.match((await sim('!查看', { execute: true })).trace.summary, /允许名单/);
+
+  await dispatch('/原始');
+  await dispatch('/查看');
   assert.equal(hits, 0);
-  const sent = await sim('/查看', { userId: 'u', execute: true });
-  assert.equal(sent.messages[0]?.[0]?.value, '已查看', JSON.stringify(sent.trace));
+  assert.deepEqual(await dispatch('/查看', { userId: 'u' }), ['已查看']);
   assert.equal(hits, 1);
-  await request('traces', { action: 'start' });
-  const live = (text, id) =>
-    onProcessor('message.create', {
-      MessageId: id,
-      Platform: 'qq-bot',
-      BotId: 'b',
-      UserId: 'guest',
-      MessageText: text,
-      Target: { scope: 'group', targetId: 'g' }
-    });
-  live('/查看 不要保留的原文', 'blocked-live');
-  live('/原始', 'blocked-raw');
-  await wait(60);
-  assert.equal(hits, 1);
-  const traces = await request('traces', {});
-  assert.equal(traces.traces.length, 2);
-  assert(traces.traces.every(t => t.steps.some(s => s.app === 'alpha' && s.kind === 'deny')));
-  assert(!JSON.stringify(traces).includes('不要保留的原文'));
-  await request('traces', { action: 'stop' });
-  await request('traces', { action: 'clear' });
   await request('permission', { id: legacy, permission: null });
-  const consumed = await sim('/原始', { execute: true });
-  assert.match(consumed.trace.summary, /未发送消息/);
+  await dispatch('/原始');
   assert.equal(hits, 2);
   await request('permission', { id: dsl, permission: null });
-  setDirectSend(envelope => {
-    queueMicrotask(() => {
-      clearTimeout(actionRequestTimeouts.get(envelope.id));
-      actionRequestTimeouts.delete(envelope.id);
-      actionRequestResolves.get(envelope.id)?.([{ code: 4000, message: 'private-platform-error' }]);
-      actionRequestResolves.delete(envelope.id);
-    });
-    return true;
-  });
-  t.after(() => setDirectSend(null));
-  await request('traces', { action: 'start' });
-  live('/查看', 'failed-live');
-  await wait(80);
-  const failed = await request('traces', { action: 'stop' });
-  assert.equal(failed.traces.length, 1);
-  assert.match(failed.traces[0].summary, /发送失败.*4000/);
-  live('/无记录', 'after-stop');
-  await wait(40);
-  assert.equal((await request('traces', {})).traces.length, 1);
-  assert.equal((await request('traces', { action: 'clear' })).traces.length, 0);
-  assert(!JSON.stringify(failed).includes('private-platform-error'));
 });
 
-test('workflow preview, message dispatch, branches, safe history and timer deduplication', async t => {
+async function postFlow(id, payload = {}) {
+  const { secret } = await request('rotate-hook', { id });
+  const response = await fetch(base + 'api/console/hooks/' + id, {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + secret, 'Content-Type': 'application/json' },
+    body: JSON.stringify(payload)
+  });
+  assert.equal(response.status, 202);
+}
+test('workflow preview, webhook dispatch, branches, safe history and timer deduplication', async t => {
   const { tickFlows } = await import('../lib/application/runtime/console/workflow.js');
   const calls = [],
     sent = [];
@@ -532,8 +526,7 @@ test('workflow preview, message dispatch, branches, safe history and timer dedup
     scope: 'group',
     targetId: 'g',
     userId: 'guest',
-    userName: '小柠檬',
-    text: '/温度',
+    body: '{}',
     date: '2026-01-05T09:15',
     mention: false
   };
@@ -574,22 +567,21 @@ test('workflow preview, message dispatch, branches, safe history and timer dedup
     id: 'weather',
     enabled: false,
     name: '天气',
-    trigger: { kind: 'message', match: 'prefix', text: '/温度' },
+    trigger: { kind: 'webhook', target: { platform: 'qq-bot', scope: 'group', botId: 'b', targetId: 'g' } },
     steps: [action, { kind: 'if', field: 'result', operator: 'gt', value: '20', yes: [send('热 {{result}}')], no: [send('冷 {{result}}')] }]
   };
   const preview = async (w = flow, options = {}) => request('flow-preview', { flow: w, sample: { ...sample, ...options } });
   const mock = await request('flow-preview', { flow, sample, examples: { 'weather:temperature': '12' } });
   assert.match(mock.steps[4].detail, /冷 12/);
   const variable = { ...action, action: 'plugin:weather:location', input: '' };
-  const lookup = await preview({ ...flow, steps: [variable, send('{{result}}')] });
-  assert.match(lookup.steps[2].detail, /模拟位置/);
+  await request('flow-preview', { flow: { ...flow, steps: [variable] }, sample }, 400);
+  assert(!view.actions.some(a => a.id === variable.action));
   const report = await preview();
   assert.deepEqual(
     report.steps.map(s => s.status),
     ['ok', 'ok', 'ok', 'ok', 'skip']
   );
   assert.match(report.steps[3].detail, /热 30/);
-  assert.equal((await preview(flow, { text: '其他' })).status, 'skipped');
   const bad = await preview({ ...flow, steps: [{ ...action, action: 'missing' }, send('不得执行')] });
   assert.deepEqual(
     bad.steps.map(s => s.status),
@@ -623,15 +615,15 @@ test('workflow preview, message dispatch, branches, safe history and timer dedup
   await wait(45);
   assert.equal(calls.length + sent.length, 0);
   await request('workflows', [{ ...timer, steps: [variable] }], 400);
-  await request('workflows', [{ ...flow, enabled: true, steps: [variable, { ...action, input: '位置 {{result}}' }, flow.steps[1]] }, timer]);
-  await request('traces', { action: 'start' });
+  await request('workflows', [{ ...flow, enabled: true }, timer]);
   live('active');
+  await wait(60);
+  assert.equal(calls.length + sent.length, 0);
+  await postFlow(flow.id);
   await wait(80);
-  assert.deepEqual(calls, [['位置 g', 'message']]);
+  assert.deepEqual(calls, [['位置 g', 'webhook']]);
   assert.equal(sent.length, 1);
   assert.match(JSON.stringify(sent[0].params.format), /冷 16/);
-  const trace = await request('traces', { action: 'stop' });
-  assert(trace.traces.some(r => r.steps.some(s => s.stage === '工作流' && s.app === 'weather')));
   await tickFlows(new Date('2026-01-05T09:14'));
   await Promise.all([tickFlows(new Date(sample.date)), tickFlows(new Date(sample.date))]);
   assert.equal(sent.length, 2);
@@ -648,7 +640,7 @@ test('workflow preview, message dispatch, branches, safe history and timer dedup
   assert.equal(raw(), before);
 });
 
-test('workflow blocks preserve order, typed results and PNG bytes for chat, branches and timers', async t => {
+test('workflow blocks preserve order, typed results and PNG bytes for webhooks, branches and timers', async t => {
   const { tickFlows } = await import('../lib/application/runtime/console/workflow.js');
   const app = new ChildrenApp('cards');
   let calls = 0;
@@ -683,6 +675,11 @@ test('workflow blocks preserve order, typed results and PNG bytes for chat, bran
   });
   const view = await request();
   const asset = view.assets[0];
+  const { validateBlocks } = await import('../lib/application/runtime/console/storage.js');
+  const { composeBlocks } = await import('../lib/application/runtime/console/blocks.js');
+  const embedded = validateBlocks([{ type: 'markdown', items: [{ kind: 'image', url: asset }] }]);
+  const prepared = await composeBlocks(embedded, {}, {});
+  assert.equal(prepared.format.value[0].value[0].media.source.filePath, join(file + '.console', 'assets', asset));
   const action = { kind: 'call', action: 'cards:profile', input: '' };
   const sample = {
     platform: 'qq-bot',
@@ -691,7 +688,7 @@ test('workflow blocks preserve order, typed results and PNG bytes for chat, bran
     targetId: 'g',
     userId: 'guest',
     userName: '小明',
-    text: '/积分卡',
+    body: JSON.stringify({ mention: true, name: '小明' }),
     date: '2026-01-05T10:15',
     mention: true
   };
@@ -720,13 +717,16 @@ test('workflow blocks preserve order, typed results and PNG bytes for chat, bran
     { type: 'image', image: asset },
     { type: 'text', text: '结束' }
   ];
-  const rich = { kind: 'send', blocks: [{ type: 'mention' }, ...parts] };
+  const rich = { kind: 'send', blocks: [{ type: 'mention', userId: 'guest' }, ...parts] };
   const w = {
     id: 'card',
     name: '积分卡',
     enabled: true,
-    trigger: { kind: 'message', text: '/积分卡', match: 'exact' },
-    steps: [action, { kind: 'if', field: 'mention', operator: 'eq', value: 'true', yes: [rich], no: [{ kind: 'send', text: '旧节点 {{userName}}' }] }]
+    trigger: { kind: 'webhook', target: { platform: 'qq-bot', scope: 'group', botId: 'b', targetId: 'g' } },
+    steps: [
+      action,
+      { kind: 'if', field: 'payload.mention', operator: 'eq', value: 'true', yes: [rich], no: [{ kind: 'send', text: '旧节点 {{payload.name}}' }] }
+    ]
   };
   const timer = {
     ...w,
@@ -735,7 +735,7 @@ test('workflow blocks preserve order, typed results and PNG bytes for chat, bran
     steps: [action, { kind: 'send', blocks: parts }]
   };
   const preview = (flow, examples = {}, overrides = {}) => request('flow-preview', { flow, sample: { ...sample, ...overrides }, examples });
-  await request('workflows', [{ ...timer, steps: [rich] }], 400);
+  await request('workflows', [{ ...timer, steps: [{ kind: 'send', blocks: [{ type: 'mention' }] }] }], 400);
   await request('workflows', [{ ...w, steps: [{ kind: 'send', blocks: [{ type: 'image', image: 'invalid' }] }] }], 400);
   await request('workflows', [{ ...w, steps: [{ kind: 'send', blocks: Array(4).fill(parts[1]) }] }], 400);
   const saved = await request('workflows', [w, timer]);
@@ -753,7 +753,7 @@ test('workflow blocks preserve order, typed results and PNG bytes for chat, bran
   const updated = (await preview(w, { 'cards:profile': JSON.stringify({ ...output, score: 2680 }) })).steps[3].parts;
   assert.match(updated[1].value, /2680/);
   assert.ok(updated[2].value !== png);
-  const skipped = await preview(w, {}, { mention: false });
+  const skipped = await preview(w, {}, { body: JSON.stringify({ mention: false, name: '小明' }) });
   assert(!skipped.steps[3].parts);
   assert.match(skipped.steps[4].detail, /旧节点 小明/);
   const scheduled = (await preview(timer)).steps[2].parts;
@@ -766,16 +766,7 @@ test('workflow blocks preserve order, typed results and PNG bytes for chat, bran
   assert.equal(design.status, 200);
   assert.ok(Buffer.from(await design.arrayBuffer()).toString('base64') === png);
   assert.equal(calls + sent.length, 0);
-  onProcessor('message.create', {
-    MessageId: 'flow-card',
-    Platform: 'qq-bot',
-    BotId: 'b',
-    UserId: 'guest',
-    UserName: '小明',
-    IsAtMe: true,
-    MessageText: '/积分卡',
-    Target: { scope: 'group', targetId: 'g' }
-  });
+  await postFlow(w.id, JSON.parse(sample.body));
   for (let i = 0; i < 100 && !sent.length; i++) await wait(20);
   assert.deepEqual(
     sent[0]?.map(n => n.type),
@@ -796,7 +787,7 @@ test('workflow blocks preserve order, typed results and PNG bytes for chat, bran
   await request('workflows', []);
 });
 
-test('member flows, avatar rendering, ordered multi-condition branches, delay and scoped webhooks', async t => {
+test('legacy event isolation, ordered multi-condition branches, delay and scoped webhooks', async t => {
   const sent = [];
   t.after(() => setDirectSend(null));
   setDirectSend(envelope => {
@@ -809,67 +800,67 @@ test('member flows, avatar rendering, ordered multi-condition branches, delay an
     });
     return true;
   });
-  const asset = (await request()).assets[0];
-  const sample = {
-    platform: 'qq-bot',
-    userId: 'u',
-    userName: '青柠',
-    targetId: 'room',
-    botId: 'b',
-    scope: 'group',
-    date: '2026-12-25T08:00',
-    mention: false,
-    text: '',
-    avatar: asset
-  };
-  const canvas = {
-    width: 400,
-    height: 200,
-    background: '#ffffff',
-    layers: [
-      { type: 'image', asset: '@avatar', x: 20, y: 30, width: 120, height: 120, fit: 'cover', radius: 60 },
-      { type: 'text', text: '{{member.name}}', x: 160, y: 40, width: 210, height: 90, bold: true, color: '#234123', size: 28, align: 'center' }
-    ]
-  };
-  const rich = {
-    kind: 'send',
-    blocks: [
-      { type: 'text', text: '欢迎 {{userName}}' },
-      { type: 'canvas', canvas }
-    ]
-  };
+  const sample = { date: '2026-12-25T08:00', body: JSON.stringify({ id: 'u' }) };
   const send = text => ({ kind: 'send', text });
   const is = (field, value) => ({ field, operator: 'eq', value });
   const branch = {
     kind: 'if',
-    ...is('userId', 'u'),
+    ...is('payload.id', 'u'),
     mode: 'all',
-    extra: [is('targetId', 'room')],
-    yes: [rich],
-    branches: [{ mode: 'any', rules: [is('userId', 'u'), is('userId', 'x')], then: [send('second')] }],
+    extra: [is('targetId', 'fixed')],
+    yes: [send('first')],
+    branches: [{ mode: 'any', rules: [is('payload.id', 'u'), is('payload.id', 'x')], then: [send('second')] }],
     no: [send('default')]
   };
-  const joinFlow = { id: 'greet', enabled: true, name: '欢迎', trigger: { kind: 'join' }, steps: [branch] };
   const delay = { kind: 'delay', seconds: 1 };
-  const leave = { ...joinFlow, id: 'bye', trigger: { kind: 'leave', channelId: 'general' }, steps: [delay, send('再见 {{member.name}}')] };
   const hook = {
-    ...joinFlow,
     id: 'notify',
+    name: '通知',
+    enabled: true,
     trigger: { kind: 'webhook', target: { platform: 'qq-bot', scope: 'group', botId: 'b', targetId: 'fixed' } },
     steps: [{ kind: 'if', ...is('payload.status', 'ok'), yes: [send('通知 {{payload.text}}')], no: [] }]
   };
+  const legacy = [{ kind: 'message', match: 'exact', text: '/old' }, { kind: 'join' }, { kind: 'leave' }].map(trigger => ({
+    ...hook,
+    id: trigger.kind,
+    trigger,
+    steps: [send('old')]
+  }));
+  for (const flow of legacy) {
+    await request('workflows', [flow], 400);
+    await request('flow-preview', { flow, sample }, 400);
+  }
+  const path = file + '.console/workflows.json';
+  writeFileSync(path, JSON.stringify({ version: 1, flows: [...legacy, hook] }));
+  assert.deepEqual((await request()).workflows, [hook]);
+  await request('workflows', [{ ...hook, id: 'join' }], 400);
   const preview = (flow, options = {}) => request('flow-preview', { flow, sample: { ...sample, ...options } });
-  await request('workflows', [{ ...leave, steps: [{ kind: 'delay', seconds: 0 }] }], 400);
-  await request('workflows', [{ ...joinFlow, steps: [{ ...branch, mode: 'invalid' }] }], 400);
-  await request('workflows', [joinFlow, leave, hook]);
-  const result = await preview(joinFlow);
-  assert.equal(result.steps[2].parts[0].value, '欢迎 青柠');
-  const png = result.steps[2].parts[1].value;
+  await request('workflows', [{ ...hook, steps: [{ kind: 'delay', seconds: 0 }] }], 400);
+  await request('workflows', [{ ...hook, steps: [{ ...branch, mode: 'invalid' }] }], 400);
+  await request('workflows', [hook]);
+  const ordered = await preview({
+    ...hook,
+    steps: [
+      {
+        kind: 'send',
+        blocks: [
+          { type: 'text', text: '第一条' },
+          { type: 'text', text: '第二条', newBubble: true }
+        ]
+      }
+    ]
+  });
+  assert.deepEqual(
+    ordered.steps.filter(step => step.parts).map(step => step.parts[0].value),
+    ['第一条', '第二条']
+  );
+  const branched = { ...hook, steps: [branch] };
+  const result = await preview(branched);
+  assert.match(result.steps[2].detail, /first/);
   assert.equal(result.steps[3].status, 'skip');
-  assert.ok((await preview(joinFlow, { avatar: '' })).steps[2].parts[1].value !== png);
-  assert.match((await preview(joinFlow, { userId: 'x' })).steps[3].detail, /second/);
-  assert.match((await preview(joinFlow, { userId: 'z' })).steps[4].detail, /default/);
-  assert.match((await preview(leave)).steps[1].detail, /跳过实际等待/);
+  assert.match((await preview(branched, { body: JSON.stringify({ id: 'x' }) })).steps[3].detail, /second/);
+  assert.match((await preview(branched, { body: JSON.stringify({ id: 'z' }) })).steps[4].detail, /default/);
+  assert.match((await preview({ ...hook, steps: [delay] })).steps[1].detail, /跳过实际等待/);
   assert.match((await preview(hook, { body: '{"status":"ok","text":"完成"}' })).steps[2].detail, /通知 完成/);
   assert.equal(sent.length, 0);
   const emit = (name, id, fields = {}) =>
@@ -884,24 +875,11 @@ test('member flows, avatar rendering, ordered multi-condition branches, delay an
       SpaceId: 'GROUP:room',
       ...fields
     });
-  const avatar = readFileSync(join(file + '.console', 'assets', asset)).toString('base64');
-  emit('member.add', 'member-1', { UserAvatar: 'data:image/png;base64,' + avatar });
-  for (let i = 0; i < 80 && !sent.length; i++) await wait(20);
-  assert.equal(sent[0]?.target.targetId, 'room');
-  assert.equal(sent[0].params.format[0].value, '欢迎 青柠');
-  assert.ok(sent[0].params.format[1].value === 'base64://' + png);
-  emit('member.remove', 'member-2', { ChannelId: '', SpaceId: 'GUILD:room' });
-  await wait(60);
-  assert.equal(sent.length, 1);
-  assert.equal((await request('flow-history', {}))[0].status, 'waiting');
-  await wait(1030);
-  assert.equal(sent[1]?.target.targetId, 'general');
-  assert.equal(sent[1].params.format[0].value, '再见 青柠');
-  emit('member.remove', 'member-3');
-  await wait(40);
-  await request('workflows', [joinFlow, hook]);
-  await wait(1050);
-  assert.equal(sent.length, 2);
+  emit('member.add', 'member-1');
+  emit('member.remove', 'member-2');
+  emit('message.create', 'old-msg', { MessageText: '/old' });
+  await wait(80);
+  assert.equal(sent.length, 0);
   const post = (key, data = { status: 'ok', text: '完成', targetId: 'untrusted' }) =>
     fetch(base + 'api/console/hooks/notify', {
       method: 'POST',
@@ -915,15 +893,23 @@ test('member flows, avatar rendering, ordered multi-condition branches, delay an
   assert.equal(await post(first.secret, { nested: {} }), 400);
   const second = await request('rotate-hook', { id: 'notify' });
   assert.equal(await post(first.secret), 401);
+  await request('workflows', [{ ...hook, steps: [delay, ...hook.steps] }]);
   assert.equal(await post(second.secret), 202);
   await wait(60);
-  assert.equal(sent[2]?.target.targetId, 'fixed');
-  assert.equal(sent[2].params.format[0].value, '通知 完成');
+  assert.equal((await request('flow-history', {}))[0].status, 'waiting');
+  await request('workflows', [hook]);
+  await wait(1050);
+  assert.equal(sent.length, 0);
+  assert.equal(await post(second.secret), 202);
+  await wait(60);
+  assert.equal(sent[0]?.target.targetId, 'fixed');
+  assert.equal(sent[0].params.format[0].value, '通知 完成');
   assert(!JSON.stringify(await request()).includes(second.secret));
   await request('workflows', [{ ...hook, enabled: false }]);
   assert.equal(await post(second.secret), 403);
   await request('workflows', []);
   assert.equal(await post(second.secret), 401);
+  assert.deepEqual(JSON.parse(readFileSync(path, 'utf8')).flows, legacy);
 });
 
 test('event replies run before plugins and support silent interception', async t => {
@@ -996,6 +982,7 @@ test('metrics and account-scoped social actions use authenticated console endpoi
   await request('metrics', {}, 401, 'invalid');
   const metrics = await request('metrics', {});
   assert(metrics.samples.at(-1).rss > 0);
+  assert.equal(metrics.samples.at(-1).messages, 0);
   const actions = [];
   t.after(() => setDirectSend(null));
   setDirectSend(envelope => {
@@ -1029,6 +1016,48 @@ test('metrics and account-scoped social actions use authenticated console endpoi
   assert.equal(actions.at(-1).input.BotId, '10001');
   assert.equal(actions.at(-1).input.GuildId, '321');
   assert.equal(actions.at(-1).input.params.duration, 60);
+  const direct = { group: '321', confirm: true };
+  await call('sendGroup', {
+    ...direct,
+    blocks: [
+      { type: 'mention', userId: '9' },
+      { type: 'text', text: '欢迎 {{target.id}}', style: 'bold' },
+      { type: 'link', text: '网站', url: 'https://example.org/info' }
+    ]
+  });
+  const sent = actions.at(-1);
+  assert.equal(sent.action, 'message.send.channel');
+  assert.deepEqual(
+    sent.input.params.format.map(x => x.type),
+    ['Mention', 'Text', 'Link']
+  );
+  assert.equal(sent.input.params.format[1].value, '欢迎 321');
+  assert.equal(sent.input.params.format[1].options.style, 'bold');
+  assert.equal(sent.input.params.format[2].options.link, 'https://example.org/info');
+  const length = actions.length;
+  await call('sendGroup', { ...direct, blocks: [{ type: 'mention' }] }, 400);
+  await call('sendUser', { confirm: true, user: '8', blocks: [{ type: 'mention', userId: '9' }] }, 400);
+  await call('sendGroup', { ...direct, blocks: [{ type: 'attachment', url: 'file:///tmp/test' }] }, 400);
+  assert.equal(actions.length, length);
+  await call('sendUser', { user: '8', confirm: true, blocks: [{ type: 'markdown', items: [{ kind: 'mention', userId: '7' }] }] }, 400);
+  for (const kind of ['sender', 'everyone']) await call('sendGroup', { ...direct, blocks: [{ type: 'markdown', items: [{ kind }] }] }, 400);
+  await call('sendUser', { user: '8', confirm: true, blocks: [{ type: 'markdown', text: '**你好**' }] });
+  assert.equal(actions.at(-1).action, 'message.send.user');
+  assert.equal(actions.at(-1).input.params.format[0].type, 'MarkdownOriginal');
+  await call('sendUser', { user: '8', confirm: true, value: '旧版文字' });
+  assert.equal(actions.at(-1).input.params.format[0].value, '旧版文字');
+  await call('sendGroup', {
+    ...direct,
+    blocks: [
+      { type: 'text', text: 'A' },
+      { type: 'text', text: 'B', newBubble: true },
+      { type: 'mention', userId: '9' }
+    ]
+  });
+  assert.deepEqual(
+    actions.slice(-2).map(x => x.input.params.format.map(p => p.value)),
+    [['A'], ['B', '9']]
+  );
   const [record] = await call('requests');
   assert(!JSON.stringify(record).includes('private-request-1'));
   await call('decide', { id: record.id, confirm: true, value: false });
@@ -1094,23 +1123,167 @@ test(
   }
 );
 
-test('console conversation honors event interception without contacting the platform', async t => {
-  let outgoing = 0;
-  setDirectSend(() => {
-    outgoing++;
-    return false;
-  });
-  t.after(() => setDirectSend(null));
+test('message interception controls forwarding to custom commands', async () => {
   await request();
   await request('rules', [{ trigger: '/帮助', aliases: [], text: '菜单', image: '', enabled: true, help: true, automatic: false }]);
   const rule = { event: 'message.create', enabled: true, forward: false, blocks: [{ type: 'text', text: '接管 {{user.name}}' }] };
   await request('event-reply', rule);
-  assert.equal((await sim('/帮助')).messages[0][0].value, '接管 访客');
+
+  assert.deepEqual(await dispatch('/帮助'), ['接管 访客']);
   await request('event-reply', { ...rule, forward: true });
-  assert.equal((await sim('/帮助')).messages.length, 2);
+  assert.deepEqual(await dispatch('/帮助'), ['接管 访客', '菜单']);
   await request('event-reply', { ...rule, blocks: [] });
-  assert.equal((await sim('/帮助')).messages.length, 0);
+  assert.deepEqual(await dispatch('/帮助'), []);
   await request('event-reply', { ...rule, enabled: false });
-  assert.equal((await sim('/帮助')).messages.length, 1);
-  assert.equal(outgoing, 0);
+  assert.deepEqual(await dispatch('/帮助'), ['菜单']);
+});
+
+test('console Format segments validate, preview and send in the same order', async () => {
+  const { validateBlocks } = await import('../lib/application/runtime/console/storage.js');
+  const { composeBlocks } = await import('../lib/application/runtime/console/blocks.js');
+  const { Format } = await import('alemonjs');
+  const url = 'https://example.org/resource';
+  const input = [
+    { type: 'text', style: 'italic', text: '欢迎' },
+    { type: 'mention' },
+    { type: 'link', text: '{{name}}', url },
+    { type: 'markdown', text: '# {{name}}' },
+    {
+      type: 'buttons',
+      items: [
+        { kind: 'command', label: '帮助', value: '/help' },
+        { kind: 'link', label: '网站', value: url }
+      ]
+    },
+    { type: 'select', customId: 'region', placeholder: '区域', items: [{ label: '广州', value: 'gz' }] },
+    { type: 'embed', title: '卡片', text: '{{name}}' },
+    { type: 'audio', url },
+    { type: 'video', url },
+    { type: 'attachment', url }
+  ];
+  const values = { name: '小柠檬' };
+  const blocks = validateBlocks(input);
+  assert.deepEqual(blocks, input);
+  const { format } = await composeBlocks(blocks, values, { userId: '7' });
+  assert.deepEqual(
+    format.value.map(x => x.type),
+    ['Text', 'Mention', 'Link', 'MarkdownOriginal', 'BT.group', 'Select', 'Embed', 'Audio', 'Video', 'Attachment']
+  );
+  assert.equal(format.value[2].value, values.name);
+  assert.equal(format.value[3].value, '# 小柠檬');
+  assert.equal(format.value[4].value[0].type, 'BT.row');
+  assert.deepEqual(
+    format.value[4].value[0].value.map(button => [button.type, button.value, button.options.type, button.options.data]),
+    [
+      ['Button', '帮助', 'command', '/help'],
+      ['Button', '网站', 'link', url]
+    ]
+  );
+  const multi = validateBlocks([{ ...input[4], rowSizes: [1, 1] }]);
+  const output = await composeBlocks(multi, values, {});
+  assert.equal(output.format.value.length, 1);
+  assert.deepEqual(
+    output.format.value[0].value.map(row => row.value.map(button => button.options.data)),
+    [['/help'], [url]]
+  );
+  for (const rowSizes of [[2, 0], [1], [1, 2], [], [0.5, 1.5], null]) assert.throws(() => validateBlocks([{ ...input[4], rowSizes }]));
+  assert.deepEqual(format.value[5].value, input[5].items);
+  assert.equal(format.value[5].options.customId, 'region');
+  assert.equal(format.value[6].value.description, values.name);
+  const preview = await composeBlocks(blocks, values, { userId: '7', preview: { remaining: 1024 } });
+  assert.equal(preview.parts.length, blocks.length);
+  assert.equal(preview.format.value.length, 0);
+  assert.equal(Format.create().addLink('legacy', { style: 'bold' }).value[0].type, 'Text');
+  for (const invalid of [
+    { type: 'text', text: 'x', style: 'bad' },
+    { type: 'mention', userId: 'all' },
+    { type: 'link', text: 'x', url: 'javascript:void(0)' },
+    { type: 'buttons', items: [] },
+    { type: 'buttons', items: Array(6).fill(input[4].items[0]) },
+    { type: 'button', label: '不允许的顶层按钮', value: '/help' },
+    { ...input[5], items: [...input[5].items, ...input[5].items] }
+  ]) {
+    assert.throws(() => validateBlocks([invalid]));
+  }
+});
+
+test('structured Markdown preserves order, resolves variables, validates targets and never expands a missing sender to everyone', async () => {
+  const { validateBlocks } = await import('../lib/application/runtime/console/storage.js');
+  const { composeBlocks } = await import('../lib/application/runtime/console/blocks.js');
+  const { resolveValues } = await import('../lib/application/runtime/console/variables.js');
+  const url = 'https://example.org/resource';
+  const items = [
+    { kind: 'title', text: '标题' },
+    { kind: 'subtitle', text: '副标题' },
+    { kind: 'text', text: '欢迎 {{user.name}}' },
+    { kind: 'sender' },
+    { kind: 'mention', userId: '42' },
+    { kind: 'newline' },
+    { kind: 'bold', text: '{{help.commands}}' },
+    { kind: 'italic', text: '斜体' },
+    { kind: 'strike', text: '删除线' },
+    { kind: 'link', text: '查看', url },
+    { kind: 'image', url },
+    { kind: 'list', text: '一\n二' },
+    { kind: 'quote', text: '引用' },
+    { kind: 'code', text: 'code' },
+    { kind: 'divider' },
+    { kind: 'button', text: '帮助', command: '/help' },
+    { kind: 'raw', text: '**end**' },
+    { kind: 'everyone' }
+  ];
+  const blocks = validateBlocks([{ type: 'markdown', items }]);
+  const values = await resolveValues(blocks, { UserName: '小明' }, () => '/目录');
+  const { format } = await composeBlocks(blocks, values, { userId: '7' });
+  assert.equal(format.value.length, 1);
+  const [md] = format.value;
+  assert.equal(md.type, 'Markdown');
+  assert.deepEqual(
+    md.value.map(i => i.type),
+    [
+      'title',
+      'subtitle',
+      'text',
+      'mention',
+      'mention',
+      'newline',
+      'bold',
+      'italic',
+      'strikethrough',
+      'link',
+      'image',
+      'list',
+      'blockquote',
+      'code',
+      'divider',
+      'button',
+      'content',
+      'mention'
+    ].map(k => 'MD.' + k)
+  );
+  assert.equal(md.value[2].value, '欢迎 小明');
+  assert.deepEqual(
+    md.value.filter(x => x.type === 'MD.mention').map(x => x.value),
+    ['7', '42', 'everyone']
+  );
+  assert.equal(md.value[6].value, '/目录');
+  assert.equal(md.value[15].options.data, '/help');
+  const preview = await composeBlocks(blocks, values, { preview: { remaining: 1024 }, userId: '7' });
+  assert.deepEqual(
+    preview.parts.filter(p => p.type === 'mention').map(p => p.value),
+    ['7', '42', '所有人']
+  );
+  const safe = await composeBlocks([{ type: 'markdown', items: [{ kind: 'sender' }, { kind: 'text', text: '@昵称' }] }], {}, {});
+  assert.deepEqual(safe.format.value[0].value, [{ type: 'MD.text', value: '@昵称' }]);
+  for (const invalid of [
+    [],
+    Array(33).fill({ kind: 'newline' }),
+    [{ kind: 'mention', userId: 'everyone' }],
+    [{ kind: 'mention', userId: 'x"' }],
+    [{ kind: 'image', url: 'file:///x' }],
+    [{ kind: 'button', text: 'bad', command: '' }],
+    [{ kind: 'unknown' }]
+  ]) {
+    assert.throws(() => validateBlocks([{ type: 'markdown', items: invalid }]));
+  }
 });

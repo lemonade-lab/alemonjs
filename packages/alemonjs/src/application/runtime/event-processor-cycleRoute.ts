@@ -1,6 +1,4 @@
 import { commandId, denied } from './console/permission.js';
-import { step, simulation } from './console/diagnostics.js';
-import { withAppContext } from './app-context.js';
 import { trackRuntimeTask } from '../../common/runtime-scope.js';
 import { Next, Events, EventKeys, ResponseRoute } from '../../types/index.js';
 import { EventMessageText } from '../../common/variable.js';
@@ -123,10 +121,7 @@ export const createRouteProcessChildren = <T extends EventKeys>(
         return;
       }
 
-      const label = middleware ? '中间件路由' : '应用路由';
-
       if (node.platform && ![node.platform].flat().includes(valueEvent.Platform)) {
-        step(valueEvent, label, '平台不匹配', node.appName, 'skip');
         void trackRuntimeTask(nextNode());
 
         return;
@@ -137,7 +132,6 @@ export const createRouteProcessChildren = <T extends EventKeys>(
         const selects = Array.isArray(node.selects) ? node.selects : [node.selects];
 
         if (!selects.includes(select)) {
-          step(valueEvent, label, '事件类型不匹配', node.appName, 'skip');
           void trackRuntimeTask(nextNode());
 
           return;
@@ -151,7 +145,6 @@ export const createRouteProcessChildren = <T extends EventKeys>(
         // 精确匹配（最快，O(1) 字符串比较）
         if (node.exact !== undefined) {
           if (text !== node.exact) {
-            step(valueEvent, label, '精确匹配未命中', node.appName, 'skip');
             void trackRuntimeTask(nextNode());
 
             return;
@@ -161,7 +154,6 @@ export const createRouteProcessChildren = <T extends EventKeys>(
         // 前缀匹配（快，O(n) startsWith）
         if (node.prefix !== undefined) {
           if (!text.startsWith(node.prefix)) {
-            step(valueEvent, label, '前缀不匹配', node.appName, 'skip');
             void trackRuntimeTask(nextNode());
 
             return;
@@ -171,7 +163,6 @@ export const createRouteProcessChildren = <T extends EventKeys>(
         // 正则匹配（使用缓存，避免每条消息重编译）
         if (node.regular) {
           if (!getCachedRegExp(node.regular).test(text)) {
-            step(valueEvent, label, '正则不匹配', node.appName, 'skip');
             void trackRuntimeTask(nextNode());
 
             return;
@@ -184,7 +175,6 @@ export const createRouteProcessChildren = <T extends EventKeys>(
       if (pattern && !middleware) {
         const kind = node.exact !== undefined ? 'exact' : node.prefix !== undefined ? 'prefix' : 'regular';
 
-        step(valueEvent, label, '匹配 ' + pattern, node.appName);
         if (denied(valueEvent, node.appName, commandId(node.appName, kind, pattern))) {
           void trackRuntimeTask(nextNode());
 
@@ -211,39 +201,6 @@ export const createRouteProcessChildren = <T extends EventKeys>(
         return;
       }
 
-      const test = simulation.getStore();
-
-      if (test && !test.execute.has(node.appName)) {
-        const probe = node[Symbol.for('alemonjs.console.probe')];
-
-        if (probe) {
-          const match = withAppContext(node.appName, () => probe(valueEvent));
-
-          if (match.matched) {
-            const path = match.route.config.path;
-
-            if (middleware || !denied(valueEvent, node.appName, commandId(node.appName, 'dsl', path))) {
-              step(
-                valueEvent,
-                label,
-                match.validation.valid ? '命中 ' + path + '，仅检查路由，未执行业务' : '命中 ' + path + '，指令参数校验失败',
-                node.appName,
-                match.validation.valid ? 'probe' : 'deny'
-              );
-            }
-          } else {
-            step(valueEvent, label, '指令或前缀不匹配', node.appName, 'skip');
-          }
-        } else if (pattern) {
-          step(valueEvent, label, '命中 ' + pattern + '，仅检查路由，未执行业务', node.appName, 'probe');
-        } else {
-          step(valueEvent, label, '跳过未开放模拟的处理器', node.appName, 'skip');
-        }
-        void trackRuntimeTask(nextNode());
-
-        return;
-      }
-      step(valueEvent, label, '准备加载处理器', node.appName);
       // 叶子节点 → 从链表收集全部 handler 并执行
       try {
         const allHandlers = collectHandlers(currentNode);
@@ -278,7 +235,6 @@ export const createRouteProcessChildren = <T extends EventKeys>(
           }
         );
       } catch (err) {
-        step(valueEvent, label, '路由加载失败', node.appName, 'error');
         const shouldContinue =
           typeof node.appName === 'string'
             ? await dispatchEventError({

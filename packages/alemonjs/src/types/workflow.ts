@@ -19,11 +19,7 @@ export type WorkflowAction = {
   example: WorkflowOutput;
   run: (input: string, context: Readonly<WorkflowContext>, signal: AbortSignal) => WorkflowOutput | Promise<WorkflowOutput>;
 };
-export type Trigger =
-  | { kind: 'message'; match: 'exact' | 'prefix' | 'contains'; text: string }
-  | { kind: 'join' | 'leave'; channelId?: string }
-  | { kind: 'webhook'; target: Destination }
-  | { kind: 'timer'; at: string; days: number[]; target: Destination };
+export type Trigger = { kind: 'webhook'; target: Destination } | { kind: 'timer'; at: string; days: number[]; target: Destination };
 export type Operation =
   | { kind: 'delay'; seconds: number }
   | { kind: 'send'; text?: string; blocks?: ReplyBlock[] }
@@ -49,13 +45,4 @@ export type FlowReport = {
   status: 'waiting' | 'success' | 'skipped' | 'failed';
   steps: { parts?: FlowPart[]; title: string; status: 'ok' | 'skip' | 'error'; detail: string; ms: number }[];
 };
-export type FlowSample = Destination & {
-  avatar?: string;
-  guildId?: string;
-  body?: string;
-  userId: string;
-  userName: string;
-  text: string;
-  mention: boolean;
-  date: string;
-};
+export type FlowSample = { body?: string; date: string };

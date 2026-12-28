@@ -631,18 +631,13 @@ export class Format {
     return this;
   }
 
-  /**
-   * 添加链接
-   * @deprecated 废弃，这个应该是md语法里的
-   */
-  addLink(val: DataLink['value'], options?: DataText['options']): this {
-    this.#data.push({
-      type: 'Text',
-      value: val,
-      options
-    });
-
-    return this;
+  /** Explicit link targets produce Link segments. Keep the original text overload for existing callers. */
+  addLink(val: DataLink['value'], options?: DataText['options'] | DataLink['options']): this {
+    if (options && 'link' in options) {
+      this.#data.push({ type: 'Link', value: val, options });
+      return this;
+    }
+    return this.addText(val, options as DataText['options']);
   }
 
   /**

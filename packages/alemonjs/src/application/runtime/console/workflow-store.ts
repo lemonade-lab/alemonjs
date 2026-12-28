@@ -1,6 +1,6 @@
+import { invalidMention } from './bubbles.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { providers } from './variables.js';
 import type { Predicate, WorkflowAction, Workflow, Operation, Destination, Condition } from '../../../types/workflow.js';
 import { atomic, check, home, ConsoleError, validateBlocks } from './storage.js';
 import { listChildrenApps, isRuntimeAppEventReady } from '../store.js';
@@ -23,11 +23,8 @@ export function outputText(value: unknown): string {
   return JSON.stringify(value);
 }
 export function capabilities() {
-  const entries: { id: string; app: string; title: string; example: string; action?: WorkflowAction }[] = [];
+  const entries: { id: string; app: string; title: string; example: string; action: WorkflowAction }[] = [];
 
-  for (const [id, { app, provider }] of providers()) {
-    entries.push({ id, app, title: '读取变量 · ' + provider.title, example: String(provider.example).slice(0, 2000) });
-  }
   for (const child of listChildrenApps()) {
     if (!isRuntimeAppEventReady(child.name)) {
       continue;
@@ -71,16 +68,11 @@ export function validateFlow(w: Workflow): Workflow {
   const name = field(w.name, '任务名称', 60).trim();
   const t = w.trigger;
 
-  check(['message', 'join', 'leave', 'webhook', 'timer'].includes(t?.kind), '请选择触发方式');
+  check(t?.kind === 'webhook' || t?.kind === 'timer', '工作流仅支持 Webhook 或定时触发');
   let trigger: Workflow['trigger'];
 
-  if (t.kind === 'message') {
-    check(['exact', 'prefix', 'contains'].includes(t.match), '未知消息匹配方式');
-    trigger = { kind: t.kind, match: t.match, text: field(t.text, '触发词', 200).trim() };
-  } else if (t.kind === 'webhook') {
+  if (t.kind === 'webhook') {
     trigger = { kind: t.kind, target: destination(t.target) };
-  } else if (t.kind !== 'timer') {
-    trigger = { kind: t.kind, channelId: field(t.channelId ?? '', '默认频道', 128, true).trim() };
   } else {
     check(typeof t.at === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(t.at), '请选择定时时间');
     check(Array.isArray(t.days) && t.days.length > 0 && t.days.length <= 7 && t.days.every(d => Number.isInteger(d) && d >= 0 && d <= 6), '请选择执行日');
@@ -98,7 +90,10 @@ export function validateFlow(w: Workflow): Workflow {
       if (o.blocks !== undefined) {
         const blocks = validateBlocks(o.blocks);
 
-        check(!['timer', 'webhook'].includes(trigger.kind) || !blocks.some(b => b.type === 'mention'), '此触发器没有发送者，请移除 @发送者');
+        check(
+          !blocks.some(b => invalidMention(b, trigger.target.scope === 'c2c' || trigger.target.scope === 'direct')),
+          '工作流群消息只能提及指定用户，私信不支持提及'
+        );
 
         return { kind: o.kind, blocks };
       }
@@ -163,10 +158,8 @@ export function validateFlow(w: Workflow): Workflow {
     };
   });
 
-  if (trigger.kind !== 'message') {
-    for (const item of operations(steps)) {
-      check(item.kind !== 'call' || !item.action.startsWith('plugin:'), '插件动态变量需要消息事件，请使用插件动作');
-    }
+  for (const item of operations(steps)) {
+    check(item.kind !== 'call' || !item.action.startsWith('plugin:'), '插件动态变量需要消息事件，请使用插件动作');
   }
 
   return { id: w.id, name, enabled: w.enabled, trigger, steps };
@@ -208,14 +201,25 @@ export function activeFlows(kind: Kind): readonly Workflow[] {
 }
 const empty: readonly Workflow[] = [];
 
+// Keep old event definitions on disk for migration without exposing or scheduling them.
+type StoredFlow = { id: string; trigger: { kind: string } };
+function readStored(root: string) {
+  const path = join(root, 'workflows.json');
+  const data = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { version: 1, flows: [] };
+  check(data?.version === 1 && Array.isArray(data.flows), '工作流文件无效');
+  const legacy: StoredFlow[] = [];
+  const current: StoredFlow[] = [];
+  for (const w of data.flows) {
+    if (['message', 'join', 'leave'].includes(w?.trigger?.kind)) legacy.push(w);
+    else current.push(w);
+  }
+  return { legacy, current };
+}
 export function flows(refresh = false): Workflow[] {
   const root = home();
   if (!refresh && root === cache?.root) return cache.list;
-  const path = join(root, 'workflows.json');
   try {
-    const data = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { version: 1, flows: [] };
-    check(data.version === 1, '未知工作流版本');
-    return install(root, validateAll(data.flows));
+    return install(root, validateAll(readStored(root).current));
   } catch {
     install(root, []);
     throw new ConsoleError('workflows.json 无效，已暂停工作流，请检查文件', 409);
@@ -224,6 +228,8 @@ export function flows(refresh = false): Workflow[] {
 export function saveFlows(input: unknown) {
   const list = validateAll(input);
   const root = home();
-  atomic(join(root, 'workflows.json'), JSON.stringify({ version: 1, flows: list }, null, 2));
+  const { legacy } = readStored(root);
+  check(!legacy.some(old => list.some(w => w.id === old.id)), '工作流标识与旧事件任务重复');
+  atomic(join(root, 'workflows.json'), JSON.stringify({ version: 1, flows: [...list, ...legacy] }, null, 2));
   install(root, list);
 }

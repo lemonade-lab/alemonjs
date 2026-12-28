@@ -1,6 +1,5 @@
 import { observe } from './console/social.js';
 import { matchEventReply, respondToEvent } from './console/event-replies.js';
-import { beginTrace, step, simulation } from './console/diagnostics.js';
 import { trackRuntimeTask, runtimeScope, runtimeNow, scopedMap } from '../../common/runtime-scope.js';
 import { conversationIdentity } from '../conversation.js';
 import { captureMessageContext, checkMessageRateLimit, startMessageTyping } from './message-processing.js';
@@ -140,7 +139,6 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
         event['IsPrivate'] = event['IsPrivate'] ?? name.startsWith('private.');
         event['IsAtMe'] = event['IsAtMe'] ?? false;
 
-        beginTrace(event, name);
         if (skipConfiguredEvent(name, event)) {
           blockedBeforeDispatch.add(event);
           finishCurrentTrace('filtered');
@@ -156,7 +154,6 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
         if (disabledTextRegular && event['MessageText']) {
           if (getCachedRegExp(disabledTextRegular).test(event['MessageText'])) {
             blockedBeforeDispatch.add(event);
-            step(event, '入口过滤', '消息文本被禁用规则过滤', undefined, 'deny');
             finishCurrentTrace('filtered');
 
             return;
@@ -168,7 +165,6 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
         // 检查事件禁用规则
         if (disabledSelects[name]) {
           blockedBeforeDispatch.add(event);
-          step(event, '入口过滤', '该类事件已停用', undefined, 'deny');
           finishCurrentTrace('filtered');
 
           return;
@@ -179,7 +175,6 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
         // 检查用户禁用规则
         if (event['UserId'] && matchIn(disabledUserId, event['UserId'])) {
           blockedBeforeDispatch.add(event);
-          step(event, '入口过滤', '用户 ID 已禁用', undefined, 'deny');
           finishCurrentTrace('filtered');
 
           return;
@@ -190,13 +185,11 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
         // 检查用户禁用规则
         if (event['UserKey'] && matchIn(disabledUserKey, event['UserKey'])) {
           blockedBeforeDispatch.add(event);
-          step(event, '入口过滤', '用户 Key 已禁用', undefined, 'deny');
           finishCurrentTrace('filtered');
 
           return;
         }
 
-        const originalText = event['MessageText'];
         const redirectRegular = value?.redirect_regular ?? value?.redirect_text_regular;
         const redirectTarget = value?.redirect_target ?? value?.redirect_text_target;
 
@@ -234,9 +227,6 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
           event['MessageText'] = '';
         }
 
-        if (originalText !== event['MessageText']) {
-          step(event, '文本映射', '已应用重定向或文本规范化');
-        }
         const masterId = value?.master_id;
         const masterKey = value?.master_key;
 
@@ -285,7 +275,6 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
 
               return;
             }
-            step(event, '入口过滤', '重复消息，已去重', undefined, 'deny');
             finishCurrentTrace('filtered');
 
             return;
@@ -308,7 +297,6 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
           // 频繁操作
           if (filter({ Now, INTERVAL: USER_INTERVAL, store: ProcessorEventUserAutoClearMap }, UserId)) {
             await capture;
-            step(event, '入口过滤', '操作过于频繁，未达到用户操作间隔', undefined, 'deny');
             finishCurrentTrace('filtered');
 
             return;
@@ -325,21 +313,19 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
             } catch {
               logger.warn('[rate-limit] onLimit callback failed');
             }
-            step(event, '入口过滤', '消息触发限流：' + decision.tier + '', undefined, 'deny');
             finishCurrentTrace('filtered');
 
             return;
           }
         }
 
-        step(event, '入口过滤', '已通过访问、去重和限流检查');
         if (data) {
           // 直接赋值 — 避免 defineProperty 破坏 V8 Hidden Class 优化
           event['value'] = data;
         }
 
         observe(event);
-        const response = (!runtimeScope.getStore() || simulation.getStore()) && matchEventReply(name);
+        const response = !runtimeScope.getStore() && matchEventReply(name);
 
         if (response && !response.forward) {
           blockedBeforeDispatch.add(event);

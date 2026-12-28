@@ -1,4 +1,3 @@
-import { step } from './console/diagnostics.js';
 import { trackRuntimeTask } from '../../common/runtime-scope.js';
 import { Next, Events, Current, EventKeys, FileTreeNode, StoreResponseItem, OnResponseValue } from '../../types/index.js';
 import { showErrorModule, getCachedRegExp } from '../../common/utils.js';
@@ -29,16 +28,12 @@ const shouldSkipFile = <T extends EventKeys>(file: StoreResponseItem, select: T,
   const selects = Array.isArray(app.default.select) ? app.default.select : [app.default.select];
 
   if (!selects.includes(select)) {
-    step(valueEvent, '文件处理器', '事件类型不匹配', file.appName, 'skip');
-
     return true;
   }
 
   // 文本事件正则不匹配 → 跳过
   if (EventMessageText.includes(select) && app?.regular) {
     if (!getCachedRegExp(app.regular).test(valueEvent['MessageText'])) {
-      step(valueEvent, '文件处理器', '正则不匹配', file.appName, 'skip');
-
       return true;
     }
   }
@@ -65,7 +60,6 @@ const callHandlerFile = async <T extends EventKeys>(
   callback: (app: { default: OnResponseValue<Current<EventKeys>, T>; regular?: string | RegExp }) => void,
   phase: 'middleware' | 'response'
 ) => {
-  step(valueEvent, phase, '检查文件处理器', file.appName);
   if (skipConfiguredEvent(select, valueEvent, file.appName)) {
     nextStep();
 
@@ -89,7 +83,6 @@ const callHandlerFile = async <T extends EventKeys>(
     if (EventMessageText.includes(select)) {
       if (app?.regular) {
         if (!getCachedRegExp(app.regular).test(valueEvent['MessageText'])) {
-          step(valueEvent, phase, '正则未匹配', file.appName, 'skip');
           // 继续
           nextStep();
 
@@ -101,7 +94,6 @@ const callHandlerFile = async <T extends EventKeys>(
     const selects = Array.isArray(app.default.select) ? app.default.select : [app.default.select];
 
     if (!selects.includes(select)) {
-      step(valueEvent, phase, '事件类型不匹配', file.appName, 'skip');
       // 继续
       nextStep();
 
@@ -110,7 +102,6 @@ const callHandlerFile = async <T extends EventKeys>(
 
     callback(app);
   } catch (err) {
-    step(valueEvent, phase, '文件处理器加载异常', file.appName, 'error');
     const shouldContinue = await dispatchEventError({
       event: valueEvent,
       error: err,

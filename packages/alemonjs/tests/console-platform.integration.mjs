@@ -100,7 +100,9 @@ if (role === 'core') {
         if (m.handler) calls.push(m.handler);
         if (m.type === 'ipc:data') adapter.send(m);
       });
+      let incoming = 0;
       adapter.on('message', m => {
+        if (m.type === 'ipc:data' && JSON.stringify(m).includes('member.add')) incoming++;
         if (m.type === 'ipc:data') core.send(m);
       });
       async function until(predicate, label) {
@@ -124,13 +126,6 @@ if (role === 'core') {
         return result.data;
       }
       await api('state');
-      await api('traces', { action: 'start' });
-      async function finished(count, reason) {
-        await until(async () => {
-          const { traces } = await api('traces', {});
-          return traces.length === count && traces[0].reason === reason;
-        }, 'event ' + count + ' ending with ' + reason);
-      }
       const emit = user_id =>
         socket.send(
           JSON.stringify(
@@ -142,25 +137,53 @@ if (role === 'core') {
       const rule = { event: 'member.add', enabled: true, forward: false, blocks: [{ type: 'text', text: '欢迎 {{user.id}}' }] };
       await api('event-reply', rule);
       emit(777);
-      await finished(1, 'consumed');
+      await until(() => sent.length === 1, 'welcome');
       assert.equal(sent.length, 1);
       assert.deepEqual(calls, []);
       assert.equal(String(sent[0].group_id), '321');
       assert.equal(sent[0].message[0].data.text, '欢迎 777');
-      await api('event-reply', { ...rule, forward: true });
+      await api('event-reply', { ...rule, forward: true, blocks: [...rule.blocks, { type: 'text', text: '请看群公告', newBubble: true }] });
       emit(778);
-      await finished(2, 'completed');
+      await until(() => calls.length === 2, 'forward');
       assert.deepEqual(calls, ['first', 'second']);
       assert.equal(sent[1].message[0].data.text, '欢迎 778');
+      assert.equal(sent[2].message[0].data.text, '请看群公告');
       await api('event-reply', { ...rule, blocks: [] });
       emit(779);
-      await finished(3, 'consumed');
+      await until(() => incoming === 3, 'silent member event');
+      await wait(100);
       assert.deepEqual(calls, ['first', 'second']);
-      assert.equal(sent.length, 2);
+      assert.equal(sent.length, 3);
       await api('event-reply', { ...rule, enabled: false });
       emit(780);
-      await finished(4, 'completed');
+      await until(() => calls.length === 4, 'disabled');
       assert.deepEqual(calls, ['first', 'second', 'first', 'second']);
-      assert.equal(sent.length, 2);
+      assert.equal(sent.length, 3);
+      const canvas = {
+        width: 320,
+        height: 200,
+        background: '#ffffff',
+        layers: [{ type: 'text', x: 0, y: 0, width: 300, height: 180, text: '{{user.id}}', size: 24, bold: false, align: 'left', color: '#111111' }]
+      };
+      const items = [
+        { kind: 'text', text: '欢迎 {{user.id}}' },
+        { kind: 'image', canvas },
+        { kind: 'text', text: '请看群公告' }
+      ];
+      await api('event-reply', { ...rule, blocks: [{ type: 'markdown', items }] });
+      emit(781);
+      await until(() => sent.length >= 4, 'ordered Markdown image');
+      const message = sent[3].message;
+      assert.deepEqual(
+        message.map(segment => segment.type),
+        ['text', 'image', 'text']
+      );
+      assert.equal(message[0].data.text, '欢迎 781');
+      const picture = message[1].data.file ?? message[1].data.uri;
+      assert.ok(picture.startsWith('base64://'));
+      assert.equal(Buffer.from(picture.slice(9), 'base64').subarray(1, 4).toString(), 'PNG');
+      assert.equal(message[2].data.text, '请看群公告');
+      assert.equal(sent.length, 4);
+      assert.equal(calls.length, 4);
     });
 }

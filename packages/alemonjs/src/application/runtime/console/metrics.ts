@@ -14,6 +14,7 @@ function bucket() {
   };
 }
 let current = bucket();
+let intervalMessages = 0;
 const samples: ReturnType<typeof sample>[] = [];
 let previous = process.cpuUsage(),
   start = performance.now(),
@@ -25,6 +26,7 @@ function sample() {
     memory = process.memoryUsage();
   const result = {
     time: Date.now(),
+    messages: intervalMessages,
     cpu: Math.round((cpu.user - previous.user + (cpu.system - previous.system)) / Math.max(1, now - start) / 10) / 10,
     rss: memory.rss,
     heap: memory.heapUsed,
@@ -32,6 +34,7 @@ function sample() {
     lag
   };
 
+  intervalMessages = 0;
   previous = cpu;
   start = now;
 
@@ -51,6 +54,7 @@ export function countMessage(duration: number, error: boolean) {
   const m = minute();
 
   m.received++;
+  if (timer) intervalMessages++;
   m.total += duration;
   if (error) {
     m.errors++;
@@ -94,6 +98,7 @@ export function metrics() {
 
     delay.enable();
     samples.length = 0;
+    intervalMessages = 0;
     samples.push(sample());
     timer = setInterval(() => {
       if (Date.now() - lastRead > 3600000) {

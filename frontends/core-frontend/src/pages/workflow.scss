@@ -30,7 +30,7 @@
   }
   .wfList {
     margin-top: 14px;
-    button {
+    button:not([role='switch']) {
       overflow-wrap: anywhere;
     }
   }
@@ -67,7 +67,7 @@
   p {
     font-size: 13px;
   }
-  input:not([type='checkbox']),
+  input:not([type='checkbox'], [type='search']),
   select,
   textarea {
     min-width: 0;
@@ -78,20 +78,16 @@
   input[type='time'] {
     width: auto;
   }
-  button {
+  button:not([role='switch']) {
     padding: 7px 10px;
     font-size: 13px;
   }
   .wfFields,
   .wfFork,
-  .wfMatch,
   .wfCompare {
     display: grid;
     gap: 10px;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .wfMatch {
-    grid-template-columns: 115px minmax(0, 1fr);
   }
   .wfCompare {
     grid-template-columns: 1.3fr 1fr 1fr;
@@ -227,8 +223,7 @@
       padding: 10px;
     }
     .wfFork,
-    .wfCompare,
-    .wfMatch {
+    .wfCompare {
       grid-template-columns: 100%;
     }
     .wfBar > input {
@@ -237,7 +232,7 @@
     .wfNode {
       padding: 11px;
     }
-    .actions button {
+    .actions button:not([role='switch']) {
       width: auto;
       min-height: 30px;
     }
@@ -335,4 +330,22 @@
   .wf .wfTests .wfCompare {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+
+.wfDays {
+  container-type: inline-size;
+  [data-slot='toggle-group'] {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    margin-top: 6px;
+    width: 100%;
+  }
+  @container (max-width: 340px) {
+    [data-slot='toggle-group'] {
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+    }
+  }
+}
+.wf .wfDays button:not([role='switch']) {
+  padding-inline: 2px;
 }

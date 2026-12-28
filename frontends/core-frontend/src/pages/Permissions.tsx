@@ -1,3 +1,9 @@
+import { useChanged } from './drafts';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
+import { Button } from '@/components/ui/button';
+import './permissions.scss';
 import { useState } from 'preact/hooks';
 import type { CommandPermission } from '@/api/console';
 import { Dialog, useConsole } from './shared';
@@ -25,11 +31,24 @@ const lists = {
 type Props = { id?: string; index?: number; title: string; policy?: CommandPermission };
 export function PermissionButton(props: Props) {
   const [open, show] = useState(false);
+  const p = props.policy;
+  const summary = !p
+    ? ''
+    : !p.enabled
+    ? '禁用'
+    : [
+        p.scope === 'channel' ? '仅群聊' : p.scope === 'private' ? '仅私聊' : '',
+        p.master ? '仅主人' : '',
+        p.mention ? '群聊须 @' : '',
+        Object.keys(lists).some(key => p[key as keyof typeof lists].length) ? '名单限制' : ''
+      ]
+        .filter(Boolean)
+        .join(' · ') || '已设置';
   return (
     <>
-      <button className={props.policy ? 'selected' : ''} onClick={() => show(true)}>
-        {props.policy ? (props.policy.enabled ? '权限 · 已设置' : '权限 · 禁用') : '权限'}
-      </button>
+      <Button aria-label={props.title + ' 权限 ' + summary} variant={props.policy ? 'selected' : 'outline'} onClick={() => show(true)}>
+        权限{summary && ' · ' + summary}
+      </Button>
       {open && <Form {...props} close={() => show(false)} />}
     </>
   );
@@ -39,6 +58,7 @@ function Form({ id, index, title, policy, close }: Props & { close: () => void }
   const [value, update] = useState(policy ?? defaults);
   const keys = Object.keys(lists) as (keyof typeof lists)[];
   const [fields, edit] = useState(Object.fromEntries(keys.map(k => [k, value[k].join(', ')])));
+  const guard = useChanged([fields, value]);
   const submit = async (reset = false) => {
     const permission = reset ? null : { ...value, ...Object.fromEntries(keys.map(k => [k, fields[k].split(/[,，\s]+/).filter(Boolean)])) };
     const result = id
@@ -50,33 +70,33 @@ function Form({ id, index, title, policy, close }: Props & { close: () => void }
     if (result) close();
   };
   return (
-    <Dialog title={'指令权限 · ' + title} close={close}>
+    <Dialog title={'指令权限 · ' + title} close={guard(close)}>
       <div className='permission'>
         <p>{id ? '同一应用内相同匹配方式与路径共用此策略。' : '同一指令的全部别名共用此策略。'} 权限只能在已有访问限制内进一步收紧。</p>
         <div className='actions'>
           <label>
-            <input type='checkbox' checked={value.enabled} onInput={e => update({ ...value, enabled: e.currentTarget.checked })} /> 允许执行
+            <Checkbox checked={value.enabled} onInput={e => update({ ...value, enabled: e.currentTarget.checked })} /> 允许执行
           </label>
           <label>
-            <input type='checkbox' checked={value.master} onInput={e => update({ ...value, master: e.currentTarget.checked })} /> 仅机器人主人
+            <Checkbox checked={value.master} onInput={e => update({ ...value, master: e.currentTarget.checked })} /> 仅机器人主人
           </label>
           <label>
-            <input type='checkbox' checked={value.mention} onInput={e => update({ ...value, mention: e.currentTarget.checked })} /> 群聊必须 @
+            <Checkbox checked={value.mention} onInput={e => update({ ...value, mention: e.currentTarget.checked })} /> 群聊必须 @
           </label>
         </div>
         <label>
           会话范围
-          <select value={value.scope} onChange={e => update({ ...value, scope: e.currentTarget.value as CommandPermission['scope'] })}>
+          <NativeSelect value={value.scope} onChange={e => update({ ...value, scope: e.currentTarget.value as CommandPermission['scope'] })}>
             <option value='all'>群聊和私聊</option>
             <option value='channel'>仅群聊 / 频道</option>
             <option value='private'>仅私聊</option>
-          </select>
+          </NativeSelect>
         </label>
         <div className='fieldgrid'>
           {keys.map(key => (
             <label key={key}>
               {lists[key]}
-              <input
+              <Input
                 placeholder={key === 'platforms' ? '例如 qq-bot, onebot' : '留空不限制'}
                 value={fields[key]}
                 onInput={e => edit({ ...fields, [key]: e.currentTarget.value })}
@@ -86,12 +106,12 @@ function Form({ id, index, title, policy, close }: Props & { close: () => void }
         </div>
         <p>多个值用逗号或空格分隔。拒绝名单优先，各项限制需同时满足。群或频道名单仅在群聊生效。受限指令不会显示在对应用户的自动帮助中。</p>
         <div className='row'>
-          <button disabled={busy || !policy} onClick={() => submit(true)}>
+          <Button disabled={busy || !policy} onClick={() => submit(true)}>
             恢复默认权限
-          </button>
-          <button className='primary' disabled={busy} onClick={() => submit()}>
+          </Button>
+          <Button variant='default' disabled={busy} onClick={() => submit()}>
             保存权限
-          </button>
+          </Button>
         </div>
       </div>
     </Dialog>

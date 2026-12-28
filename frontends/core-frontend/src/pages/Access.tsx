@@ -1,3 +1,5 @@
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
 import { Theme } from './Theme';
 import { useEffect, useState } from 'preact/hooks';
 import { admin, type State } from '@/api/console';
@@ -43,16 +45,16 @@ export function PasswordDialog({ session, close, changed }: { session: Session; 
         {session.method === 'password' && (
           <label>
             当前密码
-            <input required type='password' autoComplete='current-password' value={value} onInput={e => setValue(e.currentTarget.value)} />
+            <Input required type='password' autoComplete='current-password' value={value} onInput={e => setValue(e.currentTarget.value)} />
           </label>
         )}
         <label>
           新密码
-          <input
+          <Input
             required
-            minLength={12}
-            maxLength={128}
-            placeholder='12–128 个字符'
+            minLength={8}
+            maxLength={32}
+            placeholder='8–32 个字符'
             type='password'
             autoComplete='new-password'
             value={password}
@@ -61,13 +63,21 @@ export function PasswordDialog({ session, close, changed }: { session: Session; 
         </label>
         <label>
           确认新密码
-          <input required type='password' autoComplete='new-password' value={confirmation} onInput={e => confirm(e.currentTarget.value)} />
+          <Input
+            required
+            minLength={8}
+            maxLength={32}
+            type='password'
+            autoComplete='new-password'
+            value={confirmation}
+            onInput={e => confirm(e.currentTarget.value)}
+          />
         </label>
 
         {error && <div role='alert'>{error}</div>}
-        <button className='primary' disabled={busy}>
+        <Button type='submit' variant='default' disabled={busy}>
           {busy ? '保存中…' : '保存密码并退出'}
-        </button>
+        </Button>
       </form>
     </Dialog>
   );
@@ -146,7 +156,7 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
           {hasPassword === undefined ? (
             <div role='status'>
               {error || '正在连接管理服务…'}
-              {error && <button onClick={() => retry(attempt + 1)}>重新连接</button>}
+              {error && <Button onClick={() => retry(attempt + 1)}>重新连接</Button>}
             </div>
           ) : (
             <form
@@ -161,7 +171,7 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
               <div className='access-field'>
                 {codeMode ? (
                   <>
-                    <input
+                    <Input
                       id='credential'
                       key='code'
                       inputMode='numeric'
@@ -173,12 +183,12 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
                       value={value}
                       onInput={e => setValue(e.currentTarget.value)}
                     />
-                    <button type='button' disabled={busy || seconds > 0} onClick={() => void submit(true)}>
+                    <Button type='button' disabled={busy || seconds > 0} onClick={() => void submit(true)}>
                       {seconds ? seconds + ' 秒后重发' : id ? '重新获取' : '获取验证码'}
-                    </button>
+                    </Button>
                   </>
                 ) : (
-                  <input
+                  <Input
                     id='credential'
                     key='password'
                     required
@@ -193,11 +203,11 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
               <div className='access-hint' role='status'>
                 {error ? <span role='alert'>{error}</span> : message || (codeMode && id && '终端请求 ' + id.slice(0, 6) + ' · 验证码 5 分钟内有效')}
               </div>
-              <button className='primary access-submit' type='submit' disabled={busy || (codeMode && !id)}>
+              <Button variant='default' className='access-submit' type='submit' disabled={busy || (codeMode && !id)}>
                 {busy ? '处理中…' : '登录'}
-              </button>
+              </Button>
               {hasPassword && (
-                <button
+                <Button
                   type='button'
                   className='access-switch'
                   disabled={busy}
@@ -208,7 +218,7 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
                   }}
                 >
                   {codeMode ? '切换至密码登录' : '切换至验证登录'}
-                </button>
+                </Button>
               )}
             </form>
           )}

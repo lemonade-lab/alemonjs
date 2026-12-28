@@ -5,8 +5,7 @@ import { logger } from '../../../common/logger.js';
 import { ResultCode } from '../../../common/variable.js';
 import { useMessage } from '../../hooks/message.js';
 import { avatarSource } from './avatar.js';
-import { composeBlocks } from './blocks.js';
-import { simulation, step } from './diagnostics.js';
+import { composeBubbles } from './blocks.js';
 import { atomic, check, ConsoleError, home, validateBlocks } from './storage.js';
 
 export const eventNames = {
@@ -101,7 +100,6 @@ export function matchEventReply(name: EventKeys) {
 }
 
 export async function respondToEvent(rule: Rule, event: Events[EventKeys]) {
-  step(event, '事件响应', rule.forward ? '继续传递' : '阻止传递', 'Console');
   if (!rule.blocks.length) {
     return;
   }
@@ -111,7 +109,7 @@ export async function respondToEvent(rule: Rule, event: Events[EventKeys]) {
   }
   try {
     const userId = String(event['UserId'] ?? '');
-    const { format } = await composeBlocks(
+    const messages = await composeBubbles(
       rule.blocks,
       {
         'user.name': String(event['UserName'] || userId || '访客'),
@@ -121,16 +119,16 @@ export async function respondToEvent(rule: Rule, event: Events[EventKeys]) {
         'message.text': String(event['MessageText'] ?? ''),
         'time.date': new Date().toLocaleDateString('zh-CN')
       },
-      { userId, avatar: avatarSource(event['UserAvatar'], !simulation.getStore()) }
+      { platform: event.Platform, userId, avatar: avatarSource(event['UserAvatar'], true) }
     );
-    const results = await useMessage(event)[0].send({ format });
+    for (const { format } of messages) {
+      const results = await useMessage(event)[0].send({ format });
 
-    if (!results?.some(r => r.code === ResultCode.Ok)) {
-      throw new Error('发送失败');
+      if (!results?.some(r => r.code === ResultCode.Ok)) {
+        throw new Error('发送失败');
+      }
     }
-    step(event, '事件响应', '发送成功', 'Console');
   } catch {
-    step(event, '事件响应', '发送失败', 'Console', 'error');
     logger.warn('[console] 事件响应发送失败', rule.event);
   }
 }

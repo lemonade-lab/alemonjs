@@ -1,5 +1,4 @@
 import { commandId, denied } from '../runtime/console/permission.js';
-import { step } from '../runtime/console/diagnostics.js';
 import { withEventContext, getCurrentNext, getCurrentAppName } from '../runtime/hook-event-context.js';
 import type { Events, EventKeys } from '../../types/index.js';
 import { EventMessageText } from '../../common/variable.js';
@@ -728,8 +727,6 @@ export class Router<P extends string = string, E extends string = string> {
     const owner = getCurrentAppName();
 
     if (!match.matched) {
-      step(event, '指令路由', '指令或前缀不匹配', owner, 'skip');
-
       return {
         matched: false,
         stopped: false,
@@ -744,7 +741,6 @@ export class Router<P extends string = string, E extends string = string> {
 
     const key = match.route.config.path;
 
-    step(event, '指令路由', '匹配 ' + key, owner);
     if (owner && denied(event, owner, commandId(owner, 'dsl', key))) {
       return {
         matched: true,
@@ -758,9 +754,6 @@ export class Router<P extends string = string, E extends string = string> {
         importerCount: 0,
         importerLabels: []
       };
-    }
-    if (!match.validation.valid) {
-      step(event, '参数校验', '指令参数校验失败', owner, 'deny');
     }
     const configuredLimit = this.scopes.get(match.route.scopeId)?.options.redispatch?.maxDepth ?? 3;
     // The first route sets the chain budget; later routes may only tighten it.
@@ -885,7 +878,7 @@ export class Router<P extends string = string, E extends string = string> {
       .filter(item => item.eventName === eventName)
       .flatMap(item => item.routes)
       .filter(route => {
-        if (owner && denied(event, owner, commandId(owner, 'dsl', route.path), true)) {
+        if (owner && denied(event, owner, commandId(owner, 'dsl', route.path))) {
           return false;
         }
         const routeEntry = this.routes.get(eventName)?.one.get(route.path) ?? this.routes.get(eventName)?.two.get(route.path);
@@ -1056,7 +1049,6 @@ export class Router<P extends string = string, E extends string = string> {
     const selects = (scope.options.events ?? this.defaults.events ?? Array.from(this.routes.keys())) as readonly E[];
     const platforms = scope.options.platforms;
     const base = {
-      [Symbol.for('alemonjs.console.probe')]: (event: Record<string, unknown>) => this.match(event, scopeId),
       [Symbol.for('alemonjs.console.routes')]: () =>
         Array.from(this.routes, ([event, routes]) =>
           [...routes.one.values(), ...routes.two.values()]

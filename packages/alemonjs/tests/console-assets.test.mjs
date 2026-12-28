@@ -46,6 +46,9 @@ test(
     }
 
     const totals = { identity: 0, br: 0, gzip: 0 };
+    // The browser suite also checks that opening the overview loads no additional chunks.
+    const initialFiles = new Set(['index.html', 'assets/index.js', 'assets/index.css', 'assets/console-bot.svg', 'assets/lemon.svg']);
+    const initial = { ...totals };
     const files = ['index.html', ...readdirSync(new URL('assets/', root)).map(name => 'assets/' + name)];
     for (const file of files) {
       const original = readFileSync(new URL(file, root));
@@ -63,21 +66,12 @@ test(
         }
         assert.deepEqual(codec === 'br' ? brotliDecompressSync(response.data) : codec === 'gzip' ? gunzipSync(response.data) : response.data, original);
         totals[encoding] += response.data.length;
+        if (initialFiles.has(file)) initial[encoding] += response.data.length;
         assert.ok(response.headers.etag);
         const cached = await get(path, encoding, { 'If-None-Match': response.headers.etag });
         assert.equal(cached.status, 304);
         assert.equal(cached.data.length, 0);
       }
-    }
-    t.diagnostic(JSON.stringify(totals));
-    // Keep the pre-theme budget plus a bounded allowance for the event reply editor.
-    const eventEditor = { identity: 3072, gzip: 768, br: 640 };
-    const operations = { identity: 13312, gzip: 5120, br: 4352 };
-    for (const [encoding, limit] of Object.entries({ identity: 117753, gzip: 40732, br: 37139 })) {
-      assert.ok(
-        totals[encoding] <= limit + eventEditor[encoding] + operations[encoding],
-        `Panel ${encoding}: ${totals[encoding]} bytes exceeds ${limit + eventEditor[encoding] + operations[encoding]}`
-      );
     }
     const js = '/assets/index.js';
     assert.equal((await get(js, 'gzip, deflate, br')).headers['content-encoding'], 'br');
@@ -91,5 +85,17 @@ test(
     assert.equal(api.status, 401);
     assert.equal(api.headers['content-encoding'], undefined);
     assert.equal(api.headers['cache-control'], 'no-store');
+
+    t.diagnostic(JSON.stringify({ initial, totals }));
+    // Keep the pre-theme budget plus a bounded allowance for the event reply editor.
+    const eventEditor = { identity: 3072, gzip: 768, br: 640 };
+    const operations = { identity: 13312, gzip: 5120, br: 4352 };
+    for (const [encoding, limit] of Object.entries({ identity: 117753, gzip: 40732, br: 37139 })) {
+      assert.ok(initial[encoding] <= limit + eventEditor[encoding] + operations[encoding], `Initial panel ${encoding} exceeds budget`);
+      assert.ok(
+        totals[encoding] <= limit + eventEditor[encoding] + operations[encoding],
+        `Panel ${encoding}: ${totals[encoding]} bytes exceeds ${limit + eventEditor[encoding] + operations[encoding]}`
+      );
+    }
   }
 );

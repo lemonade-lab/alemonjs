@@ -1,8 +1,14 @@
+import { Alert } from '@/components/ui/alert';
+import { Checkbox } from '@/components/ui/checkbox';
+import { useConfirm } from '@/components/ui/alert-dialog';
+import { Button } from '@/components/ui/button';
+import { NativeSelect } from '@/components/ui/native-select';
 import { useState } from 'preact/hooks';
 import { admin, type Plugin } from '@/api/console';
 import { Dialog, useConsole } from './shared';
 
 export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: string; select: (name: string) => void }) {
+  const ask = useConfirm();
   const { state, token, busy, save } = useConsole();
   const location = state.apps.find(app => app.name === name)?.location;
   const files = location ? [...(location.main ? ['alemon.config.yaml'] : []), ...location.fragments] : [];
@@ -43,10 +49,18 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
     const selection = names ? { names } : { name };
     try {
       if (picker?.file) {
-        if (!confirm(`将「${picker.file}」合并到「${range}」？同名值和数组将被覆盖，未提供的字段保留。请仅导入可信文件。`)) return;
+        if (
+          !(await ask({
+            title: '导入配置',
+            action: '合并导入',
+            destructive: true,
+            description: `将「${picker.file}」合并到「${range}」？同名值和数组将被覆盖，未提供的字段保留。请仅导入可信文件。`
+          }))
+        )
+          return;
         if (await save('import', { ...selection, yaml: picker.yaml })) closePicker();
       } else {
-        if (!confirm(`导出「${range}」将包含明文密钥，请妥善保管文件。继续导出？`)) return;
+        if (!(await ask({ title: '导出配置', action: '导出', description: `导出「${range}」将包含明文密钥，请妥善保管文件。继续导出？` }))) return;
         const { yaml } = await admin<{ yaml: string }>(token, 'export', state.revision, selection);
         const link = document.createElement('a');
         link.href = URL.createObjectURL(new Blob([yaml], { type: 'application/yaml' }));
@@ -66,7 +80,7 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
     <div className='stack'>
       <h2>配置文件管理</h2>
       <div className='actions'>
-        <select
+        <NativeSelect
           aria-label='配置范围'
           value={name}
           disabled={disabled}
@@ -81,11 +95,11 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
               {app.name}
             </option>
           ))}
-        </select>
-        <button disabled={disabled} onClick={() => transfer()}>
+        </NativeSelect>
+        <Button disabled={disabled} onClick={() => transfer()}>
           {name ? '导出 YAML' : '导出全部 YAML'}
-        </button>
-        <button
+        </Button>
+        <Button
           disabled={disabled || !state.exportablePlugins?.length}
           onClick={() => {
             setError('');
@@ -94,8 +108,8 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
           }}
         >
           选择插件导出
-        </button>
-        <button
+        </Button>
+        <Button
           disabled={disabled}
           onClick={() => {
             const input = document.createElement('input');
@@ -108,7 +122,7 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
           }}
         >
           导入 YAML
-        </button>
+        </Button>
       </div>
       <p>
         {dirty ? '请先保存或撤销下方更改。' : name ? '仅处理该插件的业务配置。切换到「全部配置」可批量管理。' : '包括主文件和分文件的合并值，不含启动参数。'}{' '}
@@ -120,8 +134,8 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
           {files.length > 0 && (
             <div className='actions'>
               {location.main && (
-                <button
-                  className='primary'
+                <Button
+                  variant='default'
                   disabled={disabled}
                   onClick={() => {
                     setError('');
@@ -129,10 +143,10 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
                   }}
                 >
                   拆分到独立文件
-                </button>
+                </Button>
               )}
               {location.fragments.length > 0 && (
-                <button
+                <Button
                   disabled={disabled}
                   onClick={() => {
                     setError('');
@@ -140,7 +154,7 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
                   }}
                 >
                   合并回主文件
-                </button>
+                </Button>
               )}
             </div>
           )}
@@ -165,15 +179,14 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
                   <b>
                     已选 {chosen.length}/{picker.names.length}
                   </b>
-                  <button disabled={disabled} onClick={() => setChosen(chosen.length === picker.names.length ? [] : picker.names)}>
+                  <Button disabled={disabled} onClick={() => setChosen(chosen.length === picker.names.length ? [] : picker.names)}>
                     {chosen.length === picker.names.length ? '取消全选' : '全选插件'}
-                  </button>
+                  </Button>
                 </div>
                 <div className='config-choices'>
                   {picker.names.map(key => (
                     <label key={key}>
-                      <input
-                        type='checkbox'
+                      <Checkbox
                         disabled={disabled}
                         checked={chosen.includes(key)}
                         onInput={event => setChosen(event.currentTarget.checked ? [...chosen, key] : chosen.filter(item => item !== key))}
@@ -187,20 +200,20 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
               <p>未找到可导入的插件业务配置。</p>
             )}
             <div className='actions'>
-              <button className='primary' disabled={disabled || !chosen.length} onClick={() => transfer(chosen)}>
+              <Button variant='default' disabled={disabled || !chosen.length} onClick={() => transfer(chosen)}>
                 {picker.file ? '导入所选' : '导出所选'} · {chosen.length}
-              </button>
+              </Button>
               {picker.file && !name && (
-                <button disabled={disabled || !!chosen.length} onClick={() => transfer()}>
+                <Button disabled={disabled || !!chosen.length} onClick={() => transfer()}>
                   导入整个文件（含框架配置）
-                </button>
+                </Button>
               )}
             </div>
-            {error && <p role='alert'>{error}</p>}
+            {error && <Alert variant='warning'>{error}</Alert>}
           </div>
         </Dialog>
       )}
-      {!picker && error && <p role='alert'>{error}</p>}
+      {!picker && error && <Alert variant='warning'>{error}</Alert>}
     </div>
   );
 }
@@ -233,9 +246,9 @@ function BatchSection({ action, apps, disabled }: { action: 'split' | 'merge'; a
       <div className='row'>
         <b>批量{label}</b>
         {apps.length > 0 && (
-          <button disabled={disabled} onClick={() => setSelected(all ? [] : apps.map(app => app.name))}>
+          <Button disabled={disabled} onClick={() => setSelected(all ? [] : apps.map(app => app.name))}>
             {all ? '取消全选' : `全选可${label}插件`}
-          </button>
+          </Button>
         )}
       </div>
       {apps.length ? (
@@ -243,8 +256,7 @@ function BatchSection({ action, apps, disabled }: { action: 'split' | 'merge'; a
           <div className='config-choices'>
             {apps.map(({ name, location }) => (
               <label key={name}>
-                <input
-                  type='checkbox'
+                <Checkbox
                   disabled={disabled}
                   checked={selected.includes(name)}
                   onInput={event => setSelected(event.currentTarget.checked ? [...selected, name] : selected.filter(key => key !== name))}
@@ -257,15 +269,15 @@ function BatchSection({ action, apps, disabled }: { action: 'split' | 'merge'; a
             ))}
           </div>
           <div className='actions'>
-            <button className='primary' disabled={disabled || !selected.length} onClick={() => save(action, { names: selected })}>
+            <Button variant='default' disabled={disabled || !selected.length} onClick={() => save(action, { names: selected })}>
               {label}所选 · {selected.length}/{apps.length}
-            </button>
+            </Button>
             {split ? (
               <small>每个插件写入一个独立 YAML 文件。</small>
             ) : (
-              <button disabled={disabled} onClick={() => save('merge', { all: true })}>
+              <Button disabled={disabled} onClick={() => save('merge', { all: true })}>
                 全部合并回主文件 · {apps.length}
-              </button>
+              </Button>
             )}
           </div>
           {!split && <small>合并所选只移回勾选的插件。全部合并会移回上方列表中的所有插件。</small>}

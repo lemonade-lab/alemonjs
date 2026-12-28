@@ -1,8 +1,11 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
 import { createTestApp } from 'alemonjs/testing';
-import { Format, Media, useMedia, useMessage, ResultCode, shutdownLogger } from 'alemonjs';
-after(() => shutdownLogger());
+import { Format, Media, useMedia, useMessage, ResultCode, getConfig, shutdownLogger } from 'alemonjs';
+after(() => {
+  getConfig().dispose();
+  return shutdownLogger();
+});
 const resource = {
   kind: 'media-resource',
   type: 'image',
@@ -156,4 +159,131 @@ test('structured image preparation snapshots nodes before asynchronous work', as
     source.source.data = 'eQ==';
   }, event(app));
   assert.equal(result.messages[0].nodes.length, 1);
+});
+
+test('console Markdown designs prepare inline images in replies and proactive messages', async t => {
+  const app = setup(t);
+  const { validateBlocks } = await import('../lib/application/runtime/console/storage.js');
+  const { composeBlocks, directFormat } = await import('../lib/application/runtime/console/blocks.js');
+  const { resolveValues } = await import('../lib/application/runtime/console/variables.js');
+  const canvas = {
+    width: 320,
+    height: 200,
+    background: '#ffffff',
+    layers: [{ type: 'text', x: 0, y: 0, width: 300, height: 180, text: '{{help.commands}}', size: 24, bold: false, align: 'left', color: '#111111' }]
+  };
+  const image = { kind: 'image', canvas };
+  const url = 'https://example.org/image.png';
+  const markdown = { type: 'markdown', items: [{ kind: 'text', text: '前' }, image, { kind: 'image', url }, { kind: 'raw', text: '后' }] };
+  const blocks = validateBlocks([markdown]);
+  const values = await resolveValues(blocks, { UserId: 'u' }, () => '/目录');
+  assert.equal(values['help.commands'], '/目录');
+  const preview = await composeBlocks(blocks, values, { preview: { remaining: 1024 * 1024 } });
+  assert.deepEqual(
+    preview.parts.map(p => p.type),
+    ['text', 'canvas', 'image', 'text']
+  );
+  const png = preview.parts[1].value;
+  assert.equal(Buffer.from(png, 'base64').subarray(1, 4).toString(), 'PNG');
+  const { format } = await composeBlocks(blocks, values, {});
+  const [md] = format.value;
+  assert.equal(format.value.length, 1);
+  assert.equal(md.type, 'Markdown');
+  assert.deepEqual(
+    md.value.map(v => v.type),
+    ['MD.text', 'MD.image', 'MD.image', 'MD.content']
+  );
+  assert.equal(md.value[1].media.source.data, png);
+  assert.deepEqual(md.value[1].options, { width: 320, height: 200 });
+  assert.equal(md.value[2].value, url);
+  const target = { scope: 'group', targetId: 'g', BotId: 'bot' };
+  app.actions.on('media.resource.resolve', request => {
+    assert.equal(request.payload.params.usage, 'markdown');
+    assert.equal(request.payload.params.image.source.data, png);
+    return ok(resource);
+  });
+  const result = await app.runHandler(async e => useMessage(e)[0].send({ format }), event(app));
+  assert.equal(result.messages[0].nodes[0].value[1].value, resource.reference);
+  const direct = await app.runHandler(() => directFormat(format, 'qq-bot', target), event(app));
+  assert.equal(direct.value[0].value[1].value, resource.reference);
+  assert.equal(direct.value[0].value[2].value, url);
+  assert.equal(direct.actions.length, 1);
+  assert.throws(
+    () =>
+      validateBlocks([
+        { type: 'canvas', canvas },
+        { type: 'markdown', items: [image, image, image] }
+      ]),
+    /最多 3 张/
+  );
+  assert.throws(
+    () =>
+      validateBlocks([
+        { type: 'canvas', canvas: { ...canvas, width: 1600, height: 2000 } },
+        { type: 'markdown', items: [{ kind: 'image', canvas: { ...canvas, width: 1600, height: 2000 } }] }
+      ]),
+    /总面积/
+  );
+  assert.throws(() => validateBlocks([{ type: 'markdown', items: [{ ...image, url }] }]));
+  await assert.rejects(() => composeBlocks(blocks, values, { preview: { remaining: 1 } }), /12 MB/);
+});
+
+test('console plans ordered image delivery before resolving media, for replies and direct sends', async t => {
+  const app = setup(t);
+  const { composeBubbles, directFormat } = await import('../lib/application/runtime/console/blocks.js');
+  const canvas = { width: 320, height: 200, background: '#ffffff', layers: [] };
+  const url = 'https://example.org/image.png';
+  const blocks = [
+    {
+      type: 'markdown',
+      items: [
+        { kind: 'text', text: '前' },
+        { kind: 'image', canvas },
+        { kind: 'image', url },
+        { kind: 'text', text: '后' }
+      ]
+    }
+  ];
+  const shape = messages => messages.map(m => m.format.value.map(v => v.type));
+  const onebot = await composeBubbles(blocks, {}, { platform: 'onebot' });
+  assert.deepEqual(shape(onebot), [['Markdown', 'Image', 'Image', 'Markdown']]);
+  const sent = await app.runHandler(
+    e => useMessage(e)[0].send({ format: onebot[0].format }),
+    app.events.groupMessage({ platform: 'onebot', botId: 'bot', groupId: 'g' })
+  );
+  assert.deepEqual(
+    sent.actions.map(a => a.name),
+    ['message.send']
+  );
+  const nodes = sent.messages[0].nodes;
+  assert.equal(nodes[0].value[0].value, '前');
+  assert.ok(nodes[1].value.startsWith('base64://'));
+  assert.equal(nodes[2].value, url);
+  assert.equal(nodes[3].value[0].value, '后');
+  for (const platform of ['discord', 'telegram', 'kook', 'qq-text']) {
+    const messages = await composeBubbles(blocks, {}, { platform, direct: true });
+    assert.deepEqual(shape(messages), [['Markdown'], ['Image'], ['Image'], ['Markdown']]);
+    const sent = await directFormat(messages[1].format, platform, { scope: 'group', targetId: 'g', BotId: 'bot' });
+    assert.ok(sent[0].value.startsWith('base64://'));
+    const preview = await composeBubbles(blocks, {}, { platform, preview: { remaining: 1048576 } });
+    assert.deepEqual(
+      preview.map(m => m.parts[0].type),
+      ['text', 'canvas', 'image', 'text']
+    );
+  }
+  for (const platform of ['qq-bot', 'custom']) {
+    assert.deepEqual(shape(await composeBubbles(blocks, {}, { platform })), [['Markdown']]);
+  }
+  assert.deepEqual(shape(await composeBubbles([...blocks, { type: 'image', image: url }], {}, { platform: 'qq-bot' })), [
+    ['Markdown'],
+    ['Image'],
+    ['Image'],
+    ['Markdown'],
+    ['Image']
+  ]);
+  assert.deepEqual(shape(await composeBubbles([...blocks, { type: 'text', text: '下一条', newBubble: true }], {}, { platform: 'onebot' })), [
+    ['Markdown', 'Image', 'Image', 'Markdown'],
+    ['Text']
+  ]);
+  await assert.rejects(composeBubbles([{ type: 'markdown', items: Array(17).fill({ kind: 'image', url }) }], {}, { platform: 'discord' }), /16/);
 });

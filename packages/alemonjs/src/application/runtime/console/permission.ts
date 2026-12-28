@@ -2,8 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { getAccessTarget } from '../../../common/access-policy.js';
 import { runtimeScope } from '../../../common/runtime-scope.js';
-import type { CommandPermission } from '../../../types/console-debug.js';
-import { step, simulation } from './diagnostics.js';
+import type { CommandPermission } from '../../../types/console-permission.js';
 import { check, atomic, home, ConsoleError } from './storage.js';
 export function validatePermission(input: unknown): CommandPermission {
   const p = input as CommandPermission;
@@ -81,7 +80,7 @@ type Policies = Record<string, CommandPermission>;
 let cache: { path: string; value: Policies };
 
 export function policies(refresh = false): Policies {
-  if (runtimeScope.getStore() && !simulation.getStore()) {
+  if (runtimeScope.getStore()) {
     return {};
   }
   const path = join(home(), 'permissions.json');
@@ -113,7 +112,7 @@ export function setPolicy(id: string, input: unknown) {
   atomic(join(home(), 'permissions.json'), JSON.stringify({ version: 1, commands: next }, null, 2));
   policies(true);
 }
-export function denied(event: object, app: string, id: string, visibleOnly = false) {
+export function denied(event: object, app: string, id: string) {
   if (!app || !['message.create', 'private.message.create'].includes(event['name'])) {
     return false;
   }
@@ -123,9 +122,6 @@ export function denied(event: object, app: string, id: string, visibleOnly = fal
     reason = permissionReason(policies()[id], event);
   } catch {
     reason = '权限文件异常，暂停此指令';
-  }
-  if (reason && !visibleOnly) {
-    step(event, '指令权限', reason, app, 'deny');
   }
 
   return !!reason;

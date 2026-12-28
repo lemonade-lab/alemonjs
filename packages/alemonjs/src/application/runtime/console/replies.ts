@@ -1,7 +1,7 @@
-import { step, simulation, tracing } from './diagnostics.js';
+import { ResultCode } from '../../../common/variable.js';
 import { commandId, permissionReason, denied } from './permission.js';
 import { resolveValues } from './variables.js';
-import { composeBlocks } from './blocks.js';
+import { composeBubbles } from './blocks.js';
 import { runtimeScope } from '../../../common/runtime-scope.js';
 import { logger } from '../../../common/logger.js';
 import type { EventKeys, Events, ResponseRoute } from '../../../types/index.js';
@@ -31,7 +31,7 @@ export function catalog(event?: Event, select?: EventKeys) {
     for (const node of nodes) {
       const app = node.appName;
 
-      if (event && (skipConfiguredEvent(select, event, app, true) || (node.platform && ![node.platform].flat().includes(event.Platform)))) {
+      if (event && (skipConfiguredEvent(select, event, app) || (node.platform && ![node.platform].flat().includes(event.Platform)))) {
         continue;
       }
       const events = node.selects ? [node.selects].flat() : messages;
@@ -55,7 +55,7 @@ export function catalog(event?: Event, select?: EventKeys) {
 
         const id = commandId(app, 'dsl', m.path);
 
-        if (!event || !denied(event, app, id, true)) {
+        if (!event || !denied(event, app, id)) {
           entries.push({ id, app, trigger, kind: '路由', description: m.description });
         }
       }
@@ -65,7 +65,7 @@ export function catalog(event?: Event, select?: EventKeys) {
         const kind = node.exact !== undefined ? 'exact' : node.prefix !== undefined ? 'prefix' : 'regular';
         const id = commandId(app, kind, trigger);
 
-        if (event && denied(event, app, id, true)) {
+        if (event && denied(event, app, id)) {
           continue;
         }
         if (!event || !node.regular) {
@@ -83,28 +83,13 @@ export function catalog(event?: Event, select?: EventKeys) {
 }
 
 export function matchReply(event: Event, select: EventKeys) {
-  if (
-    !messages.includes(select) ||
-    (runtimeScope.getStore() && !simulation.getStore()) ||
-    mentionReplayTargets.has(event) ||
-    typeof event['MessageText'] !== 'string'
-  ) {
+  if (!messages.includes(select) || runtimeScope.getStore() || mentionReplayTargets.has(event) || typeof event['MessageText'] !== 'string') {
     return;
   }
   try {
-    const { lookup, rules } = content();
+    const { lookup } = content();
     const text = event['MessageText'].trim();
     const rule = lookup.get(text);
-
-    if (tracing(event)) {
-      if (rule) {
-        step(event, '自定义指令', rule.trigger, 'Console');
-      } else if (rules.some(r => !r.enabled && (r.trigger === text || r.aliases.includes(text)))) {
-        step(event, '自定义指令', '自定义指令未启用', 'Console', 'deny');
-      } else {
-        step(event, '自定义指令', '没有匹配的触发词', 'Console', 'skip');
-      }
-    }
 
     return rule;
   } catch {
@@ -133,15 +118,12 @@ export async function sendReply(rule: Rule, event: Event, select: EventKeys) {
     const blocked = permissionReason(rule.permission, event);
 
     if (blocked) {
-      step(event, '指令权限', blocked, 'Console', 'deny');
-
       return;
     }
-    step(event, '指令权限', '允许执行', 'Console');
-    let format = Format.create();
+    const format = Format.create();
     const directory = () =>
       helpText(
-        content().rules.filter(r => !permissionReason(r.permission, event)),
+        content().rules.filter(r => r.trigger !== rule.trigger && !permissionReason(r.permission, event)),
         catalog(event, select)
       );
     const image = (source: string) => format.addImage(Media.image(assetPattern.test(source) ? { filePath: assetFile(source) } : { url: source }));
@@ -149,15 +131,18 @@ export async function sendReply(rule: Rule, event: Event, select: EventKeys) {
     if (rule.blocks) {
       const values = await resolveValues(rule.blocks, event as Events['message.create' | 'private.message.create'], directory);
 
-      format = (
-        await composeBlocks(rule.blocks, values, {
-          userId: event['UserId'],
-          fallback: () => {
-            step(event, '渲染', '设计图失败，改用文字', 'Console', 'skip');
-            logger.warn('[console] 设计图生成失败，使用文字回复');
-          }
-        })
-      ).format;
+      const messages = await composeBubbles(rule.blocks, values, {
+        platform: event.Platform,
+        userId: event['UserId'],
+        fallback: () => {
+          logger.warn('[console] 设计图生成失败，使用文字回复');
+        }
+      });
+      for (const message of messages) {
+        const results = await useMessage(event)[0].send({ format: message.format });
+        if (!results?.some(r => r.code === ResultCode.Ok)) throw new Error('发送失败');
+      }
+      return;
     } else {
       const text = [rule.text, rule.automatic ? directory() : ''].filter(Boolean).join('\n');
 
@@ -170,7 +155,6 @@ export async function sendReply(rule: Rule, event: Event, select: EventKeys) {
     }
     await useMessage(event)[0].send({ format });
   } catch {
-    step(event, '回复', '自定义指令发送失败', 'Console', 'error');
     logger.error('[console] 自定义指令发送失败');
   }
 }

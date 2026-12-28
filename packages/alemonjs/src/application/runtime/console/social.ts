@@ -1,3 +1,4 @@
+import { invalidMention } from './bubbles.js';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -5,7 +6,8 @@ import { sendAction } from '../cbp/processor/actions.js';
 import { Format } from '../../format/message-format.js';
 import { ResultCode } from '../../../common/variable.js';
 import { runtimeScope } from '../../../common/runtime-scope.js';
-import { check, home } from './storage.js';
+import { composeBubbles, directFormat } from './blocks.js';
+import { check, home, validateBlocks } from './storage.js';
 import type { EventsEnum } from '../../../types/index.js';
 
 const qq = ['friends', 'groups', 'members', 'sendUser', 'sendGroup', 'rename', 'leave', 'kick', 'mute', 'card', 'admin', 'requests', 'decide'];
@@ -186,6 +188,7 @@ export async function social(input: Record<string, any>) {
       '该适配器存在多个账号，无法确认操作目标'
     );
   }
+  const queue: Record<string, unknown>[] = [];
   let action: string,
     params: Record<string, unknown> = {};
   const pending = requests.get(input.id);
@@ -206,9 +209,19 @@ export async function social(input: Record<string, any>) {
       break;
     case 'sendUser':
     case 'sendGroup':
-      check(typeof value === 'string' && value.trim() && value.length <= 4000, '消息应为 1 至 4000 字');
       action = op === 'sendUser' ? 'message.send.user' : 'message.send.channel';
-      params = { format: Format.create().addText(value).value };
+      if (input.blocks !== undefined) {
+        const blocks = validateBlocks(input.blocks);
+        check(!blocks.some(b => invalidMention(b, op === 'sendUser')), '主动群消息只能提及指定用户，私信不支持提及');
+        const values = { 'bot.id': BotId, platform: Platform, 'target.id': op === 'sendUser' ? user : group };
+        const messages = await composeBubbles(blocks, values, { platform: Platform, direct: true });
+        check(messages.length, '消息内容为空');
+        const destination = { scope: op === 'sendUser' ? ('c2c' as const) : ('group' as const), targetId: op === 'sendUser' ? user : group, BotId };
+        for (const { format } of messages) queue.push({ format: await directFormat(format, Platform, destination) });
+      } else {
+        check(typeof value === 'string' && value.trim() && value.length <= 4000, '消息应为 1 至 4000 字');
+        params = { format: Format.create().addText(value).value };
+      }
       break;
     case 'deleteFriend':
       action = 'friend.delete';
@@ -256,14 +269,23 @@ export async function social(input: Record<string, any>) {
   if (op === 'decide') {
     requests.delete(input.id);
   }
-  const results = await sendAction({ action, payload: { event, BotId, GuildId: group, ChannelId: group, UserId: user, params } }).catch(() => []);
-  const ok = results.find(x => x.code === ResultCode.Ok);
-
-  audit(ok ? 'ok' : 'failed');
-  if (!ok && op === 'decide') {
-    requests.set(input.id, pending);
+  if (!queue.length) queue.push(params);
+  for (const [index, payload] of queue.entries()) {
+    const results = await sendAction({ action, payload: { event, BotId, GuildId: group, ChannelId: group, UserId: user, params: payload } }).catch(() => []);
+    const ok = results.find(x => x.code === ResultCode.Ok);
+    if (!ok) {
+      audit('failed');
+      if (op === 'decide') requests.set(input.id, pending);
+      check(
+        false,
+        queue.length > 1
+          ? '第 ' + (index + 1) + ' 个气泡未确认，已停止发送，已确认 ' + index + ' 个。'
+          : '平台未确认成功，请检查机器人权限、连接和适配器支持情况',
+        502
+      );
+    }
+    if (read) return rows(ok.data, op === 'groups');
   }
-  check(ok, '平台未确认成功，请检查机器人权限、连接和适配器支持情况', 502);
-
-  return read ? rows(ok.data, op === 'groups') : [];
+  audit('ok');
+  return [];
 }

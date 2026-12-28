@@ -1,3 +1,4 @@
+import { imagesIn } from './bubbles.js';
 import type { ConsoleVariable, ReplyBlock, Events } from '../../../types/index.js';
 import { listChildrenApps, isRuntimeAppEventReady } from '../store.js';
 import { withAppContext } from '../app-context.js';
@@ -22,7 +23,7 @@ export function providers(event?: Message) {
   for (const child of listChildrenApps()) {
     const app = child.name;
 
-    if (!isRuntimeAppEventReady(app) || (event && skipConfiguredEvent(event.name, event, app, true))) {
+    if (!isRuntimeAppEventReady(app) || (event && skipConfiguredEvent(event.name, event, app))) {
       continue;
     }
     for (const [key, provider] of Object.entries<ConsoleVariable>(child.register?.consoleVariables ?? {})) {
@@ -73,8 +74,19 @@ export async function resolveValues(blocks: ReplyBlock[], event: Message, direct
     'time.date': new Date().toLocaleDateString('zh-CN')
   };
   const texts = blocks.flatMap(block =>
-    block.type === 'text' ? [block.text] : block.type === 'canvas' ? block.canvas.layers.flatMap(layer => (layer.type === 'text' ? [layer.text] : [])) : []
+    block.type === 'embed'
+      ? [block.title, block.text]
+      : block.type === 'markdown'
+      ? block.items
+        ? block.items.flatMap(p => ('text' in p ? [p.text] : []))
+        : [block.text]
+      : block.type === 'text' || block.type === 'link'
+      ? [block.text]
+      : []
   );
+  for (const image of blocks.flatMap(imagesIn)) {
+    if (image.type === 'canvas') for (const layer of image.canvas.layers) if (layer.type === 'text') texts.push(layer.text);
+  }
   const keys = new Set(texts.flatMap(text => Array.from(text.matchAll(token), m => m[1])));
 
   if (keys.has('help.commands')) {

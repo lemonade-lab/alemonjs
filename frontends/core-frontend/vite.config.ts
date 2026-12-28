@@ -9,7 +9,11 @@ export default defineConfig({
   define: {
     'import.meta.env.FRAMEWORK_VERSION': JSON.stringify(framework.version)
   },
-  resolve: { alias: { '@': fileURLToPath(new URL('./src', import.meta.url)) } },
+  resolve: {
+    alias: {
+      '@': fileURLToPath(new URL('./src', import.meta.url))
+    }
+  },
   esbuild: {
     jsx: 'transform',
     jsxFactory: 'createElement',
@@ -28,8 +32,12 @@ export default defineConfig({
       }
     : undefined,
   build: {
+    // This directory contains only the console output. Retire chunks from earlier builds.
+    outDir: '../../packages/alemonjs/dist',
+    emptyOutDir: true,
     target: 'es2020',
     modulePreload: false,
+    cssCodeSplit: true,
     commonjsOptions: {
       transformMixedEsModules: true
     },
@@ -45,9 +53,15 @@ export default defineConfig({
     },
     rollupOptions: {
       output: {
-        dir: '../../packages/alemonjs/dist',
+        chunkFileNames: 'assets/[name].js',
         entryFileNames: `assets/index.js`,
-        assetFileNames: `assets/[name].[ext]`
+        assetFileNames: 'assets/[name].[ext]',
+        // Pack small controls shared by lazy pages without pulling their dependencies out of the entry.
+        onlyExplicitManualChunks: true,
+        manualChunks(id) {
+          if (/\/lucide-preact\/.*\/chevron-(left|right)\.js$/.test(id)) return 'form-controls';
+          if (/\/components\/ui\/(checkbox|input-group|native-select|pagination|switch)\.tsx$/.test(id)) return 'form-controls';
+        }
       }
     }
   }
