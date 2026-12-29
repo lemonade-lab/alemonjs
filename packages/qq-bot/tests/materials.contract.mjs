@@ -208,7 +208,10 @@ try {
   const full = await run(e => useMessage(e)[0].send(localMessage.value));
   assert.equal(full[0].media.reason, 'MEDIA_QUOTA_EXCEEDED');
   assert.equal(full[0].media.failure.data.code, 40035007);
-  assert.equal(records.length, start + 1);
+  assert.deepEqual(
+    records.slice(start).map(r => r.path),
+    ['/v2/media-images/prepare', '/v2/media-images']
+  );
   const degraded = await run(e => useMessage(e)[0].send({ format: localMessage, strategy: 'fallback' }));
   assert.equal(degraded[0].code, ResultCode.Ok);
   assert.equal(degraded[0].delivery.degraded, true);
@@ -358,7 +361,10 @@ try {
     .addButtonGroup(keys());
   const [fallback] = await run(e => useMessage(e)[0].send({ format: withKeys, strategy: 'fallback' }));
   assert.equal(fallback.media.reason, 'MEDIA_QUOTA_EXCEEDED');
-  assert(records.at(-1).path.endsWith('/prepare'));
+  assert.deepEqual(
+    records.slice(-2).map(r => r.path),
+    ['/v2/media-images/prepare', '/v2/media-images']
+  );
   mode = '';
   const legacyGroup = { ...parts.buttons.value[0], type: 'ButtonGroup' };
   const overflow = Array(6).fill(legacyGroup);
@@ -481,8 +487,11 @@ try {
   mode = 'quota';
   const [noSpace] = await run(e => useMessage(e)[0].send({ format: withKeys, strategy: 'fallback' }));
   assert.equal(noSpace.media.reason, 'MEDIA_QUOTA_EXCEEDED');
-  assert.equal(records.length, beforeToken + 1);
-  assert(records.at(-1).path.endsWith('/prepare'));
+  assert.equal(records.length, beforeToken + 2);
+  assert.deepEqual(
+    records.slice(-2).map(r => r.path),
+    ['/v2/media-images/prepare', '/v2/media-images']
+  );
   mode = '';
   mode = 'restrict';
   await matrix(true);

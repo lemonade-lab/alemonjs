@@ -1291,7 +1291,7 @@ export const register = (
     }
   };
 
-  const materials = new QQImageMaterials(client, botId, options?.mediaDirectory);
+  const materials = new QQImageMaterials(client, botId, options?.mediaDirectory, { ...config.mediaGC, ...config.bots?.[botId]?.mediaGC });
   const assertResource = (resource: MediaResource, usage: string, target?: ActionTarget) => {
     if (
       resource.kind !== 'media-resource' ||

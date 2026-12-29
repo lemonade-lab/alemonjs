@@ -302,3 +302,101 @@ test('a fresh Node process recovers protection and collects only the persisted t
   );
   assert.notEqual(disposable.id, saved.id);
 });
+
+test('inventory recovery prioritizes known temporary resources and respects short emergency grace', async t => {
+  const { gc, tick, remote, deleted, upload, make } = pool(t, {
+    maxItems: 3,
+    reconcile: { takeoverHistory: true, lastUsedAt: r => r.last, emergencyGraceMs: 20 }
+  });
+  const historical = await upload();
+  historical.last = 100;
+  const manual = await gc.resolve('manual', upload, true);
+  const temporary = await gc.resolve('temporary', upload);
+  const release = await gc.hold([historical.reference]);
+  tick(10);
+  assert.equal(await gc.collect('emergency'), 0);
+  tick(15);
+  assert.equal(await gc.collect('emergency'), 1);
+  assert.deepEqual(deleted, [temporary.id]);
+  await release();
+  tick(10000);
+  const safe = make({ maxItems: 2, reconcile: { lastUsedAt: r => r.last } });
+  assert.equal(await safe.collect('emergency'), 0);
+  assert(remote.has(manual.id) && remote.has(historical.id));
+});
+
+test('emergency refresh discovers a remotely filled pool, retries a different candidate and never replays delivery', async t => {
+  const attempts = [];
+  const { gc, upload, remote } = pool(t, {
+    maxItems: 3,
+    reconcile: { takeoverHistory: true, lastUsedAt: r => r.last },
+    remove: async r => {
+      attempts.push(r.id);
+      if (attempts.length === 1) throw Error('rejected');
+      remote.delete(r.id);
+    }
+  });
+  await gc.resolve('manual', upload, true);
+  const a = await upload(),
+    b = await upload();
+  a.last = 100;
+  b.last = 200;
+  let calls = 0;
+  const result = await gc.resolve('new', async () => {
+    calls++;
+    if (remote.size >= 3) throw Error('full');
+    return upload();
+  });
+  assert.equal(calls, 2);
+  assert.deepEqual(attempts, [a.id, b.id]);
+  assert.equal(remote.size, 3);
+  assert(remote.has(result.id));
+});
+
+test('lost DELETE response is reconciled before trying a second ID', async t => {
+  const attempts = [];
+  const { gc, remote, upload } = pool(t, {
+    maxItems: 2,
+    reconcile: { takeoverHistory: true, lastUsedAt: () => 100 },
+    remove: async r => {
+      attempts.push(r.id);
+      remote.delete(r.id);
+      throw Error('connection lost');
+    }
+  });
+  await upload();
+  await upload();
+  assert.equal(await gc.collect('emergency'), 1);
+  assert.equal(attempts.length, 1);
+  assert.equal(remote.size, 1);
+});
+
+test('bad inventory fails closed even with takeover enabled', async t => {
+  const { gc, remote, upload, deleted, make } = pool(t, {
+    maxItems: 2,
+    reconcile: { takeoverHistory: true, lastUsedAt: () => 100 },
+    inventory: async () => [...remote.values(), ...remote.values()]
+  });
+  await upload();
+  assert.equal(await gc.collect('emergency'), 0);
+  const foreign = make({
+    maxItems: 1,
+    reconcile: { takeoverHistory: true, lastUsedAt: () => 100 },
+    inventory: async () => [...remote.values()].map(r => ({ ...r, account: 'someone-else' }))
+  });
+  assert.equal(await foreign.collect('emergency'), 0);
+  assert.deepEqual(deleted, []);
+});
+
+test('fresh server usage protects history; preflight pressure does not remove it below capacity', async t => {
+  const { gc, remote, upload, deleted } = pool(t, { maxItems: 2, reconcile: { takeoverHistory: true, lastUsedAt: r => r.last } });
+  const old = await upload();
+  old.last = 100;
+  await gc.collect('major');
+  assert.equal(await gc.collect('emergency'), 0);
+  old.last = 999999;
+  await upload();
+  assert.equal(await gc.collect('emergency'), 0);
+  assert.equal(remote.size, 2);
+  assert.deepEqual(deleted, []);
+});

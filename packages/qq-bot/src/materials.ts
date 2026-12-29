@@ -1,3 +1,4 @@
+import type { MediaGCConfig } from './config.js';
 import * as framework from 'alemonjs';
 import { qqErrorCode } from './sdk/instance.js';
 import axios from 'axios';
@@ -36,7 +37,7 @@ export class QQImageMaterials {
   #cache = new Map<string, { resource: MediaResource; until: number }>();
   #pending = new Map<string, Promise<MediaResource>>();
   readonly gc?: framework.MediaGC<MediaResource>;
-  constructor(private readonly client: QQBotAPI, private readonly botId: string, directory?: string) {
+  constructor(private readonly client: QQBotAPI, private readonly botId: string, directory?: string, policy: MediaGCConfig = {}) {
     // Legacy cores still use the in-memory cache below.
     if (!botId || !framework.MediaGC) return;
     this.gc = new framework.MediaGC<MediaResource>({
@@ -55,18 +56,32 @@ export class QQImageMaterials {
         r.reference.startsWith('qqbot-media://image/v1/'),
       validUntil: (r, now) => Math.min(now + (r.expiration?.windowSeconds ?? 90 * 86400) * 1000, r.expiration?.expiresAt ?? Infinity),
       isQuota: error => materialReason(error) === 'MEDIA_QUOTA_EXCEEDED',
+      reconcile: {
+        takeoverHistory: policy.takeoverHistory === true,
+        protectedIds: policy.protectedIds,
+        emergencyGraceMs: 5000,
+        lastUsedAt: r => {
+          const expires = r.expiration?.expiresAt;
+          if (!expires || !r.createdAt || expires <= r.createdAt || !r.id.startsWith(botId + '_')) return;
+          return Math.max(r.createdAt, expires - (r.expiration?.windowSeconds ?? 90 * 86400) * 1000);
+        }
+      },
       inventory: async () => {
         const all: MediaResource[] = [];
         const seen = new Set<string>();
         let cursor: string | undefined;
+        let total: number | undefined;
         do {
           const page = await this.list(cursor);
+          if (page.Total === undefined || !Number.isSafeInteger(page.Total) || page.Total < 0 || (total !== undefined && total !== page.Total))
+            throw new Error('Inconsistent material inventory');
+          total = page.Total;
           all.push(...page.Items);
           cursor = page.NextCursor;
           if (cursor) {
-            if (seen.has(cursor) || seen.size >= MATERIAL_LIMIT) throw new Error('Invalid material cursor');
+            if (typeof cursor !== 'string' || seen.has(cursor) || seen.size >= MATERIAL_LIMIT) throw new Error('Invalid material cursor');
             seen.add(cursor);
-          } else if (page.Total !== undefined && all.length < page.Total) throw new Error('Incomplete material inventory');
+          } else if (all.length !== total) throw new Error('Incomplete material inventory');
         } while (cursor);
         return all;
       },
@@ -88,6 +103,7 @@ export class QQImageMaterials {
       usage: 'markdown',
       reference: raw.url,
       name: raw.file_name,
+      ...(Number.isSafeInteger(raw.created_at) && raw.created_at > 0 && { createdAt: raw.created_at * 1000 }),
       expiration: {
         mode: 'sliding',
         ...(Number.isSafeInteger(raw.ttl) && raw.ttl > 0 && { windowSeconds: raw.ttl }),
@@ -232,9 +248,10 @@ export class QQImageMaterials {
 
   async list(cursor?: string): Promise<MediaResourcePage> {
     const raw = await this.client.groupService({ method: 'GET', url: '/v2/media-images', params: { cursor } });
+    if (!Array.isArray(raw.images) && !(raw.images == null && raw.total === 0)) throw new Error('Invalid material inventory');
 
     this.gc?.observe(raw.total);
-    return { Items: raw.images.map(item => this.#resource(item)), NextCursor: raw.next_cursor || undefined, Total: raw.total };
+    return { Items: (raw.images ?? []).map(item => this.#resource(item)), NextCursor: raw.next_cursor || undefined, Total: raw.total };
   }
 
   // A rejected reference may have been deleted outside this process. Forget only

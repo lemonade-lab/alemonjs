@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync, readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -23,6 +23,7 @@ let origin,
   full = 0,
   reads = 0,
   race = false,
+  brokenPage = false,
   failDelete = false;
 let blocked;
 const server = createServer(async (req, res) => {
@@ -67,7 +68,11 @@ const server = createServer(async (req, res) => {
   if (path === '/v2/media-images') {
     reads++;
     const start = Number(url.searchParams.get('cursor') ?? 0);
-    return json({ images: [...live.values()].slice(start, start + 40), total: live.size, next_cursor: start + 40 < live.size ? String(start + 40) : '' });
+    return json({
+      images: [...live.values()].slice(start, start + 40),
+      total: live.size + (brokenPage && start === 40 ? 1 : 0),
+      next_cursor: start + 40 < live.size ? String(start + 40) : ''
+    });
   }
   if (req.method === 'DELETE') {
     if (failDelete) return json({ code: 999, message: 'busy' }, 503);
@@ -98,12 +103,12 @@ origin = 'http://127.0.0.1:' + server.address().port;
 const http = axios.create({ baseURL: origin, proxy: false, timeout: 5000 });
 const app = createTestApp({ config: { 'qq-bot': { app_id: 'app' } } });
 const event = () => app.events.groupMessage({ platform: 'qq-bot', botId: 'app', groupId: 'g' });
-async function start() {
+async function start(mediaDirectory = dir) {
   const client = new QQBotAPI({ app_id: 'app' });
   client.on = () => client;
   client.groupService = opts => createAxiosInstance(http, opts);
   const { value: adapter } = await app.runHandler(
-    () => register(client, { botId: 'app', mediaDirectory: dir, cbp: { send() {}, onactions() {}, onapis() {} } }),
+    () => register(client, { botId: 'app', mediaDirectory, cbp: { send() {}, onactions() {}, onapis() {} } }),
     event()
   );
   for (const action of ['media.resource.upload', 'media.resource.resolve', 'media.resource.capabilities', 'message.send']) {
@@ -145,7 +150,7 @@ try {
     }
     assert.equal(live.size, 100);
     assert.equal(messages.length, 99);
-    assert.equal(reads, 0);
+    assert.equal(reads, 1, 'initial inventory is read once');
     assert.equal(removed.length, 0);
     const [busy] = await message.send(format(100).value);
     assert.equal(busy.media.reason, 'MEDIA_QUOTA_EXCEEDED');
@@ -170,7 +175,7 @@ try {
       assert.equal(id, 101);
       assert.equal(live.size, 100);
       assert.deepEqual(removed, ['4']);
-      assert.equal(reads, 3);
+      assert.equal(reads, 10, 'startup, quota, restart and pressure inventories');
       now += 60000;
       race = true;
       const before = messages.length;
@@ -193,6 +198,79 @@ try {
     }
     assert.equal((await active)[0].code, ResultCode.Ok);
   });
+  // An upgrade or lost volume leaves all 100 images on QQ and no source hashes.
+  blocked = undefined;
+  failDelete = false;
+  live.clear();
+  removed.length = 0;
+  const seconds = Math.floor(now / 1000);
+  for (let i = 100; i > 0; i--) {
+    const key = 'app_' + i;
+    live.set(key, {
+      image_id: key,
+      url: 'qqbot-media://image/v1/old' + i,
+      created_at: seconds - 7200,
+      expires_at: seconds + 7776000 - 3600 + i,
+      preview_url: 'https://secret.invalid/temporary'
+    });
+  }
+  const input = Format.create()
+    .addImage(Media.image({ data: data[104] }))
+    .addButtonGroup(Format.createButtonGroup().addButton('菜单', '/menu'));
+  const historical = join(dir, 'upgrade');
+  await start(historical);
+  const prior = messages.length;
+  const before = reads;
+  await run(async message => {
+    assert.equal((await message.inspect(input)).supported, true);
+    assert.equal(reads, before, 'preflight performs no remote requests');
+    const [safe] = await message.send(input.value);
+    assert.equal(safe.media.reason, 'MEDIA_QUOTA_EXCEEDED');
+    assert.equal(reads, before + 6, 'first upload and quota failure each read all pages');
+    assert.equal(removed.length, 0);
+    assert.equal(messages.length, prior);
+  });
+  app.configure({ 'qq-bot': { app_id: 'app', mediaGC: { takeoverHistory: true, protectedIds: ['app_1'] } } });
+  brokenPage = true;
+  await start(join(dir, 'inconsistent-pages'));
+  await run(async message => {
+    const [failed] = await message.send(input.value);
+    assert.equal(failed.media.reason, 'MEDIA_QUOTA_EXCEEDED');
+    assert.equal(removed.length, 0, 'never delete from an inconsistent snapshot');
+  });
+  brokenPage = false;
+  const actualDir = join(dir, 'missing-index');
+  await start(actualDir);
+  const previousFull = full;
+  await run(async message => {
+    const [sent] = await message.send(input.value);
+    assert.equal(sent.code, ResultCode.Ok);
+    assert.equal(full, previousFull, 'full inventory is handled before prepare');
+    assert.equal(live.size, 100);
+    assert.equal(messages.length, prior + 1);
+    assert.deepEqual(removed, ['app_2']);
+    assert(live.has('app_1'));
+  });
+  const savedIndex = readFileSync(
+    join(
+      actualDir,
+      readdirSync(actualDir).find(name => name.endsWith('.json'))
+    ),
+    'utf8'
+  );
+  assert(!savedIndex.includes('secret.invalid'));
+  assert.equal(JSON.parse(savedIndex).entries.length, 100);
+  // The same source must be uploaded again after an external purge, not reuse a stale reference.
+  live.clear();
+  await start(actualDir);
+  const uploadsBefore = id;
+  await run(async message => {
+    assert.equal((await message.send(input.value))[0].code, ResultCode.Ok);
+    assert.equal(id, uploadsBefore + 1);
+    assert.equal(live.size, 1);
+    assert.deepEqual(removed, ['app_2']);
+  });
+  console.log('Verified full remote inventory after upgrade with empty index, default safety, opt-in takeover, protected ID and a single send.');
   console.log(
     'QQ HTTP GC verified: 100 active slots, safe 101st allocation, restart, paginated inventory, pinned sends, manual promotion, quota race and delete failure.'
   );

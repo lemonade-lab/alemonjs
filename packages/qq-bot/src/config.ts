@@ -4,7 +4,14 @@ import { Options as sdkOptions } from './sdk/typing';
 export const platform = 'qq-bot';
 export const platformFullName = '@alemonjs/qq-bot';
 
+export type MediaGCConfig = {
+  /** Allow reclamation of untracked historical Markdown images at capacity. Defaults to false. */
+  takeoverHistory?: boolean;
+  /** Remote image IDs which the GC must never remove. */
+  protectedIds?: string[];
+};
 export type Options = {
+  mediaGC?: MediaGCConfig;
   /** Opt-in QQ markup normalization; raw content remains available. */
   textSanitizer?: QQTextSanitizerOptions;
   /** 按钮/快捷菜单自动 ACK。设为 false 后由应用 useInteraction().ack() 回应。 */
@@ -33,7 +40,7 @@ export type Options = {
    */
   hideUnsupported?: boolean | number;
   /** Multi-bot mode. Keys are BotId/AppId; each child overrides common options. */
-  bots?: Record<string, Omit<sdkOptions, 'app_id'> & { app_id?: string }>;
+  bots?: Record<string, Omit<sdkOptions, 'app_id'> & { app_id?: string; mediaGC?: MediaGCConfig }>;
   /** Required for proactive actions without BotId when more than one bot is configured. */
   default_bot?: string;
 } & sdkOptions;

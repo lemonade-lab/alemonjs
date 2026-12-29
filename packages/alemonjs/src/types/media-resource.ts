@@ -17,6 +17,8 @@ export type MediaResource = {
   usage: MediaUsage;
   reference: string;
   name?: string;
+  /** Upload time from the remote inventory, in milliseconds. */
+  createdAt?: number;
   target?: ActionTarget;
   expiration?: { mode: 'fixed' | 'sliding' | 'unknown'; windowSeconds?: number; expiresAt?: number };
 };
