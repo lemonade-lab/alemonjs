@@ -79,6 +79,10 @@ const server = createServer(async (req, res) => {
   }
   if (path === '/v2/groups/g/messages') {
     const ref = body.markdown.content.match(/qqbot-media:\/\/image\/v1\/(\d+)/)[1];
+    if (!messages.length) {
+      assert.equal(body.msg_type, 2);
+      assert.equal(body.keyboard.content.rows[0].buttons[0].action.data, '/menu');
+    }
     messages.push(ref);
     if (blocked && ref === blocked.id) {
       blocked.started.resolve();
@@ -130,7 +134,13 @@ try {
     const saved = await media.upload({ type: 'image', usage: 'markdown', data: data[0] });
     assert.equal(saved.data.id, '1');
     for (let i = 1; i < 100; i++) {
-      const [r] = await message.send(format(i).value);
+      const input =
+        i === 1
+          ? Format.create()
+              .addImage(Media.image({ data: data[i] }))
+              .addButtonGroup(Format.createButtonGroup().addButton('菜单', '/menu'))
+          : format(i);
+      const [r] = await message.send(input.value);
       assert.equal(r.code, ResultCode.Ok);
     }
     assert.equal(live.size, 100);

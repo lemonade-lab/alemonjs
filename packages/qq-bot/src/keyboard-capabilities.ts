@@ -1,11 +1,11 @@
 import { qqErrorCode, responseStatus } from './sdk/instance.js';
 
 type Scope = 'group' | 'c2c';
-type Body = 'text' | 'image' | 'audio' | 'video' | 'attachment';
+type Body = 'markdown' | 'text' | 'image' | 'audio' | 'video' | 'attachment';
 const limits = new WeakMap<object, Map<string, number>>();
 const ttl = 30 * 60 * 1000;
 
-// A client belongs to one registered bot. Keep only the ten possible negative
+// A client belongs to one registered bot. Keep only the twelve possible negative
 // observations per client, never message contents, recipient IDs or credentials.
 export function nativeKeyboard(client: object, scope: string | undefined, body: Body) {
   return (limits.get(client)?.get(scope + '/' + body) ?? 0) <= Date.now();
@@ -29,6 +29,15 @@ function explicitRejection(error: any, type: number) {
     .trim()
     .toLowerCase()
     .replace(/[。.!]$/, '');
+  // A Markdown-only error is not evidence that Markdown itself cannot carry buttons.
+  if (type === 2)
+    return [
+      'keyboard is not supported for msg_type 2',
+      'msg_type 2 does not support keyboard',
+      'keyboard is not supported for this message type',
+      '当前消息类型不支持按钮组',
+      '当前消息类型不支持按钮'
+    ].includes(message);
   return [
     'keyboard is only supported for markdown messages',
     'keyboard only supports markdown messages',
@@ -44,7 +53,8 @@ function explicitRejection(error: any, type: number) {
 }
 
 export async function submitKeyboard(client: object, scope: Scope, body: Body, request: any, send: (data: any) => Promise<any>) {
-  if (!request.keyboard?.content || ![0, 7].includes(request.msg_type)) return send(request);
+  if (!request.keyboard?.content || ![0, 2, 7].includes(request.msg_type)) return send(request);
+  if (request.msg_type === 2) body = 'markdown';
   try {
     return await send(request);
   } catch (error) {

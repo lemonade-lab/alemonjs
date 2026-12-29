@@ -1,3 +1,4 @@
+import { effectiveCapabilities } from '../media-matrix.js';
 import { Media, validateMediaSource } from '../media.js';
 import type { MediaCapabilities, MediaQuota, MediaSourceInput, MediaUsage, MediaResource } from '../../types/media-resource.js';
 import { translate } from '../../common/i18n.js';
@@ -171,7 +172,12 @@ export const useMedia = (event?: ActionContext) => {
     create: Media.image,
     list: (params: MessagingActionMap['media.resource.list'][0]) => call('media.resource.list', params),
     delete: (resource: MediaResource) => call('media.resource.delete', { resource }),
-    capabilities: () => call('media.resource.capabilities', {}),
+    capabilities: async () => {
+      const result = await call('media.resource.capabilities', {});
+      const data = effectiveCapabilities(valueEvent, resolveActionTarget(valueEvent), result.code === ResultCode.Ok ? result.data : undefined);
+      if (!data) return result;
+      return result.code === ResultCode.Ok ? { ...result, data } : createResult(ResultCode.Ok, 'media.resource.capabilities', data);
+    },
     /** Fetch one page for its authoritative total. Missing limits never imply unlimited capacity. */
     async quota({ usage }: { usage: MediaUsage }): Promise<Result<MediaQuota>> {
       const capabilities = await call('media.resource.capabilities', {});

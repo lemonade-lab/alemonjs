@@ -63,7 +63,23 @@ export type MediaCapabilities = {
   > & {
     /** Native attachments retained during conversion. Other media require HTTP(S) links. */
     portable?: { native: PortableMedia[]; markdownImageUrl?: boolean };
-    buttonGroup?: { maxRows?: number; maxColumns?: number; asText?: boolean };
+    maxImages?: number;
+    maxParts?: number;
+    /** Non-native attachments that can be represented only by a public link. */
+    linkOnly?: PortableMedia[];
+    httpsOnly?: PortableMedia[];
+    buttonGroup?: {
+      placement?: 'inline' | 'separate' | 'text' | 'markdown';
+      maxRows?: number;
+      maxColumns?: number;
+      maxButtons?: number;
+      maxImages?: number;
+      callbackBytes?: number;
+      links?: boolean;
+      permissions?: boolean;
+      textFor?: PortableMedia[];
+      asText?: boolean;
+    };
     select?: { asText?: boolean };
     embed?: { asText?: boolean };
   };
@@ -103,10 +119,13 @@ export type MessageInspection = {
   plan: MediaDelivery;
   /** Platform material uploads before cache reuse. Ordinary message media transfers are excluded. */
   estimated: { uploads: number; quotaCost?: number };
-  warnings: { code: MediaErrorCode | 'MEDIA_USAGE_CONVERTED' | 'MEDIA_QUOTA_CONSUMPTION' | 'MEDIA_CAPABILITY_UNKNOWN' | 'MEDIA_DEGRADED'; message: string }[];
+  warnings: {
+    code: MediaErrorCode | 'MEDIA_USAGE_CONVERTED' | 'MEDIA_QUOTA_CONSUMPTION' | 'MEDIA_CAPABILITY_UNKNOWN' | 'MEDIA_DEGRADED' | 'MEDIA_SEPARATE';
+    message: string;
+  }[];
 };
 
 export type MediaSendResult = import('../common/result').Result<import('./messaging').MessageReceipt> & {
   delivery?: MediaDelivery;
-  media?: { reason?: MediaErrorCode; stage: 'prepare' | 'send'; resources: MediaResource[]; failure?: unknown };
+  media?: { reason?: MediaErrorCode; rejectedBeforeDelivery?: boolean; stage: 'prepare' | 'send'; resources: MediaResource[]; failure?: unknown };
 };

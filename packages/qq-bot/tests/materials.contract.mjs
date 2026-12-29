@@ -8,7 +8,6 @@ import axios from 'axios';
 import { createTestApp } from 'alemonjs/testing';
 import { Format, Media, MessageDirect, useMedia, useMessage, ResultCode, shutdownLogger } from 'alemonjs';
 import { createAxiosInstance, requestQQ } from '../lib/sdk/instance.js';
-import { nativeKeyboard } from '../lib/keyboard-capabilities.js';
 import { QQBotAPI } from '../lib/sdk/api.js';
 import { register } from '../lib/register.js';
 import { QQImageMaterials } from '../lib/materials.js';
@@ -75,6 +74,7 @@ const server = createServer(async (req, res) => {
     if (mode === 'disconnect') return req.socket.destroy();
     if (mode === 'timeout') return;
     if (mode === 'denied') return json({ code: 304057, message: 'keyboard requires markdown' }, 400);
+    if (mode === 'no-md-buttons' && body.msg_type === 2 && body.keyboard) return json({ code: 4000, message: 'msg_type 2 does not support keyboard' }, 400);
     if (mode === 'ambiguous') return json({ code: 4000, message: 'invalid keyboard' }, 400);
     if (mode === 'server-code') return json({ code: 50000001, message: 'keyboard requires markdown' }, 503);
     if (mode === 'unavailable') return json({ code: 4000, message: 'keyboard requires markdown' }, 503);
@@ -311,7 +311,8 @@ try {
             const files = pair.filter(k => ['image', 'imageURL', 'imageFile', 'audio', 'video', 'attachment'].includes(k));
             const hasMd = pair.some(k => ['markdown', 'raw'].includes(k));
             const buttons = pair.filter(k => k === 'buttons').length;
-            const requireMd = hasMd || (markdownOnly && buttons === 1);
+            const labels = buttons && files.some(k => !k.startsWith('image'));
+            const requireMd = hasMd || (buttons > 0 && !labels);
             const invalid = files.length > 1 || (requireMd && files.some(k => !k.startsWith('image')));
             const offset = records.length;
             const check = await message.inspect(format);
@@ -331,7 +332,12 @@ try {
             assert.equal(messages[0].path, scope === 'group' ? '/v2/groups/g/messages' : '/v2/users/u/messages', label);
             const body = messages[0].body;
             assert.equal(body.msg_type, requireMd || buttons === 2 ? 2 : files.length ? 7 : 0, label);
-            assert.equal(body.keyboard?.content.rows.length ?? 0, buttons, label);
+            assert.equal(body.keyboard?.content.rows.length ?? 0, labels ? 0 : buttons, label);
+            if (labels) {
+              assert.equal(receipt.delivery.degraded, true, label);
+              assert.match(body.content, /查询.*\/query/, label);
+            }
+            if (buttons && requireMd) assert(!records.slice(offset).some(r => r.path.endsWith('/files')), label);
             const text = body.markdown?.content ?? body.content ?? '';
             for (const k of pair) if (markers[k]) assert(text.includes(markers[k]), label);
             if (files.length && requireMd) assert(text.includes('![text'), label);
@@ -343,7 +349,7 @@ try {
       if (result.errors.length) throw result.errors[0];
     }
     assert.equal(sent + blocked, 392);
-    console.log('QQ combination matrix', markdownOnly ? 'markdown' : 'native', { sent, blocked });
+    console.log('QQ combination matrix', markdownOnly ? 'restricted' : 'cold', { sent, blocked });
   };
   await matrix(false);
   mode = 'quota';
@@ -351,9 +357,8 @@ try {
     .addMarkdown(Format.createMarkdown().addImage(Media.image({ filePath: path, name: 'no-space.png' })))
     .addButtonGroup(keys());
   const [fallback] = await run(e => useMessage(e)[0].send({ format: withKeys, strategy: 'fallback' }));
-  assert.equal(fallback.delivery.degraded, true);
-  assert.equal(records.at(-1).body.msg_type, 7);
-  assert.equal(records.at(-1).body.keyboard.content.rows[0].buttons[0].action.data, '/query');
+  assert.equal(fallback.media.reason, 'MEDIA_QUOTA_EXCEEDED');
+  assert(records.at(-1).path.endsWith('/prepare'));
   mode = '';
   const legacyGroup = { ...parts.buttons.value[0], type: 'ButtonGroup' };
   const overflow = Array(6).fill(legacyGroup);
@@ -384,7 +389,7 @@ try {
     const failed = await submit('group', imageKeys);
     assert.equal(failed.code, ResultCode.Fail, uncertain);
     assert.equal(attempts(start).length, 1, uncertain);
-    assert.equal(nativeKeyboard(client, 'group', 'image'), true);
+    assert.equal(attempts(start)[0].msg_type, 2, uncertain);
   }
   mode = 'restrict';
   const initial = records.length;
@@ -394,24 +399,11 @@ try {
   const pair = attempts(initial);
   assert.deepEqual(
     pair.map(b => b.msg_type),
-    [7, 2]
+    [2]
   );
-  assert.deepEqual(
-    pair.map(b => b.msg_id),
-    ['original', 'original']
-  );
-  assert.deepEqual(pair[0].keyboard, pair[1].keyboard);
-  assert.match(pair[1].markdown.content, /菜单.*qqbot-media/s);
-  assert.equal(nativeKeyboard(client, 'c2c', 'image'), true);
-  assert.equal(nativeKeyboard(client, 'group', 'text'), true);
-  assert.equal(nativeKeyboard(new QQBotAPI({ app_id: 'other' }), 'group', 'image'), true);
-  const clock = Date.now;
-  try {
-    Date.now = () => clock() + 31 * 60 * 1000;
-    assert.equal(nativeKeyboard(client, 'group', 'image'), true);
-  } finally {
-    Date.now = clock;
-  }
+  assert.equal(pair[0].msg_id, 'original');
+  assert.equal(pair[0].keyboard.content.rows[0].buttons[0].action.data, '/query');
+  assert.match(pair[0].markdown.content, /菜单.*qqbot-media/s);
   const predicted = await run(e => useMessage(e)[0].inspect(imageKeys));
   assert.equal(predicted.plan.actual, 'markdown');
   assert.equal(predicted.estimated.quotaCost, 1);
@@ -419,18 +411,14 @@ try {
   const textKeys = Format.create().addText('文字').addButtonGroup(keys());
   const denied = await submit('group', textKeys, { strategy: 'strict' });
   assert.equal(denied.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
-  assert.deepEqual(
-    attempts(cold).map(b => b.msg_type),
-    [0]
-  );
-  assert.equal(nativeKeyboard(client, 'group', 'text'), false);
+  assert.equal(records.length, cold, 'strict rejects before transport');
   mode = 'reject-both';
   const twice = records.length;
   const failedAgain = await submit('c2c', textKeys);
   assert.equal(failedAgain.code, ResultCode.Fail);
   assert.deepEqual(
     attempts(twice).map(b => b.msg_type),
-    [0, 2]
+    [2]
   );
   mode = 'restrict';
   const proactive = records.length;
@@ -442,17 +430,23 @@ try {
   assert(!records.slice(proactive).some(row => row.path.endsWith('/prepare')));
   assert.deepEqual(
     attempts(proactive).map(b => b.msg_type),
-    [7, 2]
+    [2]
   );
   for (const scope of ['group', 'c2c'])
     for (const kind of ['audio', 'video', 'attachment']) {
       const before = records.length;
-      const blocked = await submit(scope, [...parts[kind].value, ...parts.buttons.value]);
+      const input = [...parts[kind].value, ...parts.buttons.value];
+      const blocked = await submit(scope, input, { strategy: 'strict' });
       assert.equal(blocked.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
+      assert.equal(records.length, before);
+      const sent = await submit(scope, input);
+      assert.equal(sent.delivery.degraded, true);
       assert.deepEqual(
         attempts(before).map(b => b.msg_type),
         [7]
       );
+      assert.match(attempts(before)[0].content, /查询.*\/query/);
+      assert.equal(attempts(before)[0].keyboard, undefined);
     }
   mode = '';
   const linked = Format.create().addImage(url).addButtonGroup(keys());
@@ -490,7 +484,25 @@ try {
   assert.equal(records.length, beforeToken + 1);
   assert(records.at(-1).path.endsWith('/prepare'));
   mode = '';
+  mode = 'restrict';
   await matrix(true);
+  mode = '';
+  mode = 'no-md-buttons';
+  const denial = records.length;
+  assert.equal((await submit('group', linked)).media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
+  assert.equal(records.length, denial + 1);
+  mode = '';
+  const learned = records.length;
+  assert.equal((await submit('group', imageKeys)).media.stage, 'prepare');
+  assert.equal(records.length, learned);
+  assert.equal((await submit('c2c', linked)).code, ResultCode.Ok);
+  const realClock = Date.now;
+  try {
+    Date.now = () => realClock() + 31 * 60 * 1000;
+    assert.equal((await submit('group', linked)).code, ResultCode.Ok);
+  } finally {
+    Date.now = realClock;
+  }
   app.configure({ 'qq-bot': { app_id: 'app', markdownToText: true } });
   const plain = Format.create().addImage(png).addButtonGroup(keys());
   const [plainReceipt] = await run(e => useMessage(e)[0].send(plain.value));

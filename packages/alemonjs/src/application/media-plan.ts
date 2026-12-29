@@ -1,3 +1,4 @@
+import { needsMatrix } from './media-matrix.js';
 import { portableFormat } from './format/markdown-render.js';
 import type { DataEnums, DataMarkDown, DataButtonGroup } from '../types/index.js';
 import type { MediaCapability, DeliveryStrategy, MediaCapabilities, MediaErrorCode, MessageInspection } from '../types/media-resource.js';
@@ -41,6 +42,7 @@ function inlineImage(item: DataEnums): DataMarkDown | undefined {
 // Keep legacy, directly usable messages off the capability RPC path.
 export function needsPlan(items: DataEnums[], platform?: string) {
   const attachments = items.filter(attachment).length;
+  if (needsMatrix(items, platform)) return true;
   // OneBot already accepts consecutive native segments, including multiple images.
   if (
     platform !== 'onebot' &&
@@ -52,7 +54,7 @@ export function needsPlan(items: DataEnums[], platform?: string) {
     if (item.type !== 'Markdown') return false;
     for (const { media } of images(item.value)) {
       if (media?.kind === 'media-resource' ? media.usage !== 'markdown' : media?.source.url) return true;
-      if (attachments || (media && platform !== 'qq-bot')) return true;
+      if (attachments || (platform && platform !== 'qq-bot') || (media && platform !== 'qq-bot')) return true;
     }
     return false;
   });
@@ -119,13 +121,99 @@ export function planMedia(
       return reject('MESSAGE_COMBINATION_UNSUPPORTED', error instanceof Error ? error.message : '消息无法转换');
     }
   }
-  const groups = items.filter(isGroup);
-  const keys = rules?.buttonGroup;
-  const rows = groups.flatMap(g => g.value);
   const conflict = (reason: string) => reject('MESSAGE_COMBINATION_UNSUPPORTED', reason);
+  const keys = rules?.buttonGroup;
+  // For non-Markdown adapters preserve the original interactive groups when
+  // extracting images. A group may be a card or separate request, not a label.
+  const extract = keys?.placement && keys.placement !== 'markdown' && items.some(i => i.type === 'Markdown' && !images(i.value).next().done);
+  const textButtons = items.some(i => attachment(i) && keys?.textFor?.includes(attachmentKind(i))) && items.some(isGroup);
+  const labelButtons = keys?.placement === 'text' && items.some(isGroup);
+  const asLink = (i: DataEnums) => attachment(i) && rules?.linkOnly?.includes(attachmentKind(i));
+  const asLabel = (i: DataEnums) =>
+    keys?.placement && keys.placement !== 'markdown' && ((i.type === 'Select' && rules?.select?.asText) || (i.type === 'Embed' && rules?.embed?.asText));
+  const convertMedia = items.some(asLink);
+  const convertControls = items.some(asLabel);
+  if (extract || textButtons || labelButtons || convertMedia || convertControls) {
+    if (strategy === 'strict') return conflict('该平台需要转换媒体或交互组件');
+    try {
+      items = items.flatMap(i => {
+        if (asLink(i)) return portableFormat([i], []).format;
+        if (asLabel(i)) return portableFormat([i], ['image']).format;
+        if ((textButtons || labelButtons) && isGroup(i)) return portableFormat([i], []).format;
+        if (extract && i.type === 'Markdown' && !images(i.value).next().done) return portableFormat([i], ['image']).format;
+        return [i];
+      });
+    } catch (error) {
+      return conflict(error instanceof Error ? error.message : '消息无法转换');
+    }
+    plan.converted = plan.degraded = true;
+    if (extract && !hasMarkdown(items)) plan.actual = 'message';
+    if (convertMedia) warnings.push({ code: 'MEDIA_DEGRADED', message: '此平台将非原生附件显示为公开链接' });
+    if (convertControls) warnings.push({ code: 'MEDIA_DEGRADED', message: '选择器或卡片将以可读内容展示' });
+    if (textButtons || labelButtons) warnings.push({ code: 'MEDIA_DEGRADED', message: '按钮将显示为文字，无法触发点击回调' });
+    if (extract) warnings.push({ code: 'MEDIA_DEGRADED', message: 'Markdown 图片将转换为独立图片，正文按普通文字展示' });
+  }
+  // A Meta quick reply cannot open a URL. Keep command buttons interactive
+  // and render only link actions as public URLs in a text item.
+  if (keys?.links === false && items.some(i => isGroup(i) && i.value.some(row => row.value.some(b => b.options?.type === 'link')))) {
+    if (strategy === 'strict') return conflict('链接按钮需要平台专用模板');
+    try {
+      items = items.flatMap((i): DataEnums[] => {
+        if (!isGroup(i)) return [i];
+        const split = (links: boolean) =>
+          i.value.map(row => ({ ...row, value: row.value.filter(b => (b.options?.type === 'link') === links) })).filter(row => row.value.length);
+        const links = split(true);
+        if (!links.length) return [i];
+        const replies = split(false);
+        const output = portableFormat([{ ...i, value: links }], []).format;
+        if (replies.length) output.push({ ...i, value: replies });
+        return output;
+      });
+    } catch {
+      return conflict('链接按钮需要有效的公开地址');
+    }
+    plan.converted = plan.degraded = true;
+    warnings.push({ code: 'MEDIA_DEGRADED', message: '链接按钮将显示为文字网址，保留其他快捷回复' });
+  }
+  const groups = items.filter(isGroup);
+  if (groups.length && keys?.placement === 'separate' && items.some(attachment))
+    warnings.push({ code: 'MEDIA_SEPARATE', message: '附件与按钮将作为不同的内容项或消息发送' });
+  const rows = groups.flatMap(g => g.value);
+  const imageCount = items.filter(isImage).length;
+  if (rules?.maxParts !== undefined && items.length > rules.maxParts) return conflict('消息内容项超过平台上限 ' + rules.maxParts);
+  if (rules?.maxImages !== undefined && imageCount > rules.maxImages) return conflict('图片数量超过平台上限 ' + rules.maxImages);
+  if (groups.length && keys?.maxImages !== undefined && imageCount > keys.maxImages) return conflict('该平台的相册不能携带按钮组');
+  for (const item of items) {
+    if (!attachment(item) || !rules?.httpsOnly?.includes(attachmentKind(item))) continue;
+    const value =
+      item.type === 'Image' && item.media ? (item.media.kind === 'media-source' ? item.media.source.url : undefined) : 'value' in item ? item.value : undefined;
+    if (
+      item.type === 'ImageFile' ||
+      typeof value !== 'string' ||
+      !/^https:\/\//.test(value) ||
+      !URL.canParse(value) ||
+      new URL(value).username ||
+      new URL(value).password
+    )
+      return conflict('此平台要求不含账号密码的 HTTPS 媒体地址');
+  }
+  for (const group of groups) {
+    const buttons = group.value.flatMap(row => row.value);
+    if (keys?.maxButtons !== undefined && (!buttons.length || buttons.length > keys.maxButtons))
+      return conflict('每组需要 1 至 ' + keys.maxButtons + ' 个按钮');
+    for (const b of buttons) {
+      if (keys?.permissions === false && b.options?.permission) return conflict('此平台不支持按钮权限');
+      if (b.options?.type === 'link') {
+        if (keys?.callbackBytes !== undefined && !/^(?:https?|tg):\/\//i.test(b.options.data ?? '')) return conflict('按钮链接无效');
+      } else if (keys?.callbackBytes !== undefined && Buffer.byteLength(b.options?.data ?? b.value) > keys.callbackBytes)
+        return conflict('按钮回调数据超过字节限制');
+    }
+  }
+  if (keys?.placement && keys.placement !== 'markdown' && items.every(i => isGroup(i) || isImage(i) || i.type === 'Text')) inspection.supported = true;
   if (keys?.maxRows !== undefined && rows.length > keys.maxRows) return conflict('按钮组合计最多支持 ' + keys.maxRows + ' 行');
   if (keys?.maxColumns !== undefined && rows.some(row => row.value.length > keys.maxColumns!)) return conflict('每行最多支持 ' + keys.maxColumns + ' 个按钮');
   const buttons = groups.length > 0 && !keys?.asText;
+  if (buttons && items.every(isGroup) && keys?.placement === 'markdown') plan.actual = 'markdown';
   const files = items.filter(attachment);
   const material = (i: DataEnums) => i.type === 'Image' && i.media?.kind === 'media-resource' && i.media.usage === 'markdown';
   const standalone = files.filter(i => !material(i));
@@ -143,7 +231,11 @@ export function planMedia(
     return reject('MEDIA_USAGE_UNSUPPORTED', 'Media resource was prepared for a different usage; Markdown conversion is unavailable');
   if ((needsImage || needsText) && (strategy === 'strict' || md?.available !== true || (needsImage && !md.compatibleWith?.includes('message'))))
     return conflict('该组合需要转换为 Markdown，请检查发送策略与目标能力');
-  if (buttons && (markdown || promote) && (rules?.markdown?.buttonGroup === false || (promote && rules?.markdown?.buttonGroup !== true && !hasMaterial)))
+  if (
+    buttons &&
+    (markdown || promote || items.every(isGroup)) &&
+    (rules?.markdown?.buttonGroup === false || (promote && rules?.markdown?.buttonGroup !== true && !hasMaterial))
+  )
     return conflict('当前目标不支持 Markdown 与按钮组组合');
   for (const file of standalone) {
     if (needsImage && isImage(file)) continue;
@@ -170,6 +262,19 @@ export function planMedia(
       const image = inlineImage(item);
       if (!image) return conflict('需要图片原始地址、文件或 Markdown 素材，无法转换普通附件凭据');
       format.push(image);
+    } else if (needsText && ((item.type === 'Select' && rules?.select?.asText) || (item.type === 'Embed' && rules?.embed?.asText))) {
+      try {
+        for (const piece of portableFormat([item], ['image']).format) {
+          if (piece.type === 'Text') format.push({ type: 'Markdown', value: [{ type: 'MD.content', value: piece.value }] });
+          else {
+            const image = inlineImage(piece);
+            if (!image) return conflict('无法保留卡片内容');
+            format.push(image);
+          }
+        }
+      } catch {
+        return conflict('无法转换交互组件');
+      }
     } else if (needsText && item.type === 'Text') format.push({ type: 'Markdown', value: [{ type: 'MD.content', value: item.value }] });
     else if (needsText && item.type === 'Link')
       format.push({ type: 'Markdown', value: [{ type: 'MD.link', value: { text: item.value, url: item.options?.link } }] });

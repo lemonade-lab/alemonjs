@@ -6,19 +6,29 @@ import { sendAction } from '../runtime/cbp/processor/actions.js';
 import { createResult, Result } from '../../common/index.js';
 import { Format } from './message-format';
 import { logger } from '../../common/logger.js';
-import { markEventSendAttempt, markEventSendFailure, recordEventSendResults } from '../runtime/hook-event-context.js';
+import { getCurrentEvent, markEventSendAttempt, markEventSendFailure, recordEventSendResults } from '../runtime/hook-event-context.js';
 
 // The old helpers encode the scope in the ID. Preserve opaque IDs for other adapters.
-async function sendDirect(format: Format | DataEnums[], destination: ActionTarget | string, submit: (items: DataEnums[]) => Promise<Result[]>, BotId?: string) {
+async function sendDirect(
+  format: Format | DataEnums[],
+  destination: ActionTarget | string,
+  submit: (items: DataEnums[]) => Promise<Result[]>,
+  BotId?: string,
+  legacyScope?: 'channel' | 'direct'
+) {
   const items = Array.isArray(format) ? format : format.value;
-  if (!needsMediaPreparation(items)) return submit(items);
+  const event = getCurrentEvent();
+  const bot = typeof destination === 'string' ? BotId : destination.BotId;
+  const platform = !bot || bot === event?.BotId ? event?.Platform : undefined;
+  if (!needsMediaPreparation(items, platform)) return submit(items);
   let target: ActionTarget;
   if (typeof destination === 'string') {
     const match = /^(GROUP|C2C):(.+)$/.exec(destination);
-    if (!match) return submit(items);
-    target = { scope: match[1] === 'GROUP' ? 'group' : 'c2c', targetId: match[2], BotId };
+    if (match) target = { scope: match[1] === 'GROUP' ? 'group' : 'c2c', targetId: match[2], BotId };
+    else if (platform && legacyScope && platform !== 'qq-bot') target = { scope: legacyScope, targetId: destination, BotId: bot ?? event?.BotId };
+    else return submit(items);
   } else target = destination;
-  const context = { BotId: target.BotId };
+  const context = { BotId: target.BotId ?? event?.BotId, Platform: platform };
   const prepared = await prepareMessageMedia(items, context, target);
   const results = await submit(prepared.format);
   const retry = await keyboardRecovery(results, prepared, context, target);
@@ -96,7 +106,8 @@ export class MessageDirect {
               }
             }
           }),
-        params.BotId
+        params.BotId,
+        'channel'
       );
 
       recordEventSendResults(results, undefined);
@@ -139,7 +150,8 @@ export class MessageDirect {
               }
             }
           }),
-        params.BotId
+        params.BotId,
+        'direct'
       );
 
       recordEventSendResults(results, undefined);

@@ -1,3 +1,4 @@
+import { effectiveCapabilities, learnKeyboardLimit } from './media-matrix.js';
 import { needsPlan, planMedia } from './media-plan.js';
 import type { DeliveryStrategy, MediaErrorCode, MessageInspection, MediaCapabilities } from '../types/media-resource.js';
 import { cloneDeep } from 'lodash-es';
@@ -133,7 +134,7 @@ export async function inspectMessageMedia(
     };
   }
   const call = createActionCaller({ ...context, Target: target, BotId: target?.BotId ?? context.BotId });
-  return planMedia(snapshot, strategy, await capabilities(call)).inspection;
+  return planMedia(snapshot, strategy, effectiveCapabilities(context, target, await capabilities(call))).inspection;
 }
 
 export const prepareMessageMedia = async (format: DataEnums[], context: ActionContext, target?: ActionTarget, strategy?: DeliveryStrategy) => {
@@ -189,7 +190,7 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
 
   try {
     validateImages(snapshot, context, target);
-    if (strategy !== undefined || needsPlan(snapshot, context.Platform)) caps = await capabilities(call);
+    if (strategy !== undefined || needsPlan(snapshot, context.Platform)) caps = effectiveCapabilities(context, target, await capabilities(call));
     let decision = planMedia(snapshot, strategy ?? 'auto', caps);
     if (decision.error) throw new MediaPreparationError(decision.error.message, resources, undefined, decision.error.code);
     let prepared: DataEnums[];
@@ -228,26 +229,28 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
  * Never retry a degraded delivery, ambiguous transport failure, or an already converted message.
  */
 export async function keyboardRecovery(
-  results: readonly { code: number; media?: { stage?: string; reason?: string; rejectedBeforeDelivery?: boolean } }[],
+  results: readonly { code: number; data?: unknown; media?: { stage?: string; reason?: string; rejectedBeforeDelivery?: boolean } }[],
   prepared: { format: DataEnums[]; delivery?: MessageInspection['plan'] },
   context: ActionContext,
   target?: ActionTarget,
   strategy?: DeliveryStrategy
 ) {
   const failure = results[0]?.media;
+  const receipt = results[0]?.data;
+  if (receipt && typeof receipt === 'object' && ('id' in receipt || 'message_id' in receipt || 'messageId' in receipt || 'MessageId' in receipt)) return;
   if (
-    strategy === 'strict' ||
     results.length !== 1 ||
     results[0].code !== ResultCode.Fail ||
     failure?.stage !== 'send' ||
     failure.reason !== 'MESSAGE_COMBINATION_UNSUPPORTED' ||
     failure.rejectedBeforeDelivery !== true ||
     !prepared.delivery ||
-    prepared.delivery.actual !== 'message' ||
     prepared.delivery.degraded ||
     !prepared.format.some(i => i.type === 'BT.group' || i.type === 'ButtonGroup')
   )
     return;
+  const learned = learnKeyboardLimit(prepared.format, context, target);
+  if (prepared.delivery.actual !== 'message' || strategy === 'strict' || (learned && learned !== 'image' && learned !== 'text')) return;
   const replacement = await prepareMessageMedia(prepared.format, context, target, 'auto');
   if (replacement.delivery.actual === 'markdown' && replacement.delivery.converted && !replacement.delivery.degraded) return replacement;
 }

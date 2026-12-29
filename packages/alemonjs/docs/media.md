@@ -92,7 +92,12 @@ if (check.supported !== false) await message.send(bubble.value);
 - `buttonGroup.maxRows` 限制合并后的总行数，`maxColumns` 限制每行按钮数。`select.asText`、`embed.asText`、`buttonGroup.asText` 表示按平台设置显示文字，`strict` 会拒绝这种转换。
 - `fallback` 仅在普通图片也能携带原按钮时允许降级。素材不足时不会删除按钮、静默丢图或重发已提交的消息。
 
-QQ Bot 会根据实际发送结果更新组合能力，无需手动切换模式。初次发送按原生组合处理。只有适配器确认原消息因按钮组合被拒，且新计划能保留内容和按钮时，才会自动改为 Markdown 发送一次。`strict` 禁止转换。当前限制按客户端、群聊或私聊、正文类型在内存保存 30 分钟，过期后下次发送重新判断。超时、断连和通用错误不会触发该机制。
+内置适配器按[组合能力矩阵](./adapter-combinations.md)预检。可从 `useMedia(event)[0].capabilities()` 的返回值读取 `data.combinations`。群聊和私聊的 QQ 文字或图片搭配按钮时，首次即按 Markdown 发送。音视频或文件配按钮时保留附件，按钮降级为文字。需要保留可点击操作请检查 `plan.degraded`。
+
+- `buttonGroup.placement` 表示常规图片和按钮布局。可取 `inline`（同条）、`separate`（分项或分条）、`markdown`（转 Markdown）、`text`（文字展示）。`textFor` 列出只能配文字按钮的附件类型。
+- `maxImages` 限制图片总数，`buttonGroup.maxImages` 限制带按钮时的图片数。`maxParts` 限制内容项数。`buttonGroup.maxButtons` 限制每个按钮组，`callbackBytes` 按 UTF-8 计算回调长度。
+- `httpsOnly` 要求 HTTPS 来源，`linkOnly` 表示该类附件只能作为公开链接发送。无法安全转换的本地内容会在发送前报错。
+- 未知组合沿用原发送路径。适配器只有在能确认整条消息未投递、且拒绝原因确为组合不支持时，才可在唯一失败结果的 `media` 中设置 `stage: 'send'`、`reason: 'MESSAGE_COMBINATION_UNSUPPORTED'`、`rejectedBeforeDelivery: true`。框架按平台、机器人、会话类型和正文类型记忆按钮限制 30 分钟。仅当文字或图片有保留原内容和按钮的 Markdown 方案时才允许一次转换重试。部分成功、带消息 ID、超时和普通网络故障都不重发。`strict` 只学习，不转换重试。
 
 ## 读取限制和预判
 

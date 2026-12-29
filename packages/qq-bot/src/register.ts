@@ -1368,20 +1368,19 @@ export const register = (
 
         if (data.action === 'media.resource.capabilities') {
           const open = !target || ['group', 'c2c'].includes(target.scope);
-          const file = (kind: 'image' | 'audio' | 'video' | 'attachment') => ({
-            buttonGroup: !markdownToText && nativeKeyboard(client, target?.scope, kind),
-            markdown: false
-          });
+          const file = { buttonGroup: false, markdown: false };
           result = {
             ...(open && {
               combinations: {
-                text: { buttonGroup: !markdownToText && nativeKeyboard(client, target?.scope, 'text') },
-                image: file('image'),
-                video: file('video'),
-                audio: file('audio'),
-                attachment: file('attachment'),
-                markdown: { buttonGroup: !markdownToText },
-                buttonGroup: markdownToText ? { asText: true } : { maxRows: MAX_BUTTON_ROWS, maxColumns: MAX_BUTTONS_PER_ROW },
+                text: { buttonGroup: false },
+                image: file,
+                video: file,
+                audio: file,
+                attachment: file,
+                markdown: { buttonGroup: !markdownToText && nativeKeyboard(client, target?.scope, 'markdown') },
+                buttonGroup: markdownToText
+                  ? { asText: true }
+                  : { placement: 'markdown', textFor: ['audio', 'video', 'attachment'], maxRows: MAX_BUTTON_ROWS, maxColumns: MAX_BUTTONS_PER_ROW },
                 select: { asText: true },
                 embed: { asText: true }
               }
