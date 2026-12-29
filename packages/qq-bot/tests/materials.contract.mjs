@@ -95,7 +95,10 @@ const local = axios.create({ baseURL: origin, proxy: false, headers: { Authoriza
 client.groupService = options =>
   requestQQ(() => createAxiosInstance(local, { ...options, timeout: mode === 'timeout' && options.url.endsWith('/messages') ? 100 : 5000 }));
 const app = createTestApp({ config: { 'qq-bot': { app_id: 'app' } } });
-const adapter = await app.runHandler(() => register(client, { botId: 'app', cbp: { send() {}, onactions() {}, onapis() {} } }), app.events.groupMessage());
+const adapter = await app.runHandler(
+  () => register(client, { botId: 'app', mediaDirectory: directory, cbp: { send() {}, onactions() {}, onapis() {} } }),
+  app.events.groupMessage()
+);
 for (const action of [
   'media.resource.upload',
   'media.resource.resolve',
@@ -256,7 +259,7 @@ try {
   }, event());
   assert.equal(native.value[0].code, ResultCode.Ok);
   assert(records.some(row => row.path.endsWith('/messages') && row.body.media?.file_info === 'native-file'));
-  const materials = new QQImageMaterials(client, 'app');
+  const materials = new QQImageMaterials(client, 'app', directory);
   await materials.upload({ url: `${origin}/source.png`, name: 'url.png' });
   await assert.rejects(materials.upload({ data: Buffer.from('not an image').toString('base64') }), /support/);
   await assert.rejects(materials.upload({ data: png.toString('base64'), name: 'wrong.jpg' }), /extension/);

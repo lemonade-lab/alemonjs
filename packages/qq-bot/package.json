@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/qq-bot",
-  "version": "2.1.54",
+  "version": "2.1.55",
   "description": "QQ官方平台",
   "author": "lemonade",
   "license": "MIT",
@@ -16,7 +16,7 @@
     "docs:snapshot": "python3 scripts/snapshot-official.py",
     "test:http": "yarn build && node tests/http-diagnostics.contract.mjs && node tests/webhook-ingress.contract.mjs",
     "test:text": "yarn build && node tests/text-sanitizer.contract.mjs",
-    "test:materials": "yarn build && node tests/materials.contract.mjs",
+    "test:materials": "yarn build && node tests/materials.contract.mjs && node tests/media-gc.integration.mjs",
     "test:mention": "yarn build && node tests/everyone.contract.mjs && node tests/c2c-mentions.integration.mjs",
     "test:buttons": "yarn build && node tests/markdown-buttons.contract.mjs",
     "test:markdown-extension": "yarn build && node tests/markdown-extension.contract.mjs && node ../../node_modules/typescript/bin/tsc --noEmit --strict --skipLibCheck --module ESNext --moduleResolution Bundler --target ES2022 tests/markdown-extension.types.ts",

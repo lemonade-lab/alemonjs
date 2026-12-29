@@ -1,6 +1,6 @@
 import { nativeKeyboard } from './keyboard-capabilities.js';
 import { qqFailure } from './sdk/instance';
-import { QQImageMaterials, MaterialError, materialReason } from './materials.js';
+import { MATERIAL_LIMIT, QQImageMaterials, MaterialError, materialReason } from './materials.js';
 import type { MediaResource } from 'alemonjs';
 import { sanitizeQQText } from './text-sanitizer.js';
 import { handleFrameworkAction } from './framework-actions';
@@ -72,6 +72,7 @@ export const register = (
     cbp?: ReturnType<typeof cbpPlatform>;
     bindActions?: boolean;
     autoInteractionAck?: boolean;
+    mediaDirectory?: string;
   }
 ): QQBotRegistration => {
   // Official upload_prepare documents a 200 MB hard limit (larger media may become files).
@@ -1290,7 +1291,7 @@ export const register = (
     }
   };
 
-  const materials = new QQImageMaterials(client, botId);
+  const materials = new QQImageMaterials(client, botId, options?.mediaDirectory);
   const assertResource = (resource: MediaResource, usage: string, target?: ActionTarget) => {
     if (
       resource.kind !== 'media-resource' ||
@@ -1325,7 +1326,16 @@ export const register = (
     const getUserId = () => data.payload.UserId ?? event.UserId ?? '';
     const getChannelId = () => data.payload.ChannelId ?? event.ChannelId ?? '';
 
+    let release: (() => Promise<void>) | undefined;
+    let finish: (() => void) | undefined;
     try {
+      if (data.action.startsWith('message.send') && Array.isArray(data.payload.params?.format)) release = await materials.hold(data.payload.params.format);
+      if (release) {
+        const done = consume;
+        consume = results => {
+          finish = () => done(results);
+        };
+      }
       if (data.action === 'media.send.user' || data.action === 'media.send.channel') {
         const scope = data.payload.target?.scope;
         if (
@@ -1383,7 +1393,7 @@ export const register = (
                 list: true,
                 delete: true,
                 maxBytes: 10 * 1024 * 1024,
-                maxItems: 100,
+                maxItems: MATERIAL_LIMIT,
                 scope: 'bot',
                 formats: ['png', 'jpg', 'jpeg', 'gif', 'webp'],
                 available: !markdownToText,
@@ -1408,15 +1418,20 @@ export const register = (
           const image = params.image;
           if (image?.kind === 'media-resource') {
             assertResource(image, params.usage, target);
+            if (params.usage === 'markdown') await materials.gc?.touch(image.reference, data.action === 'media.resource.upload');
             result = image;
           } else {
             if (image && (image.kind !== 'media-source' || image.type !== 'image')) throw new Error('Expected an image source');
             if (!image && params.type !== 'image') throw new Error('Expected image upload type');
             const source = image ? image.source : params.source;
             if (params.usage === 'markdown') {
-              result = await materials.upload(source, () => {
-                reused = true;
-              });
+              result = await materials.upload(
+                source,
+                () => {
+                  reused = true;
+                },
+                data.action === 'media.resource.resolve'
+              );
             } else {
               if (!target) throw new Error('A target is required for message image resources');
               const uploaded = await uploadMedia(target, { ...source, type: 'image', send: false });
@@ -1433,6 +1448,7 @@ export const register = (
               };
             }
           }
+          if (data.action === 'media.resource.resolve' && params.usage === 'markdown') materials.gc?.reserve((result as MediaResource).reference);
         } else {
           throw new Error('Unsupported media resource operation');
         }
@@ -1459,7 +1475,7 @@ export const register = (
           Array.isArray(data.payload.params?.format) &&
           handled.some(result => 'media' in result && (result.media as { reason?: string })?.reason === 'MEDIA_EXPIRED')
         ) {
-          materials.forgetExpired(data.payload.params.format);
+          await materials.forgetExpired(data.payload.params.format);
         }
         consume(handled);
         return;
@@ -2254,6 +2270,12 @@ export const register = (
       const reason = materialReason(error);
       const result = createResult(ResultCode.Fail, '请求失败', qqFailure(error));
       consume([reason && data.action.startsWith('media.resource.') ? { ...result, media: { stage: 'prepare', reason, resources: [] } } : result]);
+    } finally {
+      try {
+        await release?.();
+      } finally {
+        finish?.();
+      }
     }
   };
 

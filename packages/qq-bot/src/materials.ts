@@ -1,3 +1,4 @@
+import * as framework from 'alemonjs';
 import { qqErrorCode } from './sdk/instance.js';
 import axios from 'axios';
 import { createHash } from 'node:crypto';
@@ -21,8 +22,12 @@ const materialReasons: Partial<Record<number, string>> = {
   40035009: 'MEDIA_EXPIRED',
   40035010: 'MEDIA_SCOPE_MISMATCH'
 };
-export const materialReason = (error: unknown) => (error instanceof MaterialError ? error.reason : materialReasons[qqErrorCode(error)]);
+export const materialReason = (error: any) =>
+  error instanceof MaterialError
+    ? error.reason
+    : materialReasons[qqErrorCode(error)] ?? materialReasons[Number((error?.response?.data ?? error)?.data?.error_code)];
 
+export const MATERIAL_LIMIT = 100;
 const LIMIT = 10 * 1024 * 1024;
 const supported: Record<string, string[]> = { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/webp': ['.webp'] };
 
@@ -30,7 +35,45 @@ const supported: Record<string, string[]> = { 'image/png': ['.png'], 'image/jpeg
 export class QQImageMaterials {
   #cache = new Map<string, { resource: MediaResource; until: number }>();
   #pending = new Map<string, Promise<MediaResource>>();
-  constructor(private readonly client: QQBotAPI, private readonly botId: string) {}
+  readonly gc?: framework.MediaGC<MediaResource>;
+  constructor(private readonly client: QQBotAPI, private readonly botId: string, directory?: string) {
+    // Legacy cores still use the in-memory cache below.
+    if (!botId || !framework.MediaGC) return;
+    this.gc = new framework.MediaGC<MediaResource>({
+      namespace: ['qq-bot', botId, 'markdown', 'image'],
+      directory,
+      maxItems: MATERIAL_LIMIT,
+      owns: r =>
+        r.kind === 'media-resource' &&
+        r.type === 'image' &&
+        r.usage === 'markdown' &&
+        r.owner?.platform === 'qq-bot' &&
+        r.owner.botId === botId &&
+        typeof r.id === 'string' &&
+        !!r.id &&
+        typeof r.reference === 'string' &&
+        r.reference.startsWith('qqbot-media://image/v1/'),
+      validUntil: (r, now) => Math.min(now + (r.expiration?.windowSeconds ?? 90 * 86400) * 1000, r.expiration?.expiresAt ?? Infinity),
+      isQuota: error => materialReason(error) === 'MEDIA_QUOTA_EXCEEDED',
+      inventory: async () => {
+        const all: MediaResource[] = [];
+        const seen = new Set<string>();
+        let cursor: string | undefined;
+        do {
+          const page = await this.list(cursor);
+          all.push(...page.Items);
+          cursor = page.NextCursor;
+          if (cursor) {
+            if (seen.has(cursor) || seen.size >= MATERIAL_LIMIT) throw new Error('Invalid material cursor');
+            seen.add(cursor);
+          } else if (page.Total !== undefined && all.length < page.Total) throw new Error('Incomplete material inventory');
+        } while (cursor);
+        return all;
+      },
+      remove: r => this.#remove(r),
+      onError: () => framework.logger.warn('[qq-bot] 素材回收或索引更新失败，稍后重试')
+    });
+  }
 
   #resource(raw: any): MediaResource {
     if (typeof raw?.image_id !== 'string' || typeof raw.url !== 'string' || !raw.url.startsWith('qqbot-media://image/v1/')) {
@@ -53,7 +96,7 @@ export class QQImageMaterials {
     };
   }
 
-  async upload(source: MediaSourceInput, onReuse?: () => void): Promise<MediaResource> {
+  async upload(source: MediaSourceInput, onReuse?: () => void, temporary = false): Promise<MediaResource> {
     const values = [source?.url, source?.data, source?.filePath].filter(value => value !== undefined);
 
     if (values.length !== 1 || values.some(value => typeof value !== 'string' || !value)) {
@@ -110,6 +153,7 @@ export class QQImageMaterials {
       throw new MaterialError('MEDIA_FORMAT_UNSUPPORTED', 'Image filename extension must match its actual MIME type');
     }
     const key = `${createHash('sha256').update(bytes).digest('hex')}:${name}:${detected.mime}`;
+    if (this.gc) return this.gc.resolve(key, () => this.#upload(bytes, name, detected.mime), !temporary, onReuse);
     const cached = this.#cache.get(key);
 
     if (cached && cached.until > Date.now()) {
@@ -189,12 +233,13 @@ export class QQImageMaterials {
   async list(cursor?: string): Promise<MediaResourcePage> {
     const raw = await this.client.groupService({ method: 'GET', url: '/v2/media-images', params: { cursor } });
 
+    this.gc?.observe(raw.total);
     return { Items: raw.images.map(item => this.#resource(item)), NextCursor: raw.next_cursor || undefined, Total: raw.total };
   }
 
   // A rejected reference may have been deleted outside this process. Forget only
   // an unambiguous match. The next explicit send can prepare its original source.
-  forgetExpired(items: DataEnums[]) {
+  async forgetExpired(items: DataEnums[]) {
     const references = new Set<string>();
     function visit(nodes: DataMarkDown['value']) {
       for (const node of nodes) {
@@ -207,13 +252,42 @@ export class QQImageMaterials {
       if (item.type === 'Markdown') visit(item.value);
     }
     if (references.size !== 1) return;
+    if (this.gc) await this.gc.forget([...references][0]);
     for (const [key, entry] of this.#cache) {
       if (references.has(entry.resource.reference)) this.#cache.delete(key);
     }
   }
 
+  async hold(items: DataEnums[]) {
+    if (!this.gc) return;
+    const refs = new Set<string>();
+    const visit = (item: DataEnums | DataMarkDown['value'][number]) => {
+      if (item.type === 'Markdown' || item.type === 'MD.blockquote') {
+        if (Array.isArray(item.value)) item.value.forEach(visit);
+      }
+      if ('value' in item && typeof item.value === 'string' && item.value.includes('qqbot-media://')) {
+        for (const ref of item.value.match(/qqbot-media:\/\/image\/v1\/[^)\s<>"]+/g) ?? []) refs.add(ref);
+      }
+    };
+    items.forEach(visit);
+    if (refs.size) return this.gc.hold(refs);
+  }
+
   async delete(resource: MediaResource) {
-    if (resource.owner?.platform !== 'qq-bot' || resource.owner.botId !== this.botId || resource.usage !== 'markdown' || !resource.id) {
+    await this.#remove(resource);
+    await this.gc?.forget(resource.reference);
+    return {};
+  }
+
+  async #remove(resource: MediaResource) {
+    if (
+      resource.owner?.platform !== 'qq-bot' ||
+      resource.owner.botId !== this.botId ||
+      resource.usage !== 'markdown' ||
+      !resource.id ||
+      resource.id === '.' ||
+      resource.id === '..'
+    ) {
       throw new Error('Image resource does not belong to this bot and usage');
     }
     await this.client.groupService({ method: 'DELETE', url: `/v2/media-images/${encodeURIComponent(resource.id)}/delete` });
@@ -222,7 +296,5 @@ export class QQImageMaterials {
         this.#cache.delete(key);
       }
     }
-
-    return {};
   }
 }
