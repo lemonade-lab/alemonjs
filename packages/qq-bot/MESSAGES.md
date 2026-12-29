@@ -18,7 +18,7 @@ QQ-Bot 平台支持的消息类型与 `Format` / `DataEnums` 的对应关系，�
 | `addAudio(url)`                             | `Audio`                                 | 富媒体语音 `msg_type: 7`          | 群/单聊支持（file_type 3）；频道不支持降级           |
 | `addVideo(url)`                             | `Video`                                 | 富媒体视频 `msg_type: 7`          | 群/单聊支持（file_type 2）；频道降级                 |
 | `addAttachment(url, options?)`              | `Attachment`                            | 富媒体文件 `msg_type: 7`          | 群/单聊支持（file_type 4）；上传失败时降级           |
-| `Format.createButtonGroup().addButton(...)` | `BT.group`                              | 按钮（keyboard）`msg_type: 2`     | 群/单聊最多 5 行 × 每行 5 个                         |
+| `Format.createButtonGroup().addButton(...)` | `BT.group`                              | 按钮（keyboard）随正文发送        | 群/单聊最多 5 行 × 每行 5 个                         |
 | -（直接传 `DataEnums`）                     | `ButtonTemplate`                        | 平台按钮模板 `keyboard.id`        | value 为平台侧模板 ID                                |
 | -（直接传 `DataEnums`）                     | `Ark.list` / `Ark.Card` / `Ark.BigCard` | Ark 卡片 `msg_type: 3`            | QQ-Bot 特有，`Format` 无内置构建器                   |
 | -（`content` 结构体）                       | `OutgoingMessage.imageTextCard`         | 官方图文卡片 `msg_type: 8`        | 群/单聊支持，无需申请 Ark 模板                       |
@@ -86,7 +86,23 @@ await message.send({ format: Format.create().addMarkdown(md) });
 
 ### 按钮（BT.group）
 
-使用 `Format.createButtonGroup()`，平台限制：最多 **5 行**，每行最多 **5 个**按钮，超出自动裁剪。
+群聊和私聊会合并同一条消息中的按钮组，最多 **5 行**，每行最多 **5 个**按钮。超限在上传前返回 `MESSAGE_COMBINATION_UNSUPPORTED`。旧版 `ButtonGroup` 和 `BT.group` 均可用。
+
+| 同一条消息的内容         | 首次发送或缓存到期  | 已确认该类型不能携带按钮 |
+| ------------------------ | ------------------- | ------------------------ |
+| 文字、链接或提及 + 按钮  | 文字 + 键盘         | Markdown + 键盘          |
+| 普通图片 + 按钮          | 富媒体 + 键盘       | Markdown 图片 + 键盘     |
+| Markdown 素材 + 按钮     | Markdown + 键盘     | Markdown + 键盘          |
+| 音频、视频或文件 + 按钮  | 富媒体 + 键盘       | 提前报错，请分开发送     |
+| Markdown 正文 + 普通图片 | 将图片嵌入 Markdown | 将图片嵌入 Markdown      |
+
+框架自动判断，无需设置按钮发送模式。首次优先保留普通图片，避免占用素材名额。若 QQ 对最终消息请求返回 HTTP 400 或 422，且错误内容明确说明该组合不受支持，框架为文字或图片保留原按钮，尝试一次 Markdown 转换。无法转换时返回失败。不会发送额外的探测消息。
+
+限制按机器人客户端、群聊或私聊、正文类型分别记忆 30 分钟，重启后失效。缓存只记录到期时间。可通过 `message.inspect(format)` 查看当前计划，预判无法获知尚未遇到的平台限制。`strict` 只记录明确拒绝，不转换重发。
+
+超时、断连、服务端异常、按钮权限不足、通用参数错误、无法识别的错误文案或响应携带消息 ID 时均不自动重发。原生请求成功但客户端没有显示按钮时，框架无法据此判定限制。
+
+`markdownToText: true` 优先，按钮按原有配置转成文字。下拉选择和卡片在 QQ 群聊和私聊中以可读文字展示，不触发选择回调。图片转换优先复用已有 Markdown 素材，公网 URL 直接嵌入，本地图片可能占用素材额度。普通富媒体凭据无法还原为原图。
 
 #### 数据结构
 

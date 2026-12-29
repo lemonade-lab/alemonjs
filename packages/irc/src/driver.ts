@@ -53,7 +53,7 @@ export function createDriver(ctx: Context, SDK: any = IRC) {
       if (!client.connection?.connected) {
         throw new Error('IRC disconnected');
       }
-      const content = text(f);
+      const content = text(f).replace(/[\r\n\0]+/g, ' | ');
 
       if (!content) {
         throw new Error('Empty message');

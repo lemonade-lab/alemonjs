@@ -75,7 +75,7 @@ export const formatQQContent = (
 
         return text ? `\n\n${text}\n\n` : '';
       }
-      if (item.type === 'BT.group') {
+      if (item.type === 'BT.group' || item.type === 'ButtonGroup') {
         if (!plain || Number(hideUnsupported) >= 4) {
           return '';
         }
@@ -253,6 +253,25 @@ export const dataEnumToText = (item: DataEnums, hideUnsupported?: boolean | numb
   }
 
   switch (item.type) {
+    case 'Select':
+      return [item.options?.placeholder, ...item.value.map(option => [option.label, option.description].filter(Boolean).join(' · '))]
+        .filter(Boolean)
+        .join('\n');
+    case 'Embed': {
+      const card = item.value;
+      return [
+        card.author?.name,
+        card.title,
+        card.description,
+        ...(card.fields ?? []).map(field => field.name + ' ' + field.value),
+        card.url,
+        card.image,
+        card.thumbnail,
+        card.footer?.text
+      ]
+        .filter(Boolean)
+        .join('\n');
+    }
     case 'MarkdownOriginal':
       return markdownRawToText(String(item.value), hideUnsupported);
 

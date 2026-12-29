@@ -63,10 +63,28 @@ export function imagesIn(block: ReplyBlock): ImageBlock[] {
 export const deliveryLimit = 16;
 const isAttachment = (b: ReplyBlock) => ['image', 'canvas', 'audio', 'video', 'attachment'].includes(b.type);
 
+export const multipleAttachments = (blocks: ReplyBlock[]) => blocks.filter(isAttachment).length > 1;
+
 // Shared by the editor preview and all console send paths. A segment-capable
 // adapter can preserve the order in one send. Attachment adapters cannot.
 export function imageDelivery(blocks: ReplyBlock[], platform: string) {
-  if (!blocks.some(b => b.type === 'markdown' && b.items?.some(p => p.kind === 'image'))) return { mode: 'unchanged', groups: [blocks] } as const;
+  const inline = blocks.some(b => b.type === 'markdown' && b.items?.some(p => p.kind === 'image'));
+  const qq = platform === 'qq-bot' || platform === 'qq-text';
+  if (!inline) {
+    if (!qq || !multipleAttachments(blocks)) return { mode: 'unchanged', groups: [blocks] } as const;
+    // Keep captions and buttons with their image. Start a new delivery only
+    // when a second attachment would otherwise be lost.
+    const groups: ReplyBlock[][] = [[]];
+    let attached = false;
+    for (const block of blocks) {
+      if (isAttachment(block)) {
+        if (attached) groups.push([]);
+        attached = true;
+      }
+      groups[groups.length - 1].push(block);
+    }
+    return { mode: 'separate', groups } as const;
+  }
   const segments = platform === 'onebot' || platform === 'milky';
   const mixedQQ = platform === 'qq-bot' && blocks.some(isAttachment);
   if (!segments && !mixedQQ && !['qq-text', 'discord', 'telegram', 'kook'].includes(platform)) return { mode: 'inline', groups: [blocks] } as const;
@@ -101,4 +119,14 @@ export function imageDelivery(blocks: ReplyBlock[], platform: string) {
   }
   flush();
   return { mode: segments ? 'segments' : 'separate', groups: messages } as const;
+}
+
+// Evaluate each actual delivery after splitting, not the whole editable bubble.
+export function qqCombination(group: ReplyBlock[]) {
+  const rows = group.flatMap(b => (b.type === 'buttons' ? buttonRows(b) : []));
+  const formatted = group.some(b => b.type === 'markdown');
+  if (rows.length > 5 || rows.some(row => row.items.length > 5)) return { error: '按钮组合计最多 5 行，每行最多 5 个按钮' };
+  if (formatted && group.some(b => b.type === 'audio' || b.type === 'video' || b.type === 'attachment'))
+    return { error: '请将音频、视频或文件和 Markdown 正文分到不同气泡' };
+  return { promote: formatted && group.some(b => b.type === 'image' || b.type === 'canvas') };
 }

@@ -36,6 +36,7 @@ export function inventory(name) {
       actions.set(node.left.argumentExpression.text, node.right.getText(source).replace(/\s+/g, ' '));
     }
     if (ts.isCallExpression(node) && node.expression.getText(source) === 'sendActions') {
+      if (read('packages/' + name + '/src/utils.ts').includes("'media.resource.capabilities'")) actions.set('media.resource.capabilities', 'sendActions → portable.capabilities');
       const scopes = node.arguments[1]?.getText(source) ?? '';
       for (const action of ['message.send', 'message.send.channel', 'message.send.user', 'message.send.target']) {
         if (action.endsWith('.user') && /user\s*:\s*false/.test(scopes)) continue;

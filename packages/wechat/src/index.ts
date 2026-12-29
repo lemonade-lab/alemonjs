@@ -1,20 +1,9 @@
-import {
-  cbpPlatform,
-  createResult,
-  createUserHashKey,
-  definePlatform,
-  getConfigValue,
-  isMaster,
-  ResultCode,
-  type ConnectionLoginStatus,
-  type DataEnums
-} from 'alemonjs';
+import { cbpPlatform, createResult, createUserHashKey, definePlatform, getConfigValue, isMaster, ResultCode, type ConnectionLoginStatus } from 'alemonjs';
 import { WechatyBuilder } from '@juzi/wechaty';
-import { FileBox } from 'file-box';
+import { sendFormat } from './send';
 import { readFileSync, writeFileSync, existsSync } from 'fs';
 import { randomUUID } from 'node:crypto';
 import { getPublicPath } from './static';
-import { formatWechatText } from './format';
 
 const client = new Proxy(
   {},
@@ -62,26 +51,6 @@ const main = () => {
     bots: botId ? [{ BotId: botId, state: connectionState, transport: 'wechaty', lastError }] : [],
     login: loginStatus
   });
-
-  const sendFormat = async (conversation: { say: (message: unknown) => Promise<unknown> }, format: DataEnums[] = []) => {
-    const text = formatWechatText(format);
-    const images = format.filter(item => item.type === 'ImageFile' || item.type === 'ImageURL');
-    const results: unknown[] = [];
-
-    if (text) {
-      results.push(await conversation.say(text));
-    }
-    for (const image of images) {
-      const fileBox = image.type === 'ImageFile' ? FileBox.fromFile(image.value) : FileBox.fromUrl(image.value);
-
-      results.push(await conversation.say(fileBox));
-    }
-    if (results.length === 0) {
-      throw new Error('消息内容为空或包含暂不支持的格式');
-    }
-
-    return results;
-  };
 
   const findConversation = (scope: string, targetId: string) => {
     if (scope === 'group' || scope === 'channel') {

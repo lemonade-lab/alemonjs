@@ -1,10 +1,20 @@
 import { getConfigValue } from '../../../common/config.js';
-import { deliveryLimit, imageDelivery, buttonRows, markdownImageSize, splitBubbles, validMentionId, imageBlock, type ImageBlock } from './bubbles.js';
+import {
+  deliveryLimit,
+  imageDelivery,
+  qqCombination,
+  buttonRows,
+  markdownImageSize,
+  splitBubbles,
+  validMentionId,
+  imageBlock,
+  type ImageBlock
+} from './bubbles.js';
 import { readFile } from 'node:fs/promises';
 import type { ReplyBlock } from '../../../types/console-design.js';
 import type { FlowPart } from '../../../types/workflow.js';
 import { Format } from '../../format/message-format.js';
-import { Media, prepareMessageMedia, hasStructuredMedia } from '../../media.js';
+import { Media, MediaPreparationError, prepareMessageMedia, needsMediaPreparation } from '../../media.js';
 import type { ActionTarget } from '../../../types/index.js';
 
 import { assetFile, assetPattern, check } from './storage.js';
@@ -13,11 +23,12 @@ import { substitute, type Values } from './variables.js';
 // Proactive sends bypass useMessage. Resolve Markdown media for the actual account and destination.
 export async function directFormat(format: Format, platform: string, target: ActionTarget) {
   const items = format.value;
-  if (!hasStructuredMedia(items)) return items;
+  if (!needsMediaPreparation(items, platform)) return items;
   try {
     return (await prepareMessageMedia(items, { Platform: platform, BotId: target.BotId }, target)).format;
-  } catch {
-    check(false, '平台未能生成 Markdown 图片引用，请检查素材权限或使用图片 URL', 502);
+  } catch (error) {
+    if (error instanceof MediaPreparationError && error.reason === 'MESSAGE_COMBINATION_UNSUPPORTED') check(false, error.message);
+    check(false, '平台未能生成图片引用，请检查素材权限或使用图片 URL', 502);
   }
 }
 
@@ -230,6 +241,12 @@ export async function composeBubbles(blocks: ReplyBlock[], values: Values, optio
   }
   const groups = splitBubbles(blocks).flatMap(group => imageDelivery(group, platform).groups);
   check(groups.length <= deliveryLimit, `兼容发送拆分后超过 ${deliveryLimit} 条消息，请减少图片或气泡`);
+  if (platform === 'qq-bot') {
+    for (const group of groups) {
+      const { error } = qqCombination(group);
+      if (error) check(false, error);
+    }
+  }
   // Splitting must not reset the expansion budget of the original Markdown.
   for (const block of blocks) {
     if (block.type !== 'markdown' || !block.items?.some(p => p.kind === 'image')) continue;

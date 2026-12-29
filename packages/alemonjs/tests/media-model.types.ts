@@ -18,9 +18,32 @@ async function check() {
     await media.delete(resource);
   }
   await media.list({ usage: 'markdown', cursor: 'next' });
-  await media.capabilities();
+  const capabilities = await media.capabilities();
+  if (capabilities.code === ResultCode.Ok) {
+    const native: boolean | undefined = capabilities.data.combinations?.image?.buttonGroup;
+    const rows: number | undefined = capabilities.data.combinations?.buttonGroup?.maxRows;
+    console.log(native, rows);
+  }
   return oldId;
 }
 void check;
 // @ts-expect-error Resource upload does not silently send a message.
 media.upload({ type: 'image', data: 'eA==', usage: 'markdown', send: true });
+
+async function deliveryTests() {
+  const [message] = useMessage(context);
+  const format = Format.create().addImage(source);
+  await message.send(format.value);
+  await message.send({ format, replyId: 'source-id' });
+  const plan = await message.inspect(format.value, { strategy: 'auto' });
+  if (plan.supported !== false) {
+    const [result] = await message.send({ format, strategy: 'fallback' });
+    console.log(result.delivery?.actual, result.media?.reason);
+  }
+  await message.send({ format, strategy: 'strict' });
+  // @ts-expect-error Unknown strategies must not opt the caller into lossy delivery.
+  await message.send({ format, strategy: 'silent' });
+  const quota = await media.quota({ usage: 'markdown' });
+  if (quota.code === ResultCode.Ok) console.log(quota.data.remaining);
+}
+void deliveryTests;

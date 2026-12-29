@@ -1,5 +1,6 @@
+import { nativeKeyboard } from './keyboard-capabilities.js';
 import { qqFailure } from './sdk/instance';
-import { QQImageMaterials } from './materials.js';
+import { QQImageMaterials, MaterialError, materialReason } from './materials.js';
 import type { MediaResource } from 'alemonjs';
 import { sanitizeQQText } from './text-sanitizer.js';
 import { handleFrameworkAction } from './framework-actions';
@@ -13,7 +14,15 @@ import { QQBotClients } from './sdk/client.websoket';
 import { chunkedUpload } from './upload';
 import { AT_MESSAGE_CREATE_TYPE } from './message/AT_MESSAGE_CREATE';
 import { GROUP_MESSAGE_CREATE_TYPE } from './message/group/GROUP_MESSAGE_CREATE';
-import { AT_MESSAGE_CREATE, C2C_MESSAGE_CREATE, DIRECT_MESSAGE_CREATE, GROUP_AT_MESSAGE_CREATE, MESSAGE_CREATE } from './sends';
+import {
+  MAX_BUTTON_ROWS,
+  MAX_BUTTONS_PER_ROW,
+  AT_MESSAGE_CREATE,
+  C2C_MESSAGE_CREATE,
+  DIRECT_MESSAGE_CREATE,
+  GROUP_AT_MESSAGE_CREATE,
+  MESSAGE_CREATE
+} from './sends';
 import { getIdentity, getMaster, getQQBotConfig } from './config';
 import { platform } from './config';
 
@@ -1341,15 +1350,48 @@ export const register = (
         }
       }
       if (data.action.startsWith('media.resource.')) {
+        const { markdownToText } = getQQBotConfig();
         const params = data.payload.params ?? {};
         const target = normalizeTarget(params.target ?? data.payload.target);
         let result: unknown;
+        let reused = false;
 
         if (data.action === 'media.resource.capabilities') {
+          const open = !target || ['group', 'c2c'].includes(target.scope);
+          const file = (kind: 'image' | 'audio' | 'video' | 'attachment') => ({
+            buttonGroup: !markdownToText && nativeKeyboard(client, target?.scope, kind),
+            markdown: false
+          });
           result = {
+            ...(open && {
+              combinations: {
+                text: { buttonGroup: !markdownToText && nativeKeyboard(client, target?.scope, 'text') },
+                image: file('image'),
+                video: file('video'),
+                audio: file('audio'),
+                attachment: file('attachment'),
+                markdown: { buttonGroup: !markdownToText },
+                buttonGroup: markdownToText ? { asText: true } : { maxRows: MAX_BUTTON_ROWS, maxColumns: MAX_BUTTONS_PER_ROW },
+                select: { asText: true },
+                embed: { asText: true }
+              }
+            }),
             usages: {
-              message: { upload: true, list: false, delete: false },
-              markdown: { upload: true, list: true, delete: true, maxBytes: 10 * 1024 * 1024, maxItems: 100 }
+              message: { upload: true, list: false, delete: false, scope: 'conversation', available: true, maxAttachments: 1 },
+              markdown: {
+                upload: true,
+                list: true,
+                delete: true,
+                maxBytes: 10 * 1024 * 1024,
+                maxItems: 100,
+                scope: 'bot',
+                formats: ['png', 'jpg', 'jpeg', 'gif', 'webp'],
+                available: !markdownToText,
+                externalUrl: true,
+                compatibleWith: open ? ['message'] : [],
+                mixedAttachments: false,
+                expiration: { mode: 'sliding', windowSeconds: 90 * 86400 }
+              }
             }
           };
         } else if (data.action === 'media.resource.list') {
@@ -1360,8 +1402,8 @@ export const register = (
           result = await materials.delete(params.resource);
         } else if (data.action === 'media.resource.upload' || data.action === 'media.resource.resolve') {
           if (!['message', 'markdown'].includes(params.usage)) throw new Error('Invalid image resource usage');
-          if (data.action === 'media.resource.resolve' && params.usage === 'markdown' && config.markdownToText) {
-            throw new Error('Markdown images cannot be embedded when markdownToText is enabled');
+          if (data.action === 'media.resource.resolve' && params.usage === 'markdown' && markdownToText) {
+            throw new MaterialError('MEDIA_USAGE_UNSUPPORTED', 'Markdown images cannot be embedded when markdownToText is enabled');
           }
           const image = params.image;
           if (image?.kind === 'media-resource') {
@@ -1372,7 +1414,9 @@ export const register = (
             if (!image && params.type !== 'image') throw new Error('Expected image upload type');
             const source = image ? image.source : params.source;
             if (params.usage === 'markdown') {
-              result = await materials.upload(source);
+              result = await materials.upload(source, () => {
+                reused = true;
+              });
             } else {
               if (!target) throw new Error('A target is required for message image resources');
               const uploaded = await uploadMedia(target, { ...source, type: 'image', send: false });
@@ -1392,7 +1436,7 @@ export const register = (
         } else {
           throw new Error('Unsupported media resource operation');
         }
-        consume([createResult(ResultCode.Ok, data.action, result)]);
+        consume([{ ...createResult(ResultCode.Ok, data.action, result), ...(reused ? { reused: true } : {}) }]);
         return;
       }
       if (data.action === 'message.send' && data.payload.params?.format) {
@@ -1410,6 +1454,13 @@ export const register = (
       }
       const handled = await handleFrameworkAction(client, data, botId);
       if (handled) {
+        if (
+          data.action === 'message.send' &&
+          Array.isArray(data.payload.params?.format) &&
+          handled.some(result => 'media' in result && (result.media as { reason?: string })?.reason === 'MEDIA_EXPIRED')
+        ) {
+          materials.forgetExpired(data.payload.params.format);
+        }
         consume(handled);
         return;
       }
@@ -2200,7 +2251,9 @@ export const register = (
         consume([createResult(ResultCode.Fail, '未知请求，请尝试升级版本', null)]);
       }
     } catch (error) {
-      consume([createResult(ResultCode.Fail, '请求失败', qqFailure(error))]);
+      const reason = materialReason(error);
+      const result = createResult(ResultCode.Fail, '请求失败', qqFailure(error));
+      consume([reason && data.action.startsWith('media.resource.') ? { ...result, media: { stage: 'prepare', reason, resources: [] } } : result]);
     }
   };
 

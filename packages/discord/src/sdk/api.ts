@@ -84,19 +84,16 @@ export class DCAPI {
    * @param headers
    * @returns
    */
-  async channelsMessagesForm(channel_id: string, param: MessageData = {}, img?: string | Buffer | Readable) {
+  async channelsMessagesForm(channel_id: string, param: MessageData = {}, img?: string | Buffer | Readable | Buffer[]) {
     const formData = new FormData();
 
     // Discord multipart 规范：结构化字段统一塞进 payload_json，文件用 files[0]/files[1]...
     // 否则数组类字段（embeds / components / attachments）会被强转为字符串，导致 4000 Arrays are not supported
-    if (img) {
-      const from = await createPicFrom(img);
-
-      if (from) {
-        const { picData, name } = from;
-
-        formData.append('files[0]', picData, name);
-      }
+    const files = Array.isArray(img) ? img : img ? [img] : [];
+    for (const [index, file] of files.entries()) {
+      const from = await createPicFrom(file, param.attachments?.[index]?.filename);
+      if (!from) throw new Error('Discord 附件读取失败');
+      formData.append(`files[${index}]`, from.picData, from.name);
     }
 
     formData.append('payload_json', JSON.stringify(param ?? {}));

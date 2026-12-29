@@ -310,7 +310,13 @@ test('editor preview and actual PNG reply use the same layout, assets and ordere
     assert.ok(result[index]);
     return result[index];
   }
-  const nodes = await send('/菜单');
+  const first = await send('/菜单');
+  for (let i = 0; i < 100 && result.length < 2; i++) await wait(20);
+  assert.deepEqual(
+    result.map(group => group.map(n => n.type)),
+    [['Mention', 'Text', 'Image'], ['Image']]
+  );
+  const nodes = [...first, ...result[1]];
   assert.deepEqual(
     nodes.map(n => n.type),
     ['Mention', 'Text', 'Image', 'Image']
@@ -748,7 +754,15 @@ test('workflow blocks preserve order, typed results and PNG bytes for webhooks, 
   const saved = await request('workflows', [w, timer]);
   assert.deepEqual(saved.workflows[0].steps[1].yes[0].blocks, rich.blocks);
   assert.deepEqual(saved.workflows[0].steps[1].no, w.steps[1].no);
-  const original = (await preview(w)).steps[3].parts;
+  const previewGroups = (await preview(w)).steps.slice(3, 5).map(step => step.parts);
+  assert.deepEqual(
+    previewGroups.map(group => group.map(n => n.type)),
+    [
+      ['mention', 'text', 'canvas'],
+      ['image', 'text']
+    ]
+  );
+  const original = previewGroups.flat();
   assert.deepEqual(
     original.map(n => n.type),
     ['mention', 'text', 'canvas', 'image', 'text']
@@ -774,21 +788,29 @@ test('workflow blocks preserve order, typed results and PNG bytes for webhooks, 
   assert.ok(Buffer.from(await design.arrayBuffer()).toString('base64') === png);
   assert.equal(calls + sent.length, 0);
   await postFlow(w.id, JSON.parse(sample.body));
-  for (let i = 0; i < 100 && !sent.length; i++) await wait(20);
+  for (let i = 0; i < 100 && sent.length < 2; i++) await wait(20);
   assert.deepEqual(
-    sent[0]?.map(n => n.type),
-    ['Mention', 'Text', 'Image', 'Image', 'Text']
+    sent.map(group => group.map(n => n.type)),
+    [
+      ['Mention', 'Text', 'Image'],
+      ['Image', 'Text']
+    ]
   );
+  assert.equal(sent[1][1].value, '结束');
   assert.equal(sent[0][1].value, original[1].value);
   assert.ok(sent[0][2].value === 'base64://' + png);
   await tickFlows(new Date(sample.date));
-  assert.equal(sent.length, 2);
+  assert.equal(sent.length, 4);
   assert.deepEqual(
-    sent[1].map(n => n.type),
-    ['Text', 'Image', 'Image', 'Text']
+    sent.slice(2).map(group => group.map(n => n.type)),
+    [
+      ['Text', 'Image'],
+      ['Image', 'Text']
+    ]
   );
-  assert.ok(sent[1][1].value === 'base64://' + png);
-  assert(sent[1][2].value.startsWith('base64://'));
+  assert.ok(sent[2][1].value === 'base64://' + png);
+  assert(sent[3][0].value.startsWith('base64://'));
+  assert.equal(sent[3][1].value, '结束');
   assert.equal(calls, 2);
   assert.doesNotMatch(JSON.stringify(await request('flow-history', {})), /黄金会员|1280|iVBOR|base64|小明/);
   await request('workflows', []);
@@ -1367,4 +1389,39 @@ test('custom command JSON migration previews without writing, restores assets an
   version = before.revision;
   await request('rules-import', { bundle, replace: true }, 409);
   version = current;
+});
+
+test('media estimate checks the selected bot, exposes counts only and never uploads', async t => {
+  const { observe } = await import('../lib/application/runtime/console/social.js');
+  const calls = [];
+  setDirectSend(envelope => {
+    const { action, input } = envelope.payload;
+    calls.push([action, input.BotId]);
+    const data =
+      action === 'media.resource.capabilities'
+        ? { usages: { markdown: { list: true, maxItems: 100, available: true } } }
+        : { Total: 99, Items: [{ reference: 'private-url' }] };
+    queueMicrotask(() => {
+      clearTimeout(actionRequestTimeouts.get(envelope.id));
+      actionRequestTimeouts.delete(envelope.id);
+      actionRequestResolves.get(envelope.id)?.([{ code: 2000, data }]);
+      actionRequestResolves.delete(envelope.id);
+    });
+    return true;
+  });
+  t.after(() => setDirectSend(null));
+  for (const BotId of ['image-a', 'image-b']) observe({ Platform: 'qq-bot', BotId, name: 'connection.ready' });
+  const query = { op: 'mediaInfo', platform: 'qq-bot', uploads: 2 };
+  const list = await request('social', query);
+  assert.equal(calls.length, 0);
+  const bot = list.accounts.find(b => b.id === 'image-b').key;
+  const result = await request('social', { ...query, bot });
+  assert.equal(result.estimated.quotaCost, 2);
+  assert.equal(result.quota.remaining, 1);
+  assert(!JSON.stringify(result).includes('private-url'));
+  await request('social', { ...query, uploads: -1, bot }, 400);
+  assert.deepEqual(calls, [
+    ['media.resource.capabilities', 'image-b'],
+    ['media.resource.list', 'image-b']
+  ]);
 });

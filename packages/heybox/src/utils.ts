@@ -1,4 +1,4 @@
-import { markdownToPlainText } from 'alemonjs/markdown';
+import * as markdown from 'alemonjs/markdown';
 
 export type Config = Record<string, any>;
 
@@ -82,7 +82,7 @@ export function text(format: any[] = []) {
         case 'MarkdownOriginal':
           return String(item.value);
         case 'Markdown':
-          return markdownToPlainText(item.value);
+          return markdown.markdownToPlainText(item.value);
         case 'Link':
           return `${item.value} (${item.options?.link ?? item.value})`;
         case 'Mention':
@@ -133,12 +133,22 @@ export function messageFormat(params: any = {}): any[] {
   return format;
 }
 
+const portable = markdown.createPortableFormat?.([]);
+
 export function sendActions(send: (target: Destination, format: any[], payload: any) => any, scopes: { user?: boolean; channel?: boolean } = {}) {
-  return Object.fromEntries(
+  const actions = Object.fromEntries(
     ['message.send', 'message.send.channel', 'message.send.user', 'message.send.target']
       .filter(action => !(scopes.user === false && action.endsWith('.user')) && !(scopes.channel === false && action.endsWith('.channel')))
-      .map(action => [action, (p: any) => send(destination(p, action), messageFormat(p.params), p)])
+      .map(action => [
+        action,
+        (p: any) => {
+          const format = messageFormat(p.params);
+          return send(destination(p, action), portable?.convert(format) ?? format, p);
+        }
+      ])
   );
+  if (portable) actions['media.resource.capabilities'] = () => portable.capabilities;
+  return actions;
 }
 
 export async function callNative(client: any, key: string, params: any[] = []) {

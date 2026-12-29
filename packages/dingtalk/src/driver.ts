@@ -75,7 +75,20 @@ export function createDriver(ctx: Context, SDK: any = ding) {
   const robot = createRobotApi(request);
   const client: DingTalkClient = { stream, request, robot };
   const actions = sendActions(async (target, format, p) => {
-    const content = text(format);
+    const inline = format.some(n => n.type === 'ImageURL');
+    const content = inline
+      ? format
+          .map(n => {
+            if (n.type === 'ImageURL') return '\n\n![图片](' + n.value.replaceAll('(', '%28').replaceAll(')', '%29') + ')\n\n';
+            // An automatic image conversion must not turn plain text into active Markdown.
+            return text([n])
+              .replace(/[\\!#*_\x60[\]<>~|]/g, '\\$&')
+              .replace(/\n/g, '  \n');
+          })
+          .join('')
+          .trim()
+      : text(format);
+    const markdown = { title: '图片消息', text: content };
 
     if (!content) {
       throw new Error('Empty message');
@@ -88,17 +101,18 @@ export function createDriver(ctx: Context, SDK: any = ding) {
       if (url.protocol !== 'https:' || !['oapi.dingtalk.com', 'api.dingtalk.com'].includes(url.hostname)) {
         throw new Error('Invalid DingTalk session webhook');
       }
-      const r = await new RestClient(`${url.origin}/`).request(`${url.pathname}${url.search}`, 'POST', {
-        msgtype: 'text',
-        text: { content }
-      });
+      const r = await new RestClient(`${url.origin}/`).request(
+        `${url.pathname}${url.search}`,
+        'POST',
+        inline ? { msgtype: 'markdown', markdown } : { msgtype: 'text', text: { content } }
+      );
 
       return { value: r }; // The session webhook does not return a message ID.
     }
     const body = {
       robotCode: c.robot_code,
-      msgKey: 'sampleText',
-      msgParam: JSON.stringify({ content }),
+      msgKey: inline ? 'sampleMarkdown' : 'sampleText',
+      msgParam: JSON.stringify(inline ? markdown : { content }),
       ...(target.private ? { userIds: [target.id] } : { openConversationId: target.id })
     };
     const r = target.private

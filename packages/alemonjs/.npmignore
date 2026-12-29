@@ -9,5 +9,7 @@ node_modules
 !/dist
 !/docs
 /docs/*
+!/docs/media.md
 !/docs/testing.md
 !/docs/expose.md
+!/docs/adapter-combinations.md

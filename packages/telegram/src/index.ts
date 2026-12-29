@@ -1,9 +1,8 @@
 import type { DataEnums, MessageMediaItem } from 'alemonjs';
 import { cbpPlatform, createResult, definePlatform, ResultCode, FormatEvent } from 'alemonjs';
-import { getBufferByURL } from 'alemonjs/utils';
+import { sendTelegram } from './send';
 import TelegramClient from 'node-telegram-bot-api';
 import { platform, getTGConfig, getMaster } from './config';
-import { readFileSync } from 'fs';
 import { formatTelegramContent } from './format';
 export { platform } from './config';
 export { type Options } from './config';
@@ -415,71 +414,8 @@ const main = () => {
 
   const api = {
     use: {
-      send: async (event, val: DataEnums[]) => {
-        if (!val || val.length <= 0) {
-          return [];
-        }
-        const hide = getTGConfig().hideUnsupported;
-        const content = formatTelegramContent(val, hide);
-        const e = event?.value;
-
-        // hideUnsupported 模式：检查转换后内容是否为空
-        const images = val.filter(item => item.type === 'Image' || item.type === 'ImageFile' || item.type === 'ImageURL');
-
-        if (hide && !content && images.length <= 0) {
-          logger.info('[telegram] hideUnsupported: 消息内容转换后为空，跳过发送');
-
-          return [];
-        }
-
-        try {
-          if (images.length > 0) {
-            let data = null;
-
-            for (let i = 0; i < images.length; i++) {
-              if (data) {
-                break;
-              }
-              const item = images[i];
-
-              if (item.type === 'Image') {
-                if (Buffer.isBuffer(item.value)) {
-                  data = item.value;
-                } else if (typeof item.value === 'string') {
-                  if (item.value.startsWith('http://') || item.value.startsWith('https://')) {
-                    data = await getBufferByURL(item.value);
-                  } else if (item.value.startsWith('base64://')) {
-                    data = Buffer.from(item.value.slice(9), 'base64');
-                  } else if (item.value.startsWith('file://')) {
-                    data = readFileSync(item.value.slice(7));
-                  } else {
-                    data = Buffer.from(item.value, 'base64');
-                  }
-                }
-              } else if (item.type === 'ImageFile') {
-                data = readFileSync(item.value);
-              } else if (item.type === 'ImageURL') {
-                data = await getBufferByURL(item.value);
-              }
-            }
-            if (data) {
-              const res = await client.sendPhoto(e.chat.id, data, content ? { caption: content } : undefined);
-
-              return [createResult(ResultCode.Ok, 'message.send', res)];
-            }
-          }
-
-          if (content) {
-            const res = await client.sendMessage(e.chat.id, content);
-
-            return [createResult(ResultCode.Ok, 'message.send', res)];
-          }
-        } catch (err) {
-          return [createResult(ResultCode.Fail, err?.response?.data ?? err?.message ?? err, null)];
-        }
-
-        return [];
-      },
+      send: (event, val: DataEnums[]) =>
+        sendTelegram(client, event?.value?.chat?.id ?? event?.value?.message?.chat?.id, val ?? [], getTGConfig().hideUnsupported),
       mention: () => {
         return new Promise(resolve => {
           resolve([]);
@@ -496,39 +432,14 @@ const main = () => {
         const res = await api.use.send(event, paramFormat);
 
         consume(res);
-      } else if (data.action === 'message.send.channel') {
-        // Telegram中channel就是chat_id
-        const chatId = data.payload.ChannelId;
-        const format = data.payload.params?.format ?? [];
-        const content = formatTelegramContent(format, getTGConfig().hideUnsupported);
-
-        if (!content) {
-          consume([createResult(ResultCode.Fail, '消息内容为空', null)]);
-
-          return;
-        }
-        const res = await client
-          .sendMessage(chatId, content)
-          .then(r => createResult(ResultCode.Ok, data.action, r))
-          .catch(err => createResult(ResultCode.Fail, data.action, err));
-
-        consume([res]);
-      } else if (data.action === 'message.send.user') {
-        const userId = data.payload.UserId;
-        const format = data.payload.params?.format ?? [];
-        const content = formatTelegramContent(format, getTGConfig().hideUnsupported);
-
-        if (!content) {
-          consume([createResult(ResultCode.Fail, '消息内容为空', null)]);
-
-          return;
-        }
-        const res = await client
-          .sendMessage(userId, content)
-          .then(r => createResult(ResultCode.Ok, data.action, r))
-          .catch(err => createResult(ResultCode.Fail, data.action, err));
-
-        consume([res]);
+      } else if (data.action === 'message.send.channel' || data.action === 'message.send.user' || data.action === 'message.send.target') {
+        const chatId =
+          data.action === 'message.send.target'
+            ? data.payload.target?.targetId
+            : data.action === 'message.send.user'
+            ? data.payload.UserId
+            : data.payload.ChannelId;
+        consume(await sendTelegram(client, chatId, data.payload.params?.format ?? [], getTGConfig().hideUnsupported, data.action));
       } else if (data.action === 'mention.get') {
         const res = await api.use.mention();
 

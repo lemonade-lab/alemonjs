@@ -57,11 +57,15 @@ export function createDriver(ctx: Context, SDK: any = matrix) {
           throw new Error('Matrix proactive sends require an explicit room ID; use channel/direct target');
         }
         const results = [];
-
-        for (const n of f) {
+        // Validate the entire message before uploading or posting any prefix.
+        const parts = f.map(n => ({
+          node: n,
+          body: ['Image', 'ImageURL', 'ImageFile', 'Audio', 'Video', 'Attachment'].includes(n.type) ? undefined : text([n])
+        }));
+        const prepared = [];
+        for (const { node: n, body } of parts) {
           let content: any;
-
-          if (['Image', 'ImageURL', 'ImageFile', 'Audio', 'Video', 'Attachment'].includes(n.type)) {
+          if (body === undefined) {
             if (client.isRoomEncrypted(t.id)) {
               throw new Error('Encrypted media requires native SDK encryption and crypto storage');
             }
@@ -73,11 +77,14 @@ export function createDriver(ctx: Context, SDK: any = matrix) {
               url: uploaded.content_uri
             };
           } else {
-            content = { msgtype: 'm.text', body: text([n]) };
+            content = { msgtype: 'm.text', body };
           }
           if (p.params?.replyId) {
             content['m.relates_to'] = { 'm.in_reply_to': { event_id: p.params.replyId } };
           }
+          prepared.push(content);
+        }
+        for (const content of prepared) {
           const r = await client.sendMessage(t.id, content);
 
           results.push(messageId(r, r.event_id));

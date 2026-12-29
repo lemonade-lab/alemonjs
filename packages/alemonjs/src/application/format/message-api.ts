@@ -1,11 +1,29 @@
 import { translate } from '../../common/i18n.js';
-import { DataEnums, OnDataFormatFunc } from '../../types/index.js';
+import { keyboardRecovery, needsMediaPreparation, prepareMessageMedia } from '../media.js';
+import { type ActionTarget, DataEnums, OnDataFormatFunc } from '../../types/index.js';
 import { ResultCode } from '../../common/variable.js';
 import { sendAction } from '../runtime/cbp/processor/actions.js';
 import { createResult, Result } from '../../common/index.js';
 import { Format } from './message-format';
 import { logger } from '../../common/logger.js';
 import { markEventSendAttempt, markEventSendFailure, recordEventSendResults } from '../runtime/hook-event-context.js';
+
+// The old helpers encode the scope in the ID. Preserve opaque IDs for other adapters.
+async function sendDirect(format: Format | DataEnums[], destination: ActionTarget | string, submit: (items: DataEnums[]) => Promise<Result[]>, BotId?: string) {
+  const items = Array.isArray(format) ? format : format.value;
+  if (!needsMediaPreparation(items)) return submit(items);
+  let target: ActionTarget;
+  if (typeof destination === 'string') {
+    const match = /^(GROUP|C2C):(.+)$/.exec(destination);
+    if (!match) return submit(items);
+    target = { scope: match[1] === 'GROUP' ? 'group' : 'c2c', targetId: match[2], BotId };
+  } else target = destination;
+  const context = { BotId: target.BotId };
+  const prepared = await prepareMessageMedia(items, context, target);
+  const results = await submit(prepared.format);
+  const retry = await keyboardRecovery(results, prepared, context, target);
+  return retry ? submit(retry.format) : results;
+}
 
 /**
  * 创建数据格式。
@@ -63,17 +81,23 @@ export class MessageDirect {
     markEventSendAttempt();
 
     try {
-      const results = await sendAction({
-        action: 'message.send.channel',
-        payload: {
-          ChannelId: params.SpaceId,
-          BotId: params.BotId,
-          params: {
-            format: Array.isArray(params.format) ? params.format : params.format.value,
-            replyId: params?.replyId
-          }
-        }
-      });
+      const results = await sendDirect(
+        params.format,
+        params.SpaceId,
+        format =>
+          sendAction({
+            action: 'message.send.channel',
+            payload: {
+              ChannelId: params.SpaceId,
+              BotId: params.BotId,
+              params: {
+                format,
+                replyId: params?.replyId
+              }
+            }
+          }),
+        params.BotId
+      );
 
       recordEventSendResults(results, undefined);
 
@@ -101,16 +125,22 @@ export class MessageDirect {
     markEventSendAttempt();
 
     try {
-      const results = await sendAction({
-        action: 'message.send.user',
-        payload: {
-          UserId: params.OpenID,
-          BotId: params.BotId,
-          params: {
-            format: Array.isArray(params.format) ? params.format : params.format.value
-          }
-        }
-      });
+      const results = await sendDirect(
+        params.format,
+        params.OpenID,
+        format =>
+          sendAction({
+            action: 'message.send.user',
+            payload: {
+              UserId: params.OpenID,
+              BotId: params.BotId,
+              params: {
+                format
+              }
+            }
+          }),
+        params.BotId
+      );
 
       recordEventSendResults(results, undefined);
 
@@ -137,16 +167,18 @@ export class MessageDirect {
     markEventSendAttempt();
 
     try {
-      const results = await sendAction({
-        action: 'message.send.target',
-        payload: {
-          target: params.target,
-          params: {
-            format: Array.isArray(params.format) ? params.format : params.format.value,
-            replyId: params.replyId
+      const results = await sendDirect(params.format, params.target, format =>
+        sendAction({
+          action: 'message.send.target',
+          payload: {
+            target: params.target,
+            params: {
+              format,
+              replyId: params.replyId
+            }
           }
-        }
-      });
+        })
+      );
 
       recordEventSendResults(results, undefined);
 

@@ -1,3 +1,4 @@
+import { MediaEstimate } from './MediaEstimate';
 import { withRows, rowOf, accepts, placeChild, childSlot, type Child, type Slot } from './FormatChoices';
 import {
   buttonRows,
@@ -6,6 +7,8 @@ import {
   imagesIn,
   deliveryLimit,
   imageDelivery,
+  qqCombination,
+  multipleAttachments,
   type ImageBlock,
   markdownParts,
   markdownLimit,
@@ -1011,7 +1014,7 @@ function MessagePart({ block, values, literal, plain }: { block: ReplyBlock; val
 }
 
 const previewModes = [
-  ['qq-bot', 'QQ Bot · Markdown'],
+  ['qq-bot', 'QQ Bot · 自动'],
   ['qq-text', 'QQ Bot · 纯文本'],
   ['onebot', 'OneBot'],
   ['milky', 'Milky'],
@@ -1022,12 +1025,18 @@ const previewModes = [
 function DeliveryPreview({ siblings, blocks, values, zoom }: { siblings: ReplyBlock[][]; blocks: ReplyBlock[]; values: Samples; zoom: number }) {
   const [platform, choose] = useState(previewModes.some(([id]) => id === values.platform) ? values.platform : 'qq-bot');
   const { mode, groups } = imageDelivery(blocks, platform);
-  const hasImage = mode !== 'unchanged';
+  const keyboard = blocks.some(b => b.type === 'buttons');
+  const readable = blocks.some(b => b.type === 'select' || b.type === 'embed');
+  const combos = platform === 'qq-bot' ? groups.map(qqCombination) : [];
+  const problem = combos.find(c => c.error)?.error;
+  const promote = combos.length === 1 && combos[0].promote;
+  const rich = blocks.some(b => b.type === 'markdown') && blocks.some(b => ['image', 'canvas', 'audio', 'video', 'attachment'].includes(b.type));
+  const hasImage = mode !== 'unchanged' || multipleAttachments(blocks);
   const total = groups.length + siblings.reduce((n, group) => n + imageDelivery(group, platform).groups.length, 0);
   const plain = platform === 'qq-text' || mode === 'segments';
   return (
     <div className='delivery-preview'>
-      {hasImage && (
+      {(hasImage || keyboard || readable || rich) && (
         <div className='grid gap-2'>
           <NativeSelect aria-label='预览平台' value={platform} onChange={e => choose(e.currentTarget.value)}>
             {previewModes.map(([id, name]) => (
@@ -1036,21 +1045,40 @@ function DeliveryPreview({ siblings, blocks, values, zoom }: { siblings: ReplyBl
               </option>
             ))}
           </NativeSelect>
-          <small role='status'>
-            {total > deliveryLimit
-              ? `全部气泡拆分后共 ${total} 条，超过 ${deliveryLimit} 条，无法发送`
-              : mode === 'inline'
-              ? '图片嵌入 Markdown · 本地图片需平台上传成功'
-              : mode === 'segments'
-              ? '图文按顺序合并为一条消息'
-              : '图片单独发送 · 共 ' + groups.length + ' 条消息'}
-          </small>
+          {readable && (platform === 'qq-bot' || platform === 'qq-text') && <small>下拉选择和卡片以文字展示</small>}
+          <div className='text-xs' role={mode === 'inline' && total <= deliveryLimit ? undefined : 'status'}>
+            {total > deliveryLimit ? (
+              `全部气泡拆分后共 ${total} 条，超过 ${deliveryLimit} 条，无法发送`
+            ) : problem ? (
+              <small className='text-destructive'>{problem}</small>
+            ) : mode === 'inline' || promote ? (
+              <>
+                {promote && <div>图片将转为 Markdown，保留同一条消息</div>}
+                <MediaEstimate key={platform} platform={platform} blocks={blocks} />
+              </>
+            ) : !hasImage ? (
+              keyboard && platform === 'qq-text' ? (
+                '按钮将转为文字'
+              ) : keyboard && platform === 'qq-bot' ? (
+                '根据会话能力自动匹配按钮组'
+              ) : null
+            ) : mode === 'segments' || mode === 'unchanged' ? (
+              '图文按顺序合并为一条消息'
+            ) : (
+              '图片分条发送 · 共 ' + groups.length + ' 条消息'
+            )}
+          </div>
         </div>
       )}
       {groups.map((group, n) => (
         <div key={n} className='bubble' style={{ zoom: zoom / 100 }}>
           {group.map((part, index) => (
-            <MessagePart key={index} block={part} values={values} plain={hasImage && plain} />
+            <MessagePart
+              key={index}
+              block={part}
+              values={values}
+              plain={plain || (platform === 'qq-bot' && (part.type === 'select' || part.type === 'embed'))}
+            />
           ))}
         </div>
       ))}

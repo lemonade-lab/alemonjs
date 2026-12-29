@@ -80,6 +80,8 @@ test('ownership and usage are checked across the entire message before any uploa
   assert.equal(result.actions.length, 0);
   assert.equal(result.value[0].media.stage, 'prepare');
   assert.equal(result.value[0].code, ResultCode.Fail);
+  assert.equal(result.value[0].media.reason, 'MEDIA_SCOPE_MISMATCH');
+  app.actions.on('media.resource.capabilities', () => ok({ usages: {} }));
   const mismatch = await app.runHandler(async e => useMessage(e)[0].send(Format.create().addImage(resource).value), event(app));
   assert.equal(mismatch.messages.length, 0);
   assert.match(mismatch.value[0].message, /different usage/);
@@ -87,6 +89,7 @@ test('ownership and usage are checked across the entire message before any uploa
 
 test('unsupported resolution prevents message delivery rather than silently degrading the image', async t => {
   const app = setup(t);
+  app.actions.on('media.resource.capabilities', () => [{ code: ResultCode.Warn, message: 'Unsupported', data: null }]);
   app.actions.on('media.resource.resolve', () => [{ code: ResultCode.Warn, message: 'Unsupported', data: null }]);
   const result = await app.runHandler(
     async e => useMessage(e)[0].send(Format.create().addMarkdown(Format.createMarkdown().addImage(Media.image({ url: 'https://example.com/x.png' }))).value),
@@ -295,6 +298,20 @@ test('console plans ordered image delivery before resolving media, for replies a
       ['text', 'canvas', 'image', 'text']
     );
   }
+  const gallery = [
+    { type: 'image', image: url },
+    { type: 'image', image: url + '?second' }
+  ];
+  for (const platform of ['qq-bot', 'qq-text']) {
+    const split = await composeBubbles(gallery, {}, { platform });
+    assert.deepEqual(shape(split), [['Image'], ['Image']]);
+    const preview = await composeBubbles(gallery, {}, { platform, preview: { remaining: 1048576 } });
+    assert.deepEqual(
+      preview.map(m => m.parts[0].value),
+      gallery.map(b => b.image)
+    );
+  }
+  assert.deepEqual(shape(await composeBubbles(gallery, {}, { platform: 'onebot' })), [['Image', 'Image']]);
   for (const platform of ['qq-bot', 'custom']) {
     assert.deepEqual(shape(await composeBubbles(blocks, {}, { platform })), [['Markdown']]);
   }
@@ -310,4 +327,76 @@ test('console plans ordered image delivery before resolving media, for replies a
     ['Text']
   ]);
   await assert.rejects(composeBubbles([{ type: 'markdown', items: Array(17).fill({ kind: 'image', url }) }], {}, { platform: 'discord' }), /16/);
+});
+
+test('inspection is read-only, verifies limits and handles unknown quotas without counting a single page', async t => {
+  const app = setup(t);
+  const caps = { usages: { message: { upload: true, available: true }, markdown: { upload: true, list: true, available: true, maxItems: 0, maxBytes: 1 } } };
+  app.actions.on('media.resource.capabilities', () => ok(caps));
+  app.actions.on('media.resource.list', () => ok({ Items: [resource], NextCursor: 'more' }));
+  const input = Format.create().addMarkdown(Format.createMarkdown().addImage(Media.image({ data: 'YWJj' })));
+  const result = await app.runHandler(async e => {
+    const [message] = useMessage(e);
+    const plan = await message.inspect(input);
+    assert.equal(plan.supported, false);
+    assert.equal(plan.warnings[0].code, 'MEDIA_TOO_LARGE');
+    const fallback = await message.inspect(input, { strategy: 'fallback' });
+    assert.equal(fallback.plan.degraded, true);
+    assert.equal(fallback.plan.actual, 'message');
+    const quota = await useMedia(e)[0].quota({ usage: 'markdown' });
+    assert.equal(quota.data.limit, 0);
+    assert.equal(quota.data.used, undefined);
+    assert.equal(quota.data.remaining, undefined);
+  }, event(app));
+  assert.deepEqual(result.errors, []);
+  assert(result.actions.every(a => ['media.resource.capabilities', 'media.resource.list'].includes(a.name)));
+  assert.equal(result.messages.length, 0);
+});
+
+test('fallback keeps a conversation-bound image in scope and never drops a second image', async t => {
+  const app = setup(t);
+  app.actions.on('media.resource.capabilities', () => ok({ usages: { message: { available: true }, markdown: { available: true } } }));
+  const native = { ...resource, usage: 'message', reference: 'file-info', target: { scope: 'group', targetId: 'g' } };
+  app.actions.on('media.resource.resolve', request => {
+    assert.equal(request.payload.params.usage, 'message');
+    return ok(native);
+  });
+  const format = Format.create().addMarkdown(Format.createMarkdown().addImage(native));
+  const result = await app.runHandler(async e => {
+    const [message] = useMessage(e);
+    const [blocked] = await message.send(format.value);
+    assert.equal(blocked.media.reason, 'MEDIA_USAGE_UNSUPPORTED');
+    const [wrong] = await message.send({ format, strategy: 'fallback', target: { scope: 'group', targetId: 'other' } });
+    assert.equal(wrong.media.reason, 'MEDIA_SCOPE_MISMATCH');
+    const [sent] = await message.send({ format, strategy: 'fallback' });
+    assert.equal(sent.delivery.degraded, true);
+    const [multiple] = await message.send({
+      format: Format.create().addMarkdown(Format.createMarkdown().addImage(native).addImage(native)),
+      strategy: 'fallback'
+    });
+    assert.equal(multiple.media.reason, 'MEDIA_USAGE_UNSUPPORTED');
+  }, event(app));
+  assert.deepEqual(result.errors, []);
+  assert.equal(result.messages.length, 1);
+  assert.equal(result.messages[0].nodes[0].type, 'Image');
+});
+
+test('legacy adapters without combination rules keep the original Format payload and reply ID', async t => {
+  const app = setup(t);
+  const format = Format.create()
+    .addText('caption')
+    .addImage('https://example.org/image.png')
+    .addButtonGroup(Format.createButtonGroup().addButton('Menu', '/menu'));
+  app.actions.on('media.resource.capabilities', () => ok({ usages: {} }));
+  const result = await app.runHandler(async e => {
+    const [message] = useMessage(e);
+    assert.equal((await message.inspect(format)).supported, null);
+    await message.send({ format, replyId: 'original' });
+    await message.send(format.value);
+  }, event(app));
+  assert.deepEqual(result.errors, []);
+  const sends = result.actions.filter(a => a.name === 'message.send');
+  assert.equal(sends.length, 2);
+  for (const action of sends) assert.deepEqual(action.request.payload.params.format, format.value);
+  assert.equal(sends[0].request.payload.params.replyId, 'original');
 });

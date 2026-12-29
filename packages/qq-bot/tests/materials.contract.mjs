@@ -6,7 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import axios from 'axios';
 import { createTestApp } from 'alemonjs/testing';
-import { Format, Media, useMedia, useMessage, ResultCode, getConfig, shutdownLogger } from 'alemonjs';
+import { Format, Media, MessageDirect, useMedia, useMessage, ResultCode, shutdownLogger } from 'alemonjs';
+import { createAxiosInstance, requestQQ } from '../lib/sdk/instance.js';
+import { nativeKeyboard } from '../lib/keyboard-capabilities.js';
 import { QQBotAPI } from '../lib/sdk/api.js';
 import { register } from '../lib/register.js';
 import { QQImageMaterials } from '../lib/materials.js';
@@ -68,8 +70,18 @@ const server = createServer(async (req, res) => {
     images.delete(url.pathname.split('/')[3]);
     return json({});
   }
-  if (url.pathname === '/v2/groups/g/files') return json({ file_info: 'native-file', ttl: 3600, file_uuid: 'uuid' });
-  if (url.pathname === '/v2/groups/g/messages') {
+  if (['/v2/groups/g/files', '/v2/users/u/files'].includes(url.pathname)) return json({ file_info: 'native-file', ttl: 3600, file_uuid: 'uuid' });
+  if (['/v2/groups/g/messages', '/v2/users/u/messages'].includes(url.pathname)) {
+    if (mode === 'disconnect') return req.socket.destroy();
+    if (mode === 'timeout') return;
+    if (mode === 'denied') return json({ code: 304057, message: 'keyboard requires markdown' }, 400);
+    if (mode === 'ambiguous') return json({ code: 4000, message: 'invalid keyboard' }, 400);
+    if (mode === 'server-code') return json({ code: 50000001, message: 'keyboard requires markdown' }, 503);
+    if (mode === 'unavailable') return json({ code: 4000, message: 'keyboard requires markdown' }, 503);
+    if (mode === 'accepted-id') return json({ code: 4000, message: 'keyboard requires markdown', id: 'maybe-sent' }, 400);
+    if ((mode === 'restrict' || mode === 'reject-both') && body.keyboard && (body.msg_type !== 2 || mode === 'reject-both'))
+      return json({ code: 4000, message: 'keyboard is only supported for markdown messages' }, 400);
+    if (mode === 'expired') return json({ code: 40035009, message: 'Expired reference' }, 400);
     if (mode === 'send-fail') return json({ code: 999, message: 'sending failed' }, 500);
     return json({ id: 'message', timestamp: '1' });
   }
@@ -79,12 +91,9 @@ await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
 origin = `http://127.0.0.1:${server.address().port}`;
 const client = new QQBotAPI({ app_id: 'app' });
 client.on = () => client;
+const local = axios.create({ baseURL: origin, proxy: false, headers: { Authorization: 'QQBot TEST_ONLY' } });
 client.groupService = options =>
-  axios({ baseURL: origin, ...options, headers: { Authorization: 'QQBot TEST_ONLY' } })
-    .then(r => r.data)
-    .catch(error => {
-      throw error.response?.data ?? error;
-    });
+  requestQQ(() => createAxiosInstance(local, { ...options, timeout: mode === 'timeout' && options.url.endsWith('/messages') ? 100 : 5000 }));
 const app = createTestApp({ config: { 'qq-bot': { app_id: 'app' } } });
 const adapter = await app.runHandler(() => register(client, { botId: 'app', cbp: { send() {}, onactions() {}, onapis() {} } }), app.events.groupMessage());
 for (const action of [
@@ -93,6 +102,9 @@ for (const action of [
   'media.resource.list',
   'media.resource.delete',
   'media.resource.capabilities',
+  'message.send.target',
+  'message.send.user',
+  'message.send.channel',
   'message.send'
 ]) {
   app.actions.on(
@@ -115,7 +127,7 @@ try {
   assert.equal(resource.expiration.expiresAt, undefined, 'Do not invent a fixed expiry for a sliding resource');
   assert(!JSON.stringify(resource).includes('temporary.invalid'));
   assert(records.some(row => row.path.endsWith('/messages') && row.body.markdown.content.includes(resource.reference)));
-  const prepared = records.filter(row => row.path.endsWith('/prepare')).length;
+  let prepared = records.filter(row => row.path.endsWith('/prepare')).length;
   mode = 'send-fail';
   const failed = await app.runHandler(async e => useMessage(e)[0].send(format(Media.image({ filePath: path }))), event());
   assert.equal(failed.value[0].code, ResultCode.Fail);
@@ -125,6 +137,93 @@ try {
   const retry = await app.runHandler(async e => useMessage(e)[0].send(format(failed.value[0].media.resources[0])), event());
   assert.equal(retry.value[0].code, ResultCode.Ok);
   assert.equal(records.filter(row => row.path.endsWith('/prepare')).length, prepared);
+  // Public hook -> action transport -> registered QQ adapter -> loopback HTTP.
+  const run = async handler => {
+    const result = await app.runHandler(handler, event());
+    assert.deepEqual(result.errors, []);
+    return result.value;
+  };
+  const bubble = Format.create().addText('菜单').addImage(resource);
+  const original = structuredClone(bubble.value);
+  const beforeInspect = records.length;
+  // Legacy unstructured inputs must not bypass limits or drop an attachment.
+  for (const legacy of [
+    Format.create().addImage(png).addImage('https://example.org/other.png'),
+    Format.create().addImage(png).addMarkdown(Format.createMarkdown().addImage('https://example.org/inline.png'))
+  ]) {
+    const check = await run(e => useMessage(e)[0].inspect(legacy));
+    assert.equal(check.supported, false);
+    for (const params of [legacy.value, { format: legacy, strategy: 'auto' }, { format: legacy, strategy: 'fallback' }]) {
+      const [rejected] = await run(e => useMessage(e)[0].send(params));
+      assert.equal(rejected.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
+    }
+    assert.equal(records.length, beforeInspect);
+  }
+  const corrupt = Media.image({ data: Buffer.from('not an image').toString('base64') });
+  const [invalidFormat] = await run(e =>
+    useMessage(e)[0].send({ format: Format.create().addMarkdown(Format.createMarkdown().addImage(corrupt)), strategy: 'fallback' })
+  );
+  assert.equal(invalidFormat.media.reason, 'MEDIA_FORMAT_UNSUPPORTED');
+  assert.equal(records.length, beforeInspect);
+
+  const preview = await run(e => useMessage(e)[0].inspect(bubble));
+  assert.equal(preview.supported, true);
+  assert.equal(preview.plan.actual, 'markdown');
+  assert.equal(preview.estimated.quotaCost, 0);
+  const strict = await run(e => useMessage(e)[0].send({ format: bubble, strategy: 'strict' }));
+  assert.equal(strict[0].media.reason, 'MEDIA_USAGE_UNSUPPORTED');
+  const expired = { ...resource, expiration: { mode: 'fixed', expiresAt: Date.now() - 1 } };
+  const stale = await run(e => useMessage(e)[0].send(Format.create().addImage(expired).value));
+  assert.equal(stale[0].media.reason, 'MEDIA_EXPIRED');
+  const conflict = await run(e => useMessage(e)[0].send(Format.create().addImage(resource).addImage('https://example.org/extra.png').value));
+  assert.equal(conflict[0].media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
+  assert.equal(records.length, beforeInspect);
+  const promoted = await run(e => useMessage(e)[0].send(bubble.value));
+  assert.equal(promoted[0].code, ResultCode.Ok);
+  assert.deepEqual(promoted[0].delivery, { requested: 'message', actual: 'markdown', converted: true, degraded: false, uploaded: false, reused: true });
+  assert.equal(records.length, beforeInspect + 1);
+  assert.equal(records.at(-1).body.msg_type, 2);
+  assert(records.at(-1).body.markdown.content.includes(resource.reference));
+  assert(records.at(-1).body.markdown.content.startsWith('菜单'));
+  assert.deepEqual(bubble.value, original);
+  const external = format(Media.image({ url: 'https://example.org/public.png' }));
+  const externalResult = await run(e => useMessage(e)[0].send(external));
+  assert.equal(externalResult[0].code, ResultCode.Ok);
+  assert.equal(records.length, beforeInspect + 2);
+  assert(records.at(-1).body.markdown.content.includes('https://example.org/public.png'));
+  assert.equal(external[0].value[0].value[1].media.kind, 'media-source');
+  const quota = await run(e => useMedia(e)[0].quota({ usage: 'markdown' }));
+  assert.equal(quota.data.used, images.size);
+  assert.equal(quota.data.remaining, 100 - images.size);
+  const local = Media.image({ filePath: path, name: 'fresh.png' });
+  const localMessage = Format.create().addMarkdown(Format.createMarkdown().addText('说明').addImage(local));
+  const start = records.length;
+  const estimate = await run(e => useMessage(e)[0].inspect(localMessage));
+  assert.equal(estimate.estimated.quotaCost, 1);
+  assert.equal(records.length, start);
+  mode = 'quota';
+  const full = await run(e => useMessage(e)[0].send(localMessage.value));
+  assert.equal(full[0].media.reason, 'MEDIA_QUOTA_EXCEEDED');
+  assert.equal(full[0].media.failure.data.code, 40035007);
+  assert.equal(records.length, start + 1);
+  const degraded = await run(e => useMessage(e)[0].send({ format: localMessage, strategy: 'fallback' }));
+  assert.equal(degraded[0].code, ResultCode.Ok);
+  assert.equal(degraded[0].delivery.degraded, true);
+  assert.equal(degraded[0].delivery.actual, 'message');
+  assert.equal(records.at(-1).body.msg_type, 7);
+  assert.equal(records.at(-1).body.content, '说明');
+  assert.equal(records.slice(start).filter(x => x.path.endsWith('/messages')).length, 1);
+  mode = 'expired';
+  const invalid = await run(e => useMessage(e)[0].send(bubble.value));
+  assert.equal(invalid[0].media.reason, 'MEDIA_EXPIRED');
+  assert.equal(invalid[0].media.failure.code, 40035009);
+  mode = 'send-fail';
+  const sentCount = records.length;
+  const rejected = await run(e => useMessage(e)[0].send({ format: bubble, strategy: 'fallback' }));
+  assert.equal(rejected[0].media.stage, 'send');
+  assert.equal(records.length, sentCount + 1);
+  mode = '';
+  prepared = records.filter(row => row.path.endsWith('/prepare')).length;
   const managed = await app.runHandler(async () => {
     const [media] = useMedia({ Platform: 'qq-bot', BotId: 'app' });
     assert.equal((await media.capabilities()).data.usages.markdown.maxItems, 100);
@@ -136,6 +235,17 @@ try {
   assert.equal(images.size, 0);
   await app.runHandler(async e => useMessage(e)[0].send(format(Media.image({ filePath: path }))), event());
   assert.equal(records.filter(row => row.path.endsWith('/prepare')).length, prepared + 1, 'Deleting invalidates local reuse');
+  const source = format(Media.image({ filePath: path }));
+  const lastUpload = count;
+  mode = 'expired';
+  const [expiredHit] = await run(e => useMessage(e)[0].send(source));
+  assert.equal(expiredHit.delivery.reused, true);
+  assert.equal(expiredHit.media.reason, 'MEDIA_EXPIRED');
+  assert.equal(count, lastUpload, 'an expired delivery is not automatically retried');
+  mode = '';
+  const [fresh] = await run(e => useMessage(e)[0].send(source));
+  assert.equal(fresh.delivery.uploaded, true);
+  assert.equal(count, lastUpload + 1);
   const before = records.length;
   const foreign = await app.runHandler(async e => useMessage(e)[0].send(format({ ...resource, owner: { platform: 'qq-bot', botId: 'other' } })), event());
   assert.equal(foreign.value[0].media.stage, 'prepare');
@@ -162,6 +272,235 @@ try {
   ]);
   assert.equal(concurrent[0].id, concurrent[1].id);
   assert.equal(count, previous + 1);
+  const keys = () => Format.createButtonGroup().addButton('查询', '/query');
+  const file = 'base64://' + png.toString('base64');
+  const url = origin + '/source.png';
+  const parts = {
+    text: Format.create().addText('正文'),
+    link: Format.create().addLink('链接', { link: 'https://example.org' }),
+    mention: Format.create().addMention('other'),
+    image: Format.create().addImage(png),
+    imageFile: Format.create().addImageFile(path),
+    imageURL: Format.create().addImageURL(url),
+    audio: Format.create().addAudio(file),
+    video: Format.create().addVideo(file),
+    attachment: Format.create().addAttachment(file),
+    markdown: Format.create().addMarkdown(Format.createMarkdown().addBold('加粗')),
+    raw: Format.create().addMarkdownOriginal('原文'),
+    buttons: Format.create().addButtonGroup(keys()),
+    select: Format.create().addSelect([{ label: '选项', value: 'item' }]),
+    embed: Format.create().addEmbed({ title: '卡片', fields: [{ name: '字段', value: '内容' }] })
+  };
+  const markers = { text: '正文', link: '链接', mention: 'other', markdown: '加粗', raw: '原文', select: '选项', embed: '内容' };
+  const matrix = async markdownOnly => {
+    let sent = 0,
+      blocked = 0;
+    for (const scope of ['group', 'c2c']) {
+      const target = scope === 'group' ? event() : app.events.privateMessage({ platform: 'qq-bot', botId: 'app', userId: 'u' });
+      const result = await app.runHandler(async e => {
+        const [message] = useMessage(e);
+        for (const a of Object.keys(parts))
+          for (const b of Object.keys(parts)) {
+            const pair = [a, b];
+            const label = [scope, markdownOnly, a, b].join('/');
+            const format = pair.flatMap(k => parts[k].value);
+            const original = structuredClone(format);
+            const files = pair.filter(k => ['image', 'imageURL', 'imageFile', 'audio', 'video', 'attachment'].includes(k));
+            const hasMd = pair.some(k => ['markdown', 'raw'].includes(k));
+            const buttons = pair.filter(k => k === 'buttons').length;
+            const requireMd = hasMd || (markdownOnly && buttons === 1);
+            const invalid = files.length > 1 || (requireMd && files.some(k => !k.startsWith('image')));
+            const offset = records.length;
+            const check = await message.inspect(format);
+            assert.equal(check.supported, !invalid, label);
+            assert.equal(records.length, offset, label);
+            const [receipt] = await message.send(format);
+            assert.deepEqual(format, original, label);
+            if (invalid) {
+              assert.equal(receipt?.media?.reason, 'MESSAGE_COMBINATION_UNSUPPORTED', label);
+              assert.equal(records.length, offset, label);
+              blocked++;
+              continue;
+            }
+            assert.equal(receipt?.code, ResultCode.Ok, label);
+            const messages = records.slice(offset).filter(r => r.path.endsWith('/messages'));
+            assert.equal(messages.length, 1, label);
+            assert.equal(messages[0].path, scope === 'group' ? '/v2/groups/g/messages' : '/v2/users/u/messages', label);
+            const body = messages[0].body;
+            assert.equal(body.msg_type, requireMd || buttons === 2 ? 2 : files.length ? 7 : 0, label);
+            assert.equal(body.keyboard?.content.rows.length ?? 0, buttons, label);
+            const text = body.markdown?.content ?? body.content ?? '';
+            for (const k of pair) if (markers[k]) assert(text.includes(markers[k]), label);
+            if (files.length && requireMd) assert(text.includes('![text'), label);
+            if (files.length && !requireMd) assert.equal(body.media.file_info, 'native-file', label);
+            if (scope === 'c2c') assert(!text.includes('qqbot-at-user'), label);
+            sent++;
+          }
+      }, target);
+      if (result.errors.length) throw result.errors[0];
+    }
+    assert.equal(sent + blocked, 392);
+    console.log('QQ combination matrix', markdownOnly ? 'markdown' : 'native', { sent, blocked });
+  };
+  await matrix(false);
+  mode = 'quota';
+  const withKeys = Format.create()
+    .addMarkdown(Format.createMarkdown().addImage(Media.image({ filePath: path, name: 'no-space.png' })))
+    .addButtonGroup(keys());
+  const [fallback] = await run(e => useMessage(e)[0].send({ format: withKeys, strategy: 'fallback' }));
+  assert.equal(fallback.delivery.degraded, true);
+  assert.equal(records.at(-1).body.msg_type, 7);
+  assert.equal(records.at(-1).body.keyboard.content.rows[0].buttons[0].action.data, '/query');
+  mode = '';
+  const legacyGroup = { ...parts.buttons.value[0], type: 'ButtonGroup' };
+  const overflow = Array(6).fill(legacyGroup);
+  const tooWide = [{ ...legacyGroup, value: [{ type: 'ButtonRow', value: Array(6).fill(legacyGroup.value[0].value[0]) }] }];
+  for (const bad of [overflow, tooWide]) {
+    const start = records.length;
+    const [receipt] = await run(e => useMessage(e)[0].send(bad));
+    assert.equal(receipt.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
+    assert.equal(records.length, start);
+  }
+  await run(e => useMessage(e)[0].send([...parts.text.value, legacyGroup]));
+  assert.equal(records.at(-1).body.keyboard.content.rows[0].buttons[0].action.data, '/query');
+  const scopeEvent = scope => (scope === 'group' ? event() : app.events.privateMessage({ platform: 'qq-bot', botId: 'app', userId: 'u' }));
+  const submit = async (scope, format, opts = {}) => {
+    const result = await app.runHandler(e => useMessage(e)[0].send({ format, ...opts }), scopeEvent(scope));
+    assert.deepEqual(result.errors, []);
+    return result.value[0];
+  };
+  const attempts = start =>
+    records
+      .slice(start)
+      .filter(row => row.path.endsWith('/messages'))
+      .map(row => row.body);
+  const imageKeys = Format.create().addText('菜单').addImage(png).addButtonGroup(keys());
+  for (const uncertain of ['ambiguous', 'denied', 'unavailable', 'server-code', 'disconnect', 'timeout', 'accepted-id']) {
+    mode = uncertain;
+    const start = records.length;
+    const failed = await submit('group', imageKeys);
+    assert.equal(failed.code, ResultCode.Fail, uncertain);
+    assert.equal(attempts(start).length, 1, uncertain);
+    assert.equal(nativeKeyboard(client, 'group', 'image'), true);
+  }
+  mode = 'restrict';
+  const initial = records.length;
+  const recovered = await submit('group', imageKeys, { replyId: 'original' });
+  assert.equal(recovered.code, ResultCode.Ok);
+  assert.equal(recovered.delivery.converted, true);
+  const pair = attempts(initial);
+  assert.deepEqual(
+    pair.map(b => b.msg_type),
+    [7, 2]
+  );
+  assert.deepEqual(
+    pair.map(b => b.msg_id),
+    ['original', 'original']
+  );
+  assert.deepEqual(pair[0].keyboard, pair[1].keyboard);
+  assert.match(pair[1].markdown.content, /菜单.*qqbot-media/s);
+  assert.equal(nativeKeyboard(client, 'c2c', 'image'), true);
+  assert.equal(nativeKeyboard(client, 'group', 'text'), true);
+  assert.equal(nativeKeyboard(new QQBotAPI({ app_id: 'other' }), 'group', 'image'), true);
+  const clock = Date.now;
+  try {
+    Date.now = () => clock() + 31 * 60 * 1000;
+    assert.equal(nativeKeyboard(client, 'group', 'image'), true);
+  } finally {
+    Date.now = clock;
+  }
+  const predicted = await run(e => useMessage(e)[0].inspect(imageKeys));
+  assert.equal(predicted.plan.actual, 'markdown');
+  assert.equal(predicted.estimated.quotaCost, 1);
+  const cold = records.length;
+  const textKeys = Format.create().addText('文字').addButtonGroup(keys());
+  const denied = await submit('group', textKeys, { strategy: 'strict' });
+  assert.equal(denied.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
+  assert.deepEqual(
+    attempts(cold).map(b => b.msg_type),
+    [0]
+  );
+  assert.equal(nativeKeyboard(client, 'group', 'text'), false);
+  mode = 'reject-both';
+  const twice = records.length;
+  const failedAgain = await submit('c2c', textKeys);
+  assert.equal(failedAgain.code, ResultCode.Fail);
+  assert.deepEqual(
+    attempts(twice).map(b => b.msg_type),
+    [0, 2]
+  );
+  mode = 'restrict';
+  const proactive = records.length;
+  const [directRetry] = await run(() =>
+    MessageDirect.create().sendToUser({ OpenID: 'C2C:u', BotId: 'app', format: Format.create().addImage(url).addButtonGroup(keys()) })
+  );
+  assert.equal(directRetry.code, ResultCode.Ok);
+  assert(records.at(-1).body.markdown.content.includes(url));
+  assert(!records.slice(proactive).some(row => row.path.endsWith('/prepare')));
+  assert.deepEqual(
+    attempts(proactive).map(b => b.msg_type),
+    [7, 2]
+  );
+  for (const scope of ['group', 'c2c'])
+    for (const kind of ['audio', 'video', 'attachment']) {
+      const before = records.length;
+      const blocked = await submit(scope, [...parts[kind].value, ...parts.buttons.value]);
+      assert.equal(blocked.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
+      assert.deepEqual(
+        attempts(before).map(b => b.msg_type),
+        [7]
+      );
+    }
+  mode = '';
+  const linked = Format.create().addImage(url).addButtonGroup(keys());
+  const offset = records.length;
+  const [strictPair] = await run(e => useMessage(e)[0].send({ format: linked, strategy: 'strict' }));
+  assert.equal(strictPair.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
+  assert.equal(records.length, offset);
+  const [converted] = await run(e => useMessage(e)[0].send(linked.value));
+  assert.equal(converted.delivery.converted, true);
+  assert.equal(records.length, offset + 1);
+  assert(records.at(-1).body.markdown.content.includes(url));
+  assert.equal(records.at(-1).body.keyboard.content.rows[0].buttons[0].action.data, '/query');
+  const direct = MessageDirect.create();
+  for (const send of [
+    () => direct.sendToTarget({ target: { scope: 'group', targetId: 'g', BotId: 'app' }, format: linked }),
+    () => direct.sendToChannel({ SpaceId: 'GROUP:g', BotId: 'app', format: linked.value }),
+    () => direct.sendToUser({ OpenID: 'C2C:u', BotId: 'app', format: linked })
+  ]) {
+    const before = records.length;
+    const [result] = await run(send);
+    assert.equal(result.code, ResultCode.Ok);
+    assert.equal(records.length, before + 1);
+    assert(records.at(-1).body.markdown.content.includes(url));
+    assert.equal(records.at(-1).body.keyboard.content.rows[0].buttons[0].action.data, '/query');
+  }
+  const opaque = await run(e => useMedia(e)[0].upload({ type: 'image', filePath: path, usage: 'message' }));
+  const noSource = Format.create().addImage(opaque.data).addButtonGroup(keys());
+  const beforeToken = records.length;
+  const [unusable] = await run(e => useMessage(e)[0].send({ format: noSource, strategy: 'fallback' }));
+  assert.equal(unusable.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
+  assert.equal(records.length, beforeToken);
+  mode = 'quota';
+  const [noSpace] = await run(e => useMessage(e)[0].send({ format: withKeys, strategy: 'fallback' }));
+  assert.equal(noSpace.media.reason, 'MEDIA_QUOTA_EXCEEDED');
+  assert.equal(records.length, beforeToken + 1);
+  assert(records.at(-1).path.endsWith('/prepare'));
+  mode = '';
+  await matrix(true);
+  app.configure({ 'qq-bot': { app_id: 'app', markdownToText: true } });
+  const plain = Format.create().addImage(png).addButtonGroup(keys());
+  const [plainReceipt] = await run(e => useMessage(e)[0].send(plain.value));
+  assert.equal(plainReceipt.delivery.degraded, true);
+  assert.equal(records.at(-1).body.msg_type, 7);
+  assert.equal(records.at(-1).body.keyboard, undefined);
+  assert.match(records.at(-1).body.content, /查询/);
+  const beforeStrict = records.length;
+  for (const format of [plain, parts.select, parts.embed, parts.markdown]) {
+    const [denied] = await run(e => useMessage(e)[0].send({ format, strategy: 'strict' }));
+    assert.equal(denied.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
+  }
+  assert.equal(records.length, beforeStrict);
   console.log(
     'Verified real HTTP Markdown materials, MIME/hash/ETag, token isolation, nested delivery, resource retry, cache/delete, quota failures and native image resources.'
   );

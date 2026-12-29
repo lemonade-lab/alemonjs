@@ -1,3 +1,4 @@
+import { sendKook } from './send.js';
 import type { User, DataEnums } from 'alemonjs';
 import { cbpPlatform, createResult, ResultCode, definePlatform, FormatEvent } from 'alemonjs';
 import { KOOKClient } from './sdk/index';
@@ -401,146 +402,22 @@ const main = () => {
     return url || null;
   };
 
-  /**
-   *
-   * @param channel_id
-   * @param val
-   * @returns
-   */
-  const sendChannel = async (targetId: string, val: DataEnums[]) => {
-    if (!val || val.length <= 0) {
-      return [];
-    }
-    const content = formatKookContent(val, getKOOKConfig().hideUnsupported);
-
-    try {
-      const imageUrl = await uploadAndGetImageUrl(val);
-
-      // hideUnsupported 模式：检查转换后内容是否为空
-      if (getKOOKConfig().hideUnsupported && !content && !imageUrl) {
-        logger.info('[kook] hideUnsupported: 消息内容转换后为空，跳过发送');
-
-        return [];
-      }
-
-      if (imageUrl && content) {
-        // 先发图片，再发文本
-        const imgRes = await client.createMessage({
-          type: 2,
-          target_id: targetId,
-          content: imageUrl
-        });
-        const txtRes = await client.createMessage({
-          type: 9,
-          target_id: targetId,
-          content: content
-        });
-
-        return [createResult(ResultCode.Ok, 'client.createMessage', imgRes), createResult(ResultCode.Ok, 'client.createMessage', txtRes)];
-      }
-
-      if (content) {
-        const res = await client.createMessage({
-          type: 9,
-          target_id: targetId,
-          content: content
-        });
-
-        return [createResult(ResultCode.Ok, 'client.createMessage', res)];
-      }
-
-      if (imageUrl) {
-        const res = await client.createMessage({
-          type: 2,
-          target_id: targetId,
-          content: imageUrl
-        });
-
-        return [createResult(ResultCode.Ok, 'client.createMessage', res)];
-      }
-
-      return [];
-    } catch (error) {
-      return [createResult(ResultCode.Fail, 'client.createMessage', error)];
-    }
-  };
-
-  /**
-   *
-   * @param channel_id
-   * @param val
-   * @returns
-   */
-  const sendUser = async (openId: string, val: DataEnums[]) => {
-    if (!val || val.length <= 0) {
-      return [];
-    }
-    const content = formatKookContent(val, getKOOKConfig().hideUnsupported);
-
-    try {
-      const imageUrl = await uploadAndGetImageUrl(val);
-
-      // hideUnsupported 模式：检查转换后内容是否为空
-      if (getKOOKConfig().hideUnsupported && !content && !imageUrl) {
-        logger.info('[kook] hideUnsupported: 消息内容转换后为空，跳过发送');
-
-        return [];
-      }
-
-      if (imageUrl && content) {
-        const imgRes = await client.createDirectMessage({
-          type: 2,
-          chat_code: openId,
-          content: imageUrl
-        });
-        const txtRes = await client.createDirectMessage({
-          type: 9,
-          chat_code: openId,
-          content: content
-        });
-
-        return [createResult(ResultCode.Ok, 'client.createDirectMessage', imgRes), createResult(ResultCode.Ok, 'client.createDirectMessage', txtRes)];
-      }
-
-      if (content) {
-        const res = await client.createDirectMessage({
-          type: 9,
-          chat_code: openId,
-          content: content
-        });
-
-        return [createResult(ResultCode.Ok, 'client.createDirectMessage', res)];
-      }
-
-      if (imageUrl) {
-        const res = await client.createDirectMessage({
-          type: 2,
-          chat_code: openId,
-          content: imageUrl
-        });
-
-        return [createResult(ResultCode.Ok, 'client.createDirectMessage', res)];
-      }
-
-      return [];
-    } catch (error) {
-      return [createResult(ResultCode.Fail, 'client.createDirectMessage', error)];
-    }
-  };
-
-  /**
-   *
-   * @param user_id
-   * @param val
-   * @returns
-   */
-  // const sendUserByUserId = async (user_id: string, val: DataEnums[]) => {
-  //   if (val.length < 0) return []
-  //   // 创建私聊标记
-  //   const data = await client.userChatCreate(user_id).then(res => res?.data)
-  //   const open_id = data?.code
-  //   return await sendUser(open_id, val)
-  // }
+  const sendChannel = (targetId: string, val: DataEnums[]) =>
+    sendKook(
+      val,
+      getKOOKConfig().hideUnsupported,
+      uploadAndGetImageUrl,
+      (type, content) => client.createMessage({ type, target_id: targetId, content }),
+      'client.createMessage'
+    );
+  const sendUser = (openId: string, val: DataEnums[]) =>
+    sendKook(
+      val,
+      getKOOKConfig().hideUnsupported,
+      uploadAndGetImageUrl,
+      (type, content) => client.createDirectMessage({ type, chat_code: openId, content }),
+      'client.createDirectMessage'
+    );
 
   const api = {
     active: {
@@ -613,7 +490,7 @@ const main = () => {
 
           return;
         }
-        consume(res.map(item => createResult(ResultCode.Ok, '请求完成', item)));
+        consume(res);
       } else if (data.action === 'message.send.channel') {
         const channelId = data.payload.ChannelId;
         const val = data.payload.params.format;
@@ -624,7 +501,7 @@ const main = () => {
 
           return;
         }
-        consume(res.map(item => createResult(ResultCode.Ok, '请求完成', item)));
+        consume(res);
       } else if (data.action === 'message.send.user') {
         const userId = data.payload.UserId;
         const val = data.payload.params.format;
@@ -635,7 +512,7 @@ const main = () => {
 
           return;
         }
-        consume(res.map(item => createResult(ResultCode.Ok, '请求完成', item)));
+        consume(res);
       } else if (data.action === 'mention.get') {
         const event = data.payload.event;
         const res = await api.use.mention(event);

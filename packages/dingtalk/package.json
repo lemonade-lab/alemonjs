@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/dingtalk",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "dingtalk social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",

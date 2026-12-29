@@ -3,7 +3,7 @@ import { DCAPI as API } from './sdk/api';
 import { MESSAGE_CREATE_TYPE } from './sdk/message/MESSAGE_CREATE';
 import { INTERACTION_CREATE_TYPE } from './sdk/message/INTERACTION_CREATE';
 
-type MAP = {
+type MAP = Partial<Record<EventKeys, unknown>> & {
   'message.create': MESSAGE_CREATE_TYPE;
   'private.message.create': MESSAGE_CREATE_TYPE;
   'interaction.create': INTERACTION_CREATE_TYPE;
@@ -39,7 +39,7 @@ type MAP = {
  * @returns
  */
 export const useValue = <T extends EventKeys>(event: Events[T]) => {
-  const value = createEventValue<T, MAP>(event);
+  const value = createEventValue<T, MAP>(event as { value: MAP[T] });
 
   return [value] as const;
 };
@@ -52,7 +52,7 @@ export const useValue = <T extends EventKeys>(event: Events[T]) => {
  */
 export const useClient = <T extends EventKeys>(event: Events[T]) => {
   const [client] = createUseClient(event, API);
-  const value = createEventValue<T, MAP>(event);
+  const value = createEventValue<T, MAP>(event as { value: MAP[T] });
 
   return [client, value] as const;
 };

@@ -81,8 +81,24 @@ async function verify(page, secret) {
     })
   );
   await page.route('**/api/console/details', route => route.fulfill({ json: { data: { item: app, versions: ['2.0', '1.0'], markdown: '', warning: '' } } }));
+  let failRefresh = true;
   await page.route('**/api/console/social', route => {
-    const { op } = route.request().postDataJSON();
+    const { op, uploads, bot, refresh } = route.request().postDataJSON();
+    if (op === 'mediaInfo') {
+      if (refresh && failRefresh) {
+        failRefresh = false;
+        return route.fulfill({ status: 503, json: { message: '模拟额度查询失败' } });
+      }
+      const accounts = [
+        { key: 'small', id: '101' },
+        { key: 'full', id: '102' }
+      ];
+      check(uploads === 1, 'only local Markdown images should count');
+      const used = bot === 'full' ? 100 : 22;
+      return route.fulfill({
+        json: { data: { accounts, ...(bot && { bot, estimated: { uploads, quotaCost: uploads }, quota: { limit: 100, used, remaining: 100 - used } }) } }
+      });
+    }
     const data = {
       bots: [
         {
@@ -479,6 +495,11 @@ async function verify(page, secret) {
   for (let j = 5; j > 2; j--) await canvas.getByLabel('移除第 ' + j + ' 行').click();
   await text('查看预览', canvas).click();
   check((await canvas.locator('.format-buttons').count()) === 2, 'preview merged rows');
+  await canvas.getByLabel('预览平台').selectOption('qq-bot');
+  await text('根据会话能力自动匹配按钮组', canvas).waitFor();
+  await canvas.getByLabel('预览平台').selectOption('qq-text');
+  await text('按钮将转为文字', canvas).waitFor();
+  check(!(await canvas.locator('.format-buttons').count()) && (await canvas.innerText()).includes('[群规]'), 'plain preview lost labels');
   await text('返回编辑', canvas).click();
   await canvas.getByLabel('第 1 块 按钮组').dragTo(pieces.last(), { targetPosition: { x: (await pieces.last().boundingBox()).width - 3, y: 6 } });
   await canvas.getByLabel('第 2 块 按钮组').waitFor();
@@ -997,6 +1018,20 @@ async function verify(page, secret) {
   await text('应用到回复', studio).click();
   await studio.waitFor({ state: 'hidden' });
   await canvas.getByLabel('编辑设计图').waitFor();
+  await text('积木', canvas.getByRole('group', { name: '气泡面板' })).click();
+  await canvas.getByRole('button', { name: '添加图片', exact: true }).click();
+  await canvas.getByLabel('在线图片地址').fill(new URL('./assets/lemon.svg', page.url()).href);
+  await text('查看预览', canvas).click();
+  const galleryPlatform = canvas.getByLabel('预览平台');
+  for (const [id, size] of [
+    ['qq-bot', 2],
+    ['onebot', 1],
+    ['qq-text', 2]
+  ]) {
+    await galleryPlatform.selectOption(id);
+    check((await canvas.locator('.delivery-preview .bubble').count()) === size, 'gallery preview ' + id);
+  }
+  await text('返回编辑', canvas).click();
   await text('取消', canvas).click();
   await answer('放弃修改');
   await canvas.waitFor({ state: 'hidden' });
@@ -1039,6 +1074,18 @@ async function verify(page, secret) {
   const platformSelect = canvas.getByLabel('预览平台');
   await platformSelect.selectOption('qq-bot');
   check(await canvas.locator('.md-picture').evaluate(el => el.offsetWidth === 120 && el.offsetHeight === 80), 'Markdown preview dimensions');
+  const accountSelect = canvas.getByLabel('预判账号');
+  await accountSelect.selectOption('small');
+  await text('素材 22 / 100', canvas).waitFor();
+  await accountSelect.selectOption('full');
+  await text('素材 100 / 100', canvas).waitFor();
+  check((await canvas.innerText()).includes('剩余额度可能不足'), 'missing quota warning');
+  await text('刷新额度', canvas).click();
+  await text('额度查询失败，请重试', canvas).waitFor();
+  check(!(await text('素材 100 / 100', canvas).count()), 'failed refresh kept a stale quota');
+  check((await accountSelect.inputValue()) === 'full', 'failed refresh discarded selection');
+  await text('刷新额度', canvas).click();
+  await text('素材 100 / 100', canvas).waitFor();
   await platformSelect.selectOption('discord');
   check((await canvas.locator('.delivery-preview .bubble').count()) === 2, 'Discord should send text then image');
   await platformSelect.selectOption('onebot');

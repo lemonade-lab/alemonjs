@@ -18,6 +18,8 @@ export const dataToDouyinContent = (format: DataEnums[] = [], hideUnsupported?: 
         return `@${item.value}`;
       }
 
+      if (!hideUnsupported && (item.type === 'ButtonGroup' || item.type === 'BT.group'))
+        return item.value.map(row => row.value.map(button => '[' + button.value + ']').join(' ')).join('\n');
       return hideUnsupported ? '' : `[${item.type}]`;
     })
     .join('')

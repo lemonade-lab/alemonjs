@@ -217,6 +217,14 @@ export function FormatPreview({ block: b, values, literal, plain }: { block: Ext
         </div>
       );
     case 'buttons':
+      if (plain)
+        return (
+          <span className='whitespace-pre-wrap'>
+            {buttonRows(b)
+              .map(row => row.items.map(x => '[' + x.label + ']').join(' '))
+              .join('\n')}
+          </span>
+        );
       return (
         <>
           {buttonRows(b).map(({ items, start }) => (
@@ -232,6 +240,7 @@ export function FormatPreview({ block: b, values, literal, plain }: { block: Ext
         </>
       );
     case 'select':
+      if (plain) return <span className='whitespace-pre-wrap'>{[b.placeholder, ...b.items.map(x => x.label)].filter(Boolean).join('\n')}</span>;
       return (
         <NativeSelect aria-label='下拉预览' value=''>
           <option value='' disabled>
@@ -243,6 +252,7 @@ export function FormatPreview({ block: b, values, literal, plain }: { block: Ext
         </NativeSelect>
       );
     case 'embed':
+      if (plain) return <span className='whitespace-pre-wrap'>{[expand(b.title), expand(b.text)].filter(Boolean).join('\n')}</span>;
       return (
         <div className='format-embed'>
           <b>{expand(b.title)}</b>

@@ -7,7 +7,7 @@ import { logger } from '../../../common/logger.js';
 import { withAppContext } from '../app-context.js';
 import { Format } from '../../format/message-format.js';
 import { MessageDirect } from '../../format/message-api.js';
-import { composeBubbles, directFormat } from './blocks.js';
+import { composeBubbles } from './blocks.js';
 import { check, ConsoleError } from './storage.js';
 import { activeFlows, watchSchedule, capabilities, field, flows, validateFlow, outputText } from './workflow-store.js';
 
@@ -297,7 +297,7 @@ async function execute(w: Workflow, c: WorkflowContext, date: Date, dry: boolean
     try {
       for (const format of formats) {
         const target = { scope: c.scope, targetId: c.targetId, BotId: c.botId };
-        const receipts = await MessageDirect.create().sendToTarget({ target, format: await directFormat(format, c.platform, target) });
+        const receipts = await MessageDirect.create().sendToTarget({ target, format });
 
         if (receipts?.some(r => r.code === ResultCode.Ok)) {
           record(label, '收到成功回执');

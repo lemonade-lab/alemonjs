@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 
 const dir = mkdtempSync(join(tmpdir(), 'qq-c2c-'));
 process.env.CFG_PATH = join(dir, 'config.yaml');
-const { Format, getConfig, onProcessor, shutdownLogger } = await import('alemonjs');
+const { Format, useMessage, getConfig, onProcessor, shutdownLogger } = await import('alemonjs');
 const { saveRules } = await import('../../alemonjs/lib/application/runtime/console/storage.js');
 const { setDirectSend } = await import('../../alemonjs/lib/application/runtime/cbp/processor/transport.js');
 const { actionRequestResolves, actionRequestTimeouts } = await import('../../alemonjs/lib/application/runtime/cbp/processor/request-registry.js');
@@ -52,7 +52,7 @@ try {
           actionRequestTimeouts.delete(envelope.id);
           actionRequestResolves.get(envelope.id)?.(results);
           actionRequestResolves.delete(envelope.id);
-          reply.resolve(results);
+          if (envelope.payload.action === 'message.send') reply.resolve(results);
         })
         .catch(reply.reject)
     );
@@ -95,6 +95,31 @@ try {
 
   const event = { UserId: 'sender', UserName: '小柠檬' };
   const target = { scope: 'c2c', targetId: 'sender' };
+  const [message] = useMessage({ ...event, Target: target, BotId: 'test', Platform: 'qq-bot' });
+  const material = {
+    kind: 'media-resource',
+    type: 'image',
+    usage: 'markdown',
+    id: 'picture',
+    reference: 'qqbot-media://image/v1/c2c',
+    owner: { platform: 'qq-bot', botId: 'test' }
+  };
+  const resourceBubble = Format.create()
+    .addMention('sender')
+    .addImage(material)
+    .addButtonGroup(Format.createButtonGroup().addRow().addButton('帮助', '/帮助', { type: 'command' }));
+  const before = requests.length;
+  const [converted] = await message.send({ format: resourceBubble, replyId: 'private-inbound' });
+  assert.equal(converted.code, 2000);
+  assert.equal(converted.delivery.actual, 'markdown');
+  assert.equal(requests.length, before + 1);
+  const posted = requests.at(-1);
+  assert.equal(posted.path, '/v2/users/sender/messages');
+  assert.equal(posted.body.msg_id, 'private-inbound');
+  assert.equal(posted.body.msg_type, 2);
+  assert.equal(posted.body.keyboard.content.rows[0].buttons[0].action.data, '/帮助');
+  assert(posted.body.markdown.content.includes('@小柠檬'));
+  assert(posted.body.markdown.content.includes(material.reference));
   const content = { markdown: { content: '<qqbot-at-user id="sender" />帮助' } };
   await adapter.onAction({ action: 'message.send', payload: { target, event, params: { content } } }, results => {
     assert.equal(results[0].code, 2000);

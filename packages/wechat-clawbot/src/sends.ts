@@ -138,6 +138,12 @@ export const formatToItemList = async (val: any[], toUserId: string, client: WeC
         }
         break;
 
+      case 'BT.group':
+      case 'ButtonGroup': {
+        const labels = item.value.map(row => row.value.map(button => '[' + button.value + ']').join(' ')).join('\n');
+        if (labels) itemList.push({ type: 1, text_item: { text: labels } });
+        break;
+      }
       case 'Markdown':
         if (typeof item.value === 'string') {
           itemList.push({ type: 1, text_item: { text: item.value } });

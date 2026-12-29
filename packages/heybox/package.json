@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/heybox",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "heybox social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",

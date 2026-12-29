@@ -1,5 +1,5 @@
 import { Media, validateMediaSource } from '../media.js';
-import type { MediaSourceInput, MediaUsage, MediaResource } from '../../types/media-resource.js';
+import type { MediaCapabilities, MediaQuota, MediaSourceInput, MediaUsage, MediaResource } from '../../types/media-resource.js';
 import { translate } from '../../common/i18n.js';
 import type { ActionContext, MessagingActionMap, MediaReceipt, MessageDelivery } from '../../types';
 import { createActionCaller, resolveActionContext, resolveActionTarget } from './action-context';
@@ -172,6 +172,12 @@ export const useMedia = (event?: ActionContext) => {
     list: (params: MessagingActionMap['media.resource.list'][0]) => call('media.resource.list', params),
     delete: (resource: MediaResource) => call('media.resource.delete', { resource }),
     capabilities: () => call('media.resource.capabilities', {}),
+    /** Fetch one page for its authoritative total. Missing limits never imply unlimited capacity. */
+    async quota({ usage }: { usage: MediaUsage }): Promise<Result<MediaQuota>> {
+      const capabilities = await call('media.resource.capabilities', {});
+      if (capabilities.code !== ResultCode.Ok) return { ...capabilities, data: null };
+      return queryMediaQuota(call, capabilities.data, usage);
+    },
     prepare: (params: MessagingActionMap['media.prepare'][0]) => call('media.prepare', params),
     finishPart: (params: MessagingActionMap['media.part.finish'][0]) => call('media.part.finish', params),
     complete: (params: MessagingActionMap['media.complete'][0]) => call('media.complete', params),
@@ -183,3 +189,19 @@ export const useMedia = (event?: ActionContext) => {
 
   return [media] as const;
 };
+
+export async function queryMediaQuota(
+  call: ReturnType<typeof createActionCaller>,
+  capabilities: MediaCapabilities,
+  usage: MediaUsage
+): Promise<Result<MediaQuota>> {
+  const spec = capabilities?.usages?.[usage];
+  if (!spec?.list) return createResult(ResultCode.Warn, 'Platform cannot query this resource quota', null);
+  const result = await call('media.resource.list', { usage });
+  if (result.code !== ResultCode.Ok) return { ...result, data: null };
+  const count = (n?: number) => (Number.isSafeInteger(n) && n >= 0 ? n : undefined);
+  const used = count(result.data?.Total);
+  const limit = count(spec.maxItems);
+  const remaining = used !== undefined && limit !== undefined ? Math.max(0, limit - used) : undefined;
+  return { code: ResultCode.Ok, message: 'media.quota', data: { limit, used, remaining, scope: spec.scope, checkedAt: Date.now() } };
+}

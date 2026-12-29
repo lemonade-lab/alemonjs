@@ -27,16 +27,18 @@ const main = () => {
     }
     const [IsMaster, UserKey] = getMaster(UserId);
     const isGroup = body.chattype === 'group' && body.chatid;
-    const builder = FormatEvent.create(isGroup ? 'message.create' : 'private.message.create')
+    const source = isGroup
+      ? FormatEvent.create('message.create')
+          .addGuild({ GuildId: String(body.chatid), SpaceId: String(body.chatid) })
+          .addChannel({ ChannelId: String(body.chatid) })
+      : FormatEvent.create('private.message.create');
+    const builder = source
       .addPlatform({ Platform: platform, value: frame, BotId: String(body.aibotid ?? config.bot_id), IsPrivate: !isGroup, IsAtMe: false })
       .addUser({ UserId, UserKey, UserName: body?.from?.name, IsMaster, IsBot: false })
       .addMessage({ MessageId: String(body.msgid), ReplyId: body?.quote?.msgid ? String(body.quote.msgid) : undefined })
       .addText({ MessageText: text })
       .addOpen({ OpenId: String(body.chatid ?? UserId) });
 
-    if (isGroup) {
-      builder.addGuild({ GuildId: String(body.chatid), SpaceId: String(body.chatid) }).addChannel({ ChannelId: String(body.chatid) });
-    }
     if (media?.length) {
       builder.addMedia({ MessageMedia: media });
     }

@@ -5,7 +5,7 @@ import type { DataEnums, DataMarkDown } from 'alemonjs';
 export const formatBubbleContent = (items: DataEnums[], hideUnsupported?: boolean | number): string => {
   return items
     .map(item => {
-      if (item.type === 'Markdown' || item.type === 'BT.group') {
+      if (item.type === 'Markdown' || item.type === 'BT.group' || item.type === 'ButtonGroup') {
         return buildBubbleMdContent([item]);
       }
       if (item.type === 'Text') {
@@ -245,7 +245,7 @@ export const buildBubbleMdContent = (mdAndButtons: DataEnums[]): string => {
           }
         });
         contentMd += joinMarkdownParts(md, parts);
-      } else if (item.type === 'BT.group' && item.value.length > 0 && typeof item.value !== 'string') {
+      } else if ((item.type === 'BT.group' || item.type === 'ButtonGroup') && item.value.length > 0 && typeof item.value !== 'string') {
         contentMd += `<box  classWind="mt-2" variant="borderless" >${item.value
           ?.map(row => {
             const val = row.value;

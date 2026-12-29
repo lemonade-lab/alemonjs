@@ -7,7 +7,9 @@ import { getBubbleConfig } from './config';
 type Client = typeof BubbleClient.prototype;
 
 const ImageURLToBuffer = async (url: string) => {
-  const arrayBuffer = await fetch(url).then(res => res.arrayBuffer());
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Bubble 图片下载失败');
+  const arrayBuffer = await response.arrayBuffer();
 
   return Buffer.from(arrayBuffer);
 };
@@ -41,14 +43,9 @@ export const sendToRoom = async (
     }
 
     if (images.length > 0) {
-      let bufferData = null;
-
-      for (let i = 0; i < images.length; i++) {
-        if (bufferData) {
-          break;
-        }
-        const item = images[i];
-
+      const attachments = [];
+      for (const item of images) {
+        let bufferData: Buffer | undefined;
         if (item.type === 'Image') {
           if (Buffer.isBuffer(item.value)) {
             bufferData = item.value;
@@ -70,21 +67,16 @@ export const sendToRoom = async (
         } else if (item.type === 'ImageFile') {
           bufferData = readFileSync(item.value);
         }
+        if (!bufferData?.length) throw new Error('Bubble 图片为空');
+        const uploadRes = await client.uploadFile(bufferData, undefined, { channelId, threadId, messageId });
+        if (!uploadRes?.data?.file) return [createResult(ResultCode.Fail, '文件上传失败：未返回文件信息', uploadRes)];
+        attachments.push(uploadRes.data.file);
       }
-
-      const uploadRes = await client.uploadFile(bufferData, undefined, { channelId, threadId, messageId: messageId });
-
-      const fileAttachment = uploadRes?.data?.file;
-
-      if (!fileAttachment) {
-        return [createResult(ResultCode.Ok, '文件上传失败：未返回文件信息', uploadRes)];
-      }
-
       if (channelId) {
         const res = await client.sendMessage(channelId, {
           content: finalContent,
           type: 'image',
-          attachments: [fileAttachment]
+          attachments
         });
 
         return [createResult(ResultCode.Ok, '完成', res)];
@@ -94,7 +86,7 @@ export const sendToRoom = async (
         const res = await client.sendDm(threadId, {
           content: finalContent,
           type: 'image',
-          attachments: [fileAttachment]
+          attachments
         });
 
         return [createResult(ResultCode.Ok, '完成', res)];

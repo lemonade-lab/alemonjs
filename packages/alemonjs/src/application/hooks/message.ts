@@ -1,5 +1,5 @@
-import { prepareMessageMedia, MediaPreparationError, hasStructuredMedia } from '../media.js';
-import type { MediaSendResult, MediaResource } from '../../types/media-resource.js';
+import { keyboardRecovery, inspectMessageMedia, prepareMessageMedia, MediaPreparationError, needsMediaPreparation } from '../media.js';
+import type { DeliveryStrategy, MediaSendResult, MediaResource } from '../../types/media-resource.js';
 import { translate } from '../../common/i18n.js';
 import { runtimeScope, trackRuntimeTask } from '../../common/runtime-scope.js';
 import { runWithTyping, type TypingOptions } from '../typing.js';
@@ -34,7 +34,12 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
   /**
    * 消息参数类型
    */
-  type MessageParams = MessageDelivery & { format?: Format | DataEnums[]; content?: OutgoingMessage };
+  type MessageParams = MessageDelivery & {
+    /** Format delivery only. Omit for automatic lossless conversion. */
+    strategy?: DeliveryStrategy;
+    format?: Format | DataEnums[];
+    content?: OutgoingMessage;
+  };
 
   /**
    * 将 format 参数解析为 DataEnums[]
@@ -52,7 +57,7 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
    * @param val
    * @returns
    */
-  const sendRaw = async (val: DataEnums[], replyId?: string, options?: MessageDelivery): Promise<MediaSendResult[]> => {
+  const sendRaw = async (val: DataEnums[], replyId?: string, options?: MessageDelivery & { strategy?: DeliveryStrategy }): Promise<MediaSendResult[]> => {
     if (!val || val.length === 0) {
       return [createResult(ResultCode.FailParams, translate('result.invalid.val.val.must.be.a.non.empty.array'), null)];
     }
@@ -60,26 +65,42 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
     let resources: MediaResource[] = [];
 
     try {
-      const prepared = hasStructuredMedia(val)
-        ? await prepareMessageMedia(val, valueEvent, options?.target ?? resolveActionTarget(valueEvent))
-        : { format: val, resources: [] };
+      let prepared =
+        needsMediaPreparation(val, valueEvent.Platform) || options?.strategy !== undefined
+          ? await prepareMessageMedia(val, valueEvent, options?.target ?? resolveActionTarget(valueEvent), options?.strategy)
+          : { format: val, resources: [], delivery: undefined };
 
       resources = prepared.resources;
-      const result = await sendAction({
-        action: 'message.send',
-        payload: {
-          event: valueEvent,
-          BotId: options?.target?.BotId ?? valueEvent.BotId,
-          target: options?.target ?? resolveActionTarget(valueEvent),
-          params: {
-            ...options,
-            format: prepared.format,
-            replyId
+      const { strategy: _strategy, ...deliveryOptions } = options ?? {};
+      const submit = (format: DataEnums[]) =>
+        sendAction({
+          action: 'message.send',
+          payload: {
+            event: valueEvent,
+            BotId: options?.target?.BotId ?? valueEvent.BotId,
+            target: options?.target ?? resolveActionTarget(valueEvent),
+            params: {
+              ...deliveryOptions,
+              format,
+              replyId
+            }
           }
-        }
-      });
+        });
+      let result = await submit(prepared.format);
+      const retry = await keyboardRecovery(result, prepared, valueEvent, options?.target ?? resolveActionTarget(valueEvent), options?.strategy);
+      if (retry) {
+        prepared = retry;
+        resources = retry.resources;
+        result = await submit(retry.format);
+      }
       const results: MediaSendResult[] = (Array.isArray(result) ? result : [result]).map(item =>
-        prepared.resources.length ? { ...item, media: { stage: 'send', resources: prepared.resources } } : item
+        prepared.delivery
+          ? {
+              ...item,
+              delivery: prepared.delivery,
+              ...(prepared.resources.length && { media: { stage: 'send', ...(item as MediaSendResult).media, resources: prepared.resources } })
+            }
+          : item
       );
 
       if (!results.length && resources.length) {
@@ -101,7 +122,12 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
     } catch (error) {
       markEventSendFailure(error, traceEvent);
       if (error instanceof MediaPreparationError) {
-        return [{ ...createResult(ResultCode.Fail, error.message, null), media: { stage: 'prepare', resources: error.resources, failure: error.failure } }];
+        return [
+          {
+            ...createResult(ResultCode.Fail, error.message, null),
+            media: { stage: 'prepare', reason: error.reason, resources: error.resources, failure: error.failure }
+          }
+        ];
       }
       if (resources.length) {
         return [
@@ -113,6 +139,15 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
   };
 
   const lightweight = {
+    /** Inspect a Format without uploading resources or sending messages. */
+    inspect(format: Format | DataEnums[], options: Pick<MessageParams, 'strategy' | 'target'> = {}) {
+      return inspectMessageMedia(
+        format instanceof Format ? format.value : format,
+        valueEvent,
+        options.target ?? resolveActionTarget(valueEvent),
+        options.strategy
+      );
+    },
     /** Explicitly reply to the author of a group message in a private conversation. */
     replyPrivately(params: Omit<MessageParams, 'target' | 'replyId' | 'eventId' | 'wakeup'>): Promise<MediaSendResult[]> {
       const source: ActionContext = valueEvent;

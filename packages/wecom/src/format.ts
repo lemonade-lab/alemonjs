@@ -21,6 +21,8 @@ export const dataToWecomMessage = (format: DataEnums[] = [], hideUnsupported?: b
       parts.push(`${item.value} (${url})`);
     } else if (item.type === 'Mention') {
       parts.push(item.value === 'all' || item.value === 'everyone' ? '@所有人' : `@${item.value}`);
+    } else if (!hideUnsupported && (item.type === 'ButtonGroup' || item.type === 'BT.group')) {
+      parts.push(item.value.map(row => row.value.map(button => '[' + button.value + ']').join(' ')).join('\n'));
     } else if (!hideUnsupported) {
       parts.push(`[${item.type}]`);
     }

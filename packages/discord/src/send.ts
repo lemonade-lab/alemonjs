@@ -11,7 +11,9 @@ const SELECT_DUP_PREFIX = '__alemon_dup__:';
 const encodeDuplicateSelectValue = (value: string, index: number) => `${SELECT_DUP_PREFIX}${index}:${value}`;
 
 const fetchImageBuffer = async (url: string) => {
-  const arrayBuffer = await fetch(url).then(res => res.arrayBuffer());
+  const response = await fetch(url);
+  if (!response.ok) throw new Error('Discord 图片下载失败');
+  const arrayBuffer = await response.arrayBuffer();
 
   return Buffer.from(arrayBuffer);
 };
@@ -22,8 +24,9 @@ const createButtonsData = (rows: DataButtonRow[]) => {
     components: row.value.map(button => ({
       type: 2,
       // 在 标注仅 onlyInteraction 的时候插入前缀。
-      custom_id: button.options?.notAutoConfirmation ? `notAutoConfirmation:${button.options.data}` : button.options?.data ?? '',
-      style: 1,
+      ...(button.options?.type === 'link'
+        ? { style: 5, url: button.options.data }
+        : { style: 1, custom_id: button.options?.notAutoConfirmation ? `notAutoConfirmation:${button.options.data}` : button.options?.data ?? button.value }),
       label: button.value
     }))
   }));
@@ -190,29 +193,16 @@ export const sendchannel = async (client: Client, param: { channel_id: string },
 
     // 发送图片（multipart）：图片 + content/components/embeds 可共存
     if (images.length > 0) {
-      let bufferData: Buffer | null = null;
-
-      for (const img of images) {
-        bufferData = await resolveImageBuffer(img);
-        if (bufferData) {
-          break;
-        }
+      if (images.length > 10) throw new Error('Discord 每条消息最多 10 个附件');
+      const buffers: Buffer[] = [];
+      for (const image of images) {
+        const buffer = await resolveImageBuffer(image);
+        if (!buffer?.length) throw new Error('Discord 图片为空');
+        buffers.push(buffer);
       }
-
-      // 图片以附件形式发送；若存在 embeds 且未显式指定 image.url，则让第一个 embed 引用该附件
-      if (bufferData) {
-        payload.attachments = [{ id: 0, filename: 'image.png' }];
-
-        if (hasEmbeds) {
-          const firstEmbed = payload.embeds[0];
-
-          if (firstEmbed && !firstEmbed.image) {
-            firstEmbed.image = { url: 'attachment://image.png' };
-          }
-        }
-      }
-
-      const res = await client.channelsMessagesForm(channelId, payload, bufferData ?? undefined);
+      payload.attachments = buffers.map((_, id) => ({ id, filename: id === 0 ? 'image.png' : `image-${id}.png` }));
+      if (hasEmbeds && !payload.embeds[0].image) payload.embeds[0].image = { url: 'attachment://image.png' };
+      const res = await client.channelsMessagesForm(channelId, payload, buffers.length === 1 ? buffers[0] : buffers);
 
       return [createResult(ResultCode.Ok, '完成', res)];
     }

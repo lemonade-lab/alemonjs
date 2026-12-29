@@ -1,5 +1,6 @@
 import type { AxiosInstance, AxiosRequestConfig } from 'axios';
 import { logger } from 'alemonjs';
+import { debugSend } from './debug-send.js';
 
 /** Log an allowlist of diagnostics. Axios config/request objects may contain
  * credentials, signed URLs, message bodies, buffers and circular references. */
@@ -27,18 +28,40 @@ const loggerError = (err: any) => {
   });
 };
 
+// Preserve HTTP evidence without adding fields to public QQ errors.
+const responses = new WeakMap<object, { status?: number; keyboard: boolean }>();
+export const responseStatus = (error: any): number | undefined => responses.get(error)?.status;
+
 /** Preserve native platform failure payloads for existing SDK and Action callers. */
 export const createAxiosInstance = async (service: AxiosInstance, options: AxiosRequestConfig): Promise<any> => {
+  const debug = debugSend(service, options);
+  let received = false;
+
   try {
-    const res = await service(options);
+    const res = await service(debug?.options ?? options);
+
+    received = true;
+    debug?.report(res);
 
     if (res?.data?.err_code && Number(res.data.err_code) !== 0) {
       throw res.data;
     }
+
     return res?.data ?? {};
   } catch (err) {
+    if (!received) {
+      debug?.report(err?.response, err);
+    }
     loggerError(err);
-    throw err?.response?.data ?? err;
+    const body = err?.response?.data;
+    const failure = body ?? err;
+    if (failure && typeof failure === 'object') {
+      responses.set(failure, {
+        status: err?.response?.status,
+        keyboard: Boolean(options.data?.keyboard && options.method?.toLowerCase() === 'post' && options.url?.endsWith('/messages'))
+      });
+    }
+    throw failure;
   }
 };
 
@@ -86,6 +109,10 @@ export async function requestQQ<T>(send: () => Promise<T>, refresh?: () => Promi
       if (code === 40011027 && refresh && !refreshed) {
         refreshed = true;
         await refresh();
+      } else if (responses.get(error)?.keyboard) {
+        // Refreshing an explicitly rejected credential is safe. A server failure
+        // after submitting a keyboard does not establish non-delivery.
+        throw error;
       } else if (Number.isInteger(code) && code >= 50000000 && code <= 59999999) {
         await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt + Math.random() * 250));
       } else {

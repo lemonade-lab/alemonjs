@@ -40,9 +40,88 @@ Media.image({ data: base64Text, name: 'chart.png' });
 | `Media.image(...)` | URL、路径或 Base64 来源描述                             | 可以重新处理，前提是来源仍可访问         |
 | `MediaResource`    | 已上传资源，包含 owner、usage、reference 和可选目标范围 | 必须匹配归属和用途；不自动跨平台重新上传 |
 
-普通图片位置使用 `usage: 'message'`；Markdown 中使用 `usage: 'markdown'`。QQ 两者是不同协议，普通资源不能直接塞进 Markdown，反之亦然。需要两种用途时，复用原始来源分别准备。
+`usage` 描述已上传资源的原生用途。普通图片使用 `message`，Markdown 素材使用 `markdown`。请直接传入资源对象，保留归属信息。QQ Bot 群聊和私聊可以把普通图片位置的 Markdown 素材转换为内嵌图片，复用原引用。反方向无法从普通资源的 `file_info` 推导出公网 URL。
 
 发送前会检查整条结构化消息中的资源归属和用途，包括嵌套引用块。已知资源属于另一个平台、机器人或会话时，准备阶段即失败，不先上传其他图片再发现冲突。
+
+## 默认发送与可选策略
+
+已有两种调用方式均可继续使用。假设 `resource` 是同一个机器人已上传的 Markdown 图片。
+
+```ts
+const [message] = useMessage(event);
+const format = Format.create().addText('帮助').addImage(resource);
+const [result] = await message.send(format.value);
+console.log(result.code, result.delivery?.actual, result.media?.reason);
+```
+
+下面是另一种调用方式。仅在需要预判或指定策略时使用，避免重复发送。
+
+```ts
+const plan = await message.inspect(format, { strategy: 'strict' });
+if (plan.supported === true) {
+  await message.send({ format, replyId: event.MessageId, strategy: 'strict' });
+}
+```
+
+| 策略           | 图片用途不匹配时的行为                                                                       |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `auto`（默认） | 适配器声明支持时等效转换，不能保留内容时返回失败                                             |
+| `strict`       | 拒绝改变图片用途，保留原消息类型                                                             |
+| `fallback`     | 在等效转换之外，允许把一张 Markdown 图片和简单说明转换为普通图片附文，可能失去样式和显示尺寸 |
+
+策略作用于 Format 组合检查和图片准备。原始 `content` 及 Markdown 源码不会被解析重排。降级要求原图来源或同会话的普通资源可用。不会拆分多图、删除按钮、删除其他素材或在投递结果不确定时重发。遇到素材额度不足，默认返回 `MEDIA_QUOTA_EXCEEDED`。需要保留 Markdown 排版时可使用公网 URL。QQ Bot 声明支持公网引用后，`md.addImage(Media.image({url}))` 和 `md.addImage(url)` 均直接嵌入，显式 `media.upload({type:'image', usage:'markdown', url})` 仍会上传。
+
+## 组合能力和按钮组
+
+[查看其他 29 个平台的图片与按钮组合支持情况](./adapter-combinations.md)
+
+```ts
+const keys = Format.createButtonGroup().addButton('菜单', '/菜单');
+const bubble = Format.create().addImage(image).addButtonGroup(keys);
+const check = await message.inspect(bubble);
+if (check.supported !== false) await message.send(bubble.value);
+```
+
+`media.capabilities()` 返回的 `data.combinations` 为可选字段。缺少声明时沿用旧适配器行为。检查不会上传文件，`supported` 只反映本地已知限制，无法保证账号线上权限。
+
+- `image.buttonGroup` 指普通图片能否直接配键盘。值为 `false` 时，需要目标支持 `markdown.buttonGroup` 和图片转换。公网 URL 可直接引用，本地图片按素材准备，普通文件凭据不能反向转换。
+- `text / audio / video / attachment` 的 `buttonGroup` 表示相应类型能否搭配按钮。附件的 `markdown` 表示能否保留 Markdown 正文。无法完整发送的组合会在准备阶段失败。
+- `buttonGroup.maxRows` 限制合并后的总行数，`maxColumns` 限制每行按钮数。`select.asText`、`embed.asText`、`buttonGroup.asText` 表示按平台设置显示文字，`strict` 会拒绝这种转换。
+- `fallback` 仅在普通图片也能携带原按钮时允许降级。素材不足时不会删除按钮、静默丢图或重发已提交的消息。
+
+QQ Bot 会根据实际发送结果更新组合能力，无需手动切换模式。初次发送按原生组合处理。只有适配器确认原消息因按钮组合被拒，且新计划能保留内容和按钮时，才会自动改为 Markdown 发送一次。`strict` 禁止转换。当前限制按客户端、群聊或私聊、正文类型在内存保存 30 分钟，过期后下次发送重新判断。超时、断连和通用错误不会触发该机制。
+
+## 读取限制和预判
+
+```ts
+const [media] = useMedia(event);
+const caps = await media.capabilities();
+const spec = caps.data?.usages?.markdown;
+if (spec?.list) {
+  const quota = await media.quota({ usage: 'markdown' });
+  if (quota.code === ResultCode.Ok) console.log(quota.data.remaining);
+}
+const inspection = await useMessage(event)[0].inspect(format.value);
+console.log(inspection.estimated.quotaCost, inspection.warnings);
+```
+
+| 字段                      | 解释                                                                           |
+| ------------------------- | ------------------------------------------------------------------------------ |
+| `upload / list / delete`  | 能否上传、查询和删除                                                           |
+| `available / externalUrl` | 当前是否允许该用途、能否直接引用公网图片                                       |
+| `scope`                   | `bot` 绑定机器人，`conversation` 绑定会话                                      |
+| `compatibleWith`          | 该类资源可尝试放入的其他位置，还需要检查同一消息中的其他节点                   |
+| `mixedAttachments`        | 能否与独立附件混发                                                             |
+| `maxBytes / formats`      | 每张上传图片的字节上限、允许的扩展名                                           |
+| `maxAttachments`          | 单条消息可携带的独立附件数量，与素材库总量分开计算                             |
+| `maxItems`                | 当前作用域的素材总量上限                                                       |
+| `expiration`              | `mode` 为固定、滑动或未知，`windowSeconds` 单位为秒，`expiresAt` 为 Unix 毫秒  |
+| `quota().data`            | `limit` 上限、`used` 已用、`remaining` 剩余、`checkedAt` 查询时间（Unix 毫秒） |
+
+未声明的限制为未知，零仍然是有效数值。额度查询使用平台返回的总数，不用当前页长度推断。预判仅查询能力和检查消息，不读文件、不下载、不上传、不投递。`supported` 为 `null` 表示能力未知。预估上传量和名额成本按未命中缓存计算。平台可能在预判后改变额度或拒绝图片。
+
+发送时可读 `delivery` 的 `requested / actual`、`converted / degraded`、`uploaded / reused`。未确认的字段可省略。失败时检查 `media.stage` 和 `media.reason`。常见原因包括 `MEDIA_TOO_LARGE`、`MEDIA_FORMAT_UNSUPPORTED`、`MEDIA_QUOTA_EXCEEDED`、`MEDIA_EXPIRED`、`MEDIA_SCOPE_MISMATCH`、`MEDIA_USAGE_UNSUPPORTED`、`MESSAGE_COMBINATION_UNSUPPORTED`、`MESSAGE_CONVERSION_FAILED`。原有 `code` 判断方式保留。
 
 ## 显式提前上传与素材管理
 
@@ -74,7 +153,7 @@ QQ Markdown 素材属于机器人，提前上传、查询、删除不要求群�
 
 通用核心不识别 QQ 私有协议。它根据图片位置发送 `media.resource.resolve`，适配器返回标准资源引用；普通图片来源可直接转换为现有图片字符串来源，沿用已接入平台的发送逻辑。
 
-当前 QQ 适配器完整实现图片资源的 message/markdown 两种用途，以及 Markdown 素材查询和删除。其他适配器尚未接入新的 Markdown 素材 Action 时，会返回准备失败，不自动把嵌入图片降级成占位文字或拆成另一条消息。
+当前 QQ 适配器完整实现图片资源的 message/markdown 两种用途，以及 Markdown 素材查询和删除。声明 `combinations.portable` 的适配器可在素材解析前将结构化 Markdown 图片转换为原生附件或公开链接。`native` 列出原生附件种类，`markdownImageUrl` 表示可把图片网址写入 Markdown。这些能力不代表支持素材库的上传、查询和删除。详见[平台组合表](./adapter-combinations.md)。
 
 旧的 `addImage(string)`、`addImage(Buffer)` 和 Markdown 图片 URL 字符串保持原有行为。原始 Markdown 字符串不会被框架扫描并偷偷上传；管理资源应通过结构化图片节点传入。
 
@@ -110,7 +189,7 @@ result.media?.resources; // 已经完成准备、可供后续复用的资源
 result.media?.failure; // 准备/请求异常的原始失败信息（有时存在）
 ```
 
-准备失败时不发送半条消息；此前成功的资源仍随结果返回。发送失败时也保留资源，重试可以直接使用它们，或由 QQ 缓存复用原始来源；框架不会自动重发消息，以免重复投递。没有新资源的旧发送结果保持原有结构。
+准备失败时不发送半条消息；此前成功的资源仍随结果返回。发送失败时也保留资源，重试可以直接使用它们，或由 QQ 缓存复用原始来源；框架不会重发可能已经投递的消息。没有新资源的旧发送结果保持原有结构。
 
 ## 验证
 
@@ -122,3 +201,9 @@ yarn workspace @alemonjs/qq-bot test:channel
 ```
 
 新增测试覆盖公开类型、纯构造、嵌套解析、归属与用途校验、旧字符串引用块、失败阶段与资源保留；QQ 测试使用真实本地 HTTP 验证 API/二进制请求、哈希与 MIME/ETag、鉴权隔离、配额失败、并发复用及删除。不使用真实 QQ 凭证，尚未完成官方在线验收。
+
+## 多图和失效引用
+
+QQ Bot 的群聊和私聊每条富媒体消息只发送一个独立附件。插件一次传入多个独立附件会收到 `MESSAGE_COMBINATION_UNSUPPORTED`，请自行分条发送。控制台按积木顺序拆分并在气泡预览里显示实际条数。多张内嵌 Markdown 图片使用另一套规则。
+
+平台明确报告单个 Markdown 素材引用失效时，QQ 适配器会移除对应的本地缓存。已发出的请求不会自动重试。下次使用原始图片来源可以重新准备素材，仅持有失效引用时需要重新提供来源。

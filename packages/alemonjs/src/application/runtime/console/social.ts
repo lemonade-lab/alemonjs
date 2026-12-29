@@ -1,3 +1,6 @@
+import { queryMediaQuota } from '../../hooks/media.js';
+import { createActionCaller } from '../../hooks/action-context.js';
+import { estimateMaterials } from '../../media-plan.js';
 import { invalidMention } from './bubbles.js';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
@@ -121,28 +124,49 @@ function rows(result: any, groups: boolean) {
 }
 const reading = ['groups', 'members', 'friends'];
 
+async function discoverAccounts() {
+  const statuses = await sendAction({ action: 'connection.status', payload: {} }).catch(() => []);
+
+  for (const r of statuses) {
+    if (r.code !== ResultCode.Ok) {
+      continue;
+    }
+    if (Array.isArray(r.data?.bots)) {
+      for (const b of r.data.bots) {
+        remember(r.data.Platform, b.BotId, b.state, b.reconnectAttempts);
+      }
+    } else if (r.data?.selfId && r.data?.apiBaseUrl) {
+      remember('milky', String(r.data.selfId), r.data.state);
+    }
+  }
+}
+
 export async function social(input: Record<string, any>) {
   const { op, bot, group = '', user = '', value } = input;
 
   if (op === 'bots') {
     if (!bots.size || input.refresh) {
-      const statuses = await sendAction({ action: 'connection.status', payload: {} }).catch(() => []);
-
-      for (const r of statuses) {
-        if (r.code !== ResultCode.Ok) {
-          continue;
-        }
-        if (Array.isArray(r.data?.bots)) {
-          for (const b of r.data.bots) {
-            remember(r.data.Platform, b.BotId, b.state, b.reconnectAttempts);
-          }
-        } else if (r.data?.selfId && r.data?.apiBaseUrl) {
-          remember('milky', String(r.data.selfId), r.data.state);
-        }
-      }
+      await discoverAccounts();
     }
 
     return [...bots].map(([key, b]) => ({ ...b, key }));
+  }
+  if (op === 'mediaInfo') {
+    const { platform, uploads } = input;
+    check(typeof platform === 'string' && Number.isSafeInteger(uploads) && uploads >= 0 && uploads <= 48, '无效的图片预判参数');
+    if (input.refresh === true || ![...bots.values()].some(b => b.Platform === platform)) await discoverAccounts();
+    const accounts = [...bots]
+      .filter(([, b]) => b.Platform === platform && !['offline', 'stopped'].includes(b.state))
+      .map(([key, b]) => ({ key, id: b.BotId }));
+    const selected = bot ? accounts.find(b => b.key === bot) : accounts.length === 1 ? accounts[0] : undefined;
+    if (!selected) return { accounts };
+    const call = createActionCaller({ Platform: platform, BotId: selected.id });
+    const caps = await call('media.resource.capabilities', {});
+    const spec = caps.code === ResultCode.Ok && caps.data?.usages?.markdown;
+    if (!spec) return { accounts, bot: selected.key };
+    const estimated = estimateMaterials(uploads, spec);
+    const quota = uploads && spec.list && spec.available !== false ? await queryMediaQuota(call, caps.data, 'markdown') : undefined;
+    return { accounts, bot: selected.key, available: spec.available, estimated, quota: quota?.code === ResultCode.Ok ? quota.data : undefined };
   }
   const account = bots.get(bot);
 

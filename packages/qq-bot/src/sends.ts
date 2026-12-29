@@ -1,3 +1,6 @@
+import { KeyboardRejected, nativeKeyboard, submitKeyboard } from './keyboard-capabilities.js';
+import { materialReason } from './materials.js';
+import { qqFailure } from './sdk/instance.js';
 import { promptsFor } from './sdk/suggestions';
 import type { MessageDelivery } from 'alemonjs';
 import { readFileSync } from 'fs';
@@ -14,8 +17,8 @@ type Client = typeof QQBotAPI.prototype;
 // ==================== 数据构造器 ====================
 
 /** QQ Bot 平台按钮限制：最多 5 行，每行最多 5 个按钮 */
-const MAX_BUTTON_ROWS = 5;
-const MAX_BUTTONS_PER_ROW = 5;
+export const MAX_BUTTON_ROWS = 5;
+export const MAX_BUTTONS_PER_ROW = 5;
 
 /**
  * QQ-Bot 按钮样式（render_data.style）：
@@ -215,52 +218,16 @@ const formatMention = (item: DataMention, mode: MentionMode): string => {
 
 /** 从消息数据中提取文本内容 */
 const extractContent = (val: DataEnums[], mode: MentionMode): string => {
-  // 原生支持的类型集合
-  const nativeTypes = new Set([
-    'Mention',
-    'Text',
-    'Link',
-    'Image',
-    'ImageFile',
-    'ImageURL',
-    'Audio',
-    'Video',
-    'Attachment',
-    'Markdown',
-    'MarkdownOriginal',
-    'BT.group',
-    'ButtonTemplate',
-    'Ark.list',
-    'Ark.Card',
-    'Ark.BigCard'
-  ]);
-  // 原生文本
-  const nativeText = val
-    .filter(item => item.type === 'Mention' || item.type === 'Text' || item.type === 'Link')
+  const { hideUnsupported } = getQQBotConfig();
+  return val
     .map(item => {
-      if (item.type === 'Link') {
-        return `[${item.value}](${item?.options?.link})`;
-      }
-      if (item.type === 'Mention') {
-        return formatMention(item, mode);
-      }
-      if (item.type === 'Text') {
-        return item.value;
-      }
-
+      if (item.type === 'Link') return `[${item.value}](${item.options?.link})`;
+      if (item.type === 'Mention') return formatMention(item, mode);
+      if (item.type === 'Text') return item.value;
+      if (item.type === 'Embed' || item.type === 'Select') return dataEnumToText(item, hideUnsupported);
       return '';
     })
     .join('');
-  // 降级处理：将不被原生支持的类型转为文本
-  const config = getQQBotConfig();
-  const hide = config.hideUnsupported;
-  const fallbackText = val
-    .filter(item => !nativeTypes.has(item.type))
-    .map(item => dataEnumToText(item, hide))
-    .filter(Boolean)
-    .join('\n');
-
-  return [nativeText, fallbackText].filter(Boolean).join('\n');
 };
 
 /**
@@ -281,7 +248,8 @@ const buildBaseParams = (tag: string | undefined, messageId: string | undefined,
 /** 构建 Markdown 和按钮参数 */
 const buildMdAndButtonsParams = (val: DataEnums[], context: QQMarkdownContext = 'group'): Record<string, any> | null => {
   const items = (val as any[]).filter(
-    item => item.type === 'Markdown' || item.type === 'MarkdownOriginal' || item.type === 'BT.group' || item.type === 'ButtonTemplate'
+    item =>
+      item.type === 'Markdown' || item.type === 'MarkdownOriginal' || item.type === 'BT.group' || item.type === 'ButtonGroup' || item.type === 'ButtonTemplate'
   );
 
   if (items.length === 0) {
@@ -298,7 +266,7 @@ const buildMdAndButtonsParams = (val: DataEnums[], context: QQMarkdownContext = 
       if (item?.value) {
         params['keyboard'] = { id: item.value };
       }
-    } else if (item.type === 'BT.group' && typeof item?.value !== 'string') {
+    } else if ((item.type === 'BT.group' || item.type === 'ButtonGroup') && typeof item?.value !== 'string') {
       // 键盘级全局配置：小按钮样式 / 原始字段透传
       // （item 类型为 DataEnums 联合，此处按 DataButtonGroup 读取 options）
       const groupOptions = (item as DataButtonGroup)?.options ?? {};
@@ -487,6 +455,7 @@ const stripMediaPlaceholders = (text: string): string =>
 
 /** Open API 通用发送逻辑（群组 / C2C） */
 const sendOpenApiMessage = async (
+  client: Client,
   content: string,
   val: DataEnums[],
   baseParams: Record<string, any>,
@@ -520,6 +489,15 @@ const sendOpenApiMessage = async (
 
   // 富媒体：图片 / 视频 / 音频 / 文件（群聊、单聊支持）
   const media = filterMedia(val);
+  const rows = val.flatMap(item => (item.type === 'BT.group' || item.type === 'ButtonGroup' ? item.value : []));
+  const oversized = !mdToText && (rows.length > MAX_BUTTON_ROWS || rows.some(row => row.value.length > MAX_BUTTONS_PER_ROW));
+  if (media.length > 1 || oversized) {
+    const rejected = {
+      ...createResult(ResultCode.FailParams, oversized ? '按钮组最多 5 行，每行最多 5 个按钮' : 'QQ 每条富媒体消息只能包含一个附件，请分开发送', null),
+      media: { stage: 'prepare', reason: 'MESSAGE_COMBINATION_UNSUPPORTED', resources: [] }
+    };
+    return [rejected];
+  }
 
   if (options?.suggestions !== undefined) {
     if (context !== 'c2c' || media.length) {
@@ -533,17 +511,28 @@ const sendOpenApiMessage = async (
     if (!fileInfo) {
       return [createResult(ResultCode.Fail, '媒体上传失败', null)];
     }
-    // 富媒体消息(msg_type:7)无法携带原生 markdown 模板，始终将 MD/Buttons 降级为文本合入 content
-    // 并移除已作为富媒体发送的占位符（[视频]/[音频]/[附件]）
+    // 富媒体不能携带 Markdown 正文，但可以附加独立的原生键盘。
+    const isKeyboard = (item: { type: string }) => item.type === 'BT.group' || item.type === 'ButtonGroup' || item.type === 'ButtonTemplate';
+    const keyboard = mdToText ? undefined : buildMdAndButtonsParams(val.filter(isKeyboard), context)?.keyboard;
+    const textItems = keyboard ? val.filter(item => !isKeyboard(item)) : val;
     const mediaContent = stripMediaPlaceholders(
-      formatQQContent(val, item => extractContent([item], context === 'group' ? 'group-media' : context), true, config.hideUnsupported)
+      formatQQContent(textItems, item => extractContent([item], context === 'group' ? 'group-media' : context), true, config.hideUnsupported)
     );
-    const res = await sendMessage({
-      content: mediaContent,
-      media: { file_info: fileInfo },
-      msg_type: 7,
-      ...baseParams
-    });
+    const kind = media[0].type;
+    const body = kind === 'Audio' ? 'audio' : kind === 'Video' ? 'video' : kind === 'Attachment' ? 'attachment' : 'image';
+    const res = await submitKeyboard(
+      client,
+      context,
+      body,
+      {
+        ...(mediaContent ? { content: mediaContent } : {}),
+        ...(keyboard ? { keyboard } : {}),
+        media: { file_info: fileInfo },
+        msg_type: 7,
+        ...baseParams
+      },
+      sendMessage
+    );
 
     return [
       createResult(ResultCode.Ok, label, {
@@ -584,6 +573,9 @@ const sendOpenApiMessage = async (
   const mdParams = buildMdAndButtonsParams(val, context);
 
   if (mdParams) {
+    if (mdParams.keyboard && !mdParams.markdown && content && !nativeKeyboard(client, context, 'text')) {
+      mdParams.markdown = { content };
+    }
     // 规则 2：Text 合并进 Markdown — 将 content 合入 markdown.content 使其在消息体中可见
     if (mdParams.markdown?.content) {
       mdParams.markdown.content = formatQQContent(val, item => extractContent([item], context), false, undefined, context);
@@ -591,7 +583,15 @@ const sendOpenApiMessage = async (
     if (mdParams.markdown && options?.forceVerifyImageResource !== undefined) {
       mdParams.markdown.force_verify_image_resource = options.forceVerifyImageResource;
     }
-    const res = await sendMessage({ msg_type: 2, ...mdParams, ...baseParams });
+    const res = await submitKeyboard(
+      client,
+      context,
+      'text',
+      mdParams.keyboard && !mdParams.markdown && content
+        ? { msg_type: 0, content, keyboard: mdParams.keyboard, ...baseParams }
+        : { msg_type: 2, ...mdParams, ...baseParams },
+      sendMessage
+    );
 
     return [
       createResult(ResultCode.Ok, label, {
@@ -760,6 +760,22 @@ const sendGuildMessage = async (
 
 // ==================== 导出函数 ====================
 
+const sendFailure = (error: any) => {
+  if (error instanceof KeyboardRejected) {
+    const media = {
+      stage: 'send',
+      reason: 'MESSAGE_COMBINATION_UNSUPPORTED',
+      resources: [],
+      failure: qqFailure(error.failure),
+      ...(error.body === 'image' || error.body === 'text' ? { rejectedBeforeDelivery: true } : {})
+    };
+    return { ...createResult(ResultCode.Fail, error.message, null), media };
+  }
+  const result = createResult(ResultCode.Fail, error?.response?.data ?? error?.message ?? error, null);
+  const reason = materialReason(error);
+  return reason ? { ...result, media: { stage: 'send', resources: [], reason, failure: qqFailure(error) } } : result;
+};
+
 /**
  * 群组消息
  */
@@ -774,6 +790,7 @@ export const GROUP_AT_MESSAGE_CREATE = async (
 
   try {
     return await sendOpenApiMessage(
+      client,
       content,
       val,
       baseParams,
@@ -784,7 +801,7 @@ export const GROUP_AT_MESSAGE_CREATE = async (
       options
     );
   } catch (err) {
-    return [createResult(ResultCode.Fail, err?.response?.data ?? err?.message ?? err, null)];
+    return [sendFailure(err)];
   }
 };
 
@@ -803,6 +820,7 @@ export const C2C_MESSAGE_CREATE = async (
 
   try {
     return await sendOpenApiMessage(
+      client,
       content,
       prepared,
       baseParams,
@@ -813,7 +831,7 @@ export const C2C_MESSAGE_CREATE = async (
       options
     );
   } catch (err) {
-    return [createResult(ResultCode.Fail, err?.response?.data ?? err?.message ?? err, null)];
+    return [sendFailure(err)];
   }
 };
 

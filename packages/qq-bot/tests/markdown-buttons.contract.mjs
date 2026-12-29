@@ -94,10 +94,36 @@ await GROUP_AT_MESSAGE_CREATE(
     .addButtonGroup(Format.createButtonGroup().addButton('领取', '/reward', { autoEnter: true })).value
 );
 assert.equal(calls.at(-1).body.keyboard.content.rows[0].buttons[0].action.enter, true);
+const upload = async (_id, body) => {
+  assert.equal(body.file_type, 1);
+  assert.equal(body.file_data, Buffer.from('png').toString('base64'));
+  return { file_info: 'uploaded' };
+};
+const mediaClient = { ...client, postRichMediaByGroup: upload, postRichMediaByUser: upload };
+const keys = () => Format.createButtonGroup().addButton('查询', '/query', { autoEnter: true });
+for (const send of [GROUP_AT_MESSAGE_CREATE, C2C_MESSAGE_CREATE]) {
+  for (const [format, type] of [
+    [Format.create().addImage(Buffer.from('png')), 7],
+    [Format.create().addText('选择'), 0],
+    [Format.create().addMarkdown(Format.createMarkdown().addText('选择')), 2]
+  ]) {
+    const result = await send(mediaClient, event, format.addButtonGroup(keys()).value);
+    assert.equal(result[0].code, 2000);
+    const { body } = calls.at(-1);
+    assert.equal(body.msg_type, type);
+    assert.equal(body.keyboard.content.rows[0].buttons[0].action.data, '/query');
+    assert.equal(body.media?.file_info, type === 7 ? 'uploaded' : undefined);
+    assert.equal(body.content ?? '', type === 0 ? '选择' : '');
+    assert.equal(body.markdown?.content?.trim(), type === 2 ? '选择' : undefined);
+  }
+}
 getConfig().saveValue({ 'qq-bot': { markdownToText: true } });
 await C2C_MESSAGE_CREATE(client, event, Format.create().addMarkdown(quote).value);
 assert.doesNotMatch(calls.at(-1).body.content, /qqbot-cmd/);
 assert.match(calls.at(-1).body.content, /领取奖励/);
+await GROUP_AT_MESSAGE_CREATE(mediaClient, event, Format.create().addImage(Buffer.from('png')).addButtonGroup(keys()).value);
+assert.equal(calls.at(-1).body.keyboard, undefined);
+assert.match(calls.at(-1).body.content, /查询/);
 getConfig().dispose();
 rmSync(directory, { recursive: true, force: true });
 console.log(

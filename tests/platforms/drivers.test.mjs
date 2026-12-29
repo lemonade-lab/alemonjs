@@ -77,6 +77,8 @@ test('Slack opens a DM, sends to conversation ID and returns Slack ts', async ()
   assert.equal(r.id, '1.2');
   assert.equal(calls[0].users, 'user');
   assert.equal(calls[1].channel, 'D123');
+  await assert.rejects(d.actions['message.send.user']({...send,params:{format:[...content,{type:'Image',value:'invalid'}]}}), /Media must use/);
+  assert.equal(calls.length,2,'Slack must not send the caption before resolving an invalid image');
   await handlers.message({ event: { user: 'u', channel: 'D123', channel_type: 'im', ts: '1', text: 'hello' } });
   assert.equal(ctx.events[0].private, true);
 });
@@ -130,6 +132,8 @@ test('Matrix sends only to rooms and suppresses initial/backfill timeline replay
     (await d.actions['message.send.target']({ target: { scope: 'direct', targetId: '!room:example' }, params: send.params })).id,
     '$sent'
   );
+  await assert.rejects(async () => d.actions['message.send.target']({target:{scope:'direct',targetId:'!room:example'},params:{format:[...content,{type:'BT.group',value:[]}]}}),/native media/);
+  assert.equal(calls.length,1,'Matrix must validate unsupported controls before posting text');
   const e = {
     getSender: () => '@u:example',
     getContent: () => ({ body: 'hi' }),

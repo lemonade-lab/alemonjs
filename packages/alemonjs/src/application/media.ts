@@ -1,3 +1,5 @@
+import { needsPlan, planMedia } from './media-plan.js';
+import type { DeliveryStrategy, MediaErrorCode, MessageInspection, MediaCapabilities } from '../types/media-resource.js';
 import { cloneDeep } from 'lodash-es';
 import type { MediaImage, MediaImageSource, MediaResource, MediaSourceInput } from '../types/media-resource.js';
 import type { ActionContext, ActionTarget, DataEnums } from '../types/index.js';
@@ -26,6 +28,12 @@ export const Media = {
   }
 };
 
+class InvalidResource extends Error {
+  constructor(message: string, readonly reason: MediaErrorCode = 'MEDIA_SCOPE_MISMATCH') {
+    super(message);
+  }
+}
+
 export const assertMediaOwner = (image: MediaImage, context: ActionContext, target?: ActionTarget) => {
   if (image.type !== 'image' || !['media-source', 'media-resource'].includes(image.kind)) {
     throw new Error('Expected an image source or resource');
@@ -50,15 +58,24 @@ export const assertMediaOwner = (image: MediaImage, context: ActionContext, targ
     throw new Error('Invalid media resource');
   }
   if ((context.Platform && image.owner.platform !== context.Platform) || (botId && image.owner.botId !== botId)) {
-    throw new Error('Media resource belongs to a different platform or bot');
+    throw new InvalidResource('Media resource belongs to a different platform or bot');
   }
-  if (image.target && (image.target.scope !== target?.scope || image.target.targetId !== target.targetId)) {
-    throw new Error('Media resource belongs to a different conversation');
+  if (image.usage !== 'message' && image.usage !== 'markdown') {
+    throw new InvalidResource('Unknown resource usage', 'MEDIA_USAGE_UNSUPPORTED');
+  }
+  if (image.expiration?.mode === 'fixed' && image.expiration.expiresAt !== undefined && image.expiration.expiresAt <= Date.now()) {
+    throw new InvalidResource('Image resource has expired', 'MEDIA_EXPIRED');
+  }
+  if (
+    image.target &&
+    ((image.target.BotId && image.target.BotId !== image.owner.botId) || image.target.scope !== target?.scope || image.target.targetId !== target.targetId)
+  ) {
+    throw new InvalidResource('Media resource belongs to a different conversation');
   }
 };
 
 export class MediaPreparationError extends Error {
-  constructor(message: string, readonly resources: MediaResource[], readonly failure?: unknown) {
+  constructor(message: string, readonly resources: MediaResource[], readonly failure?: unknown, readonly reason: MediaErrorCode = 'MESSAGE_CONVERSION_FAILED') {
     super(message);
   }
 }
@@ -68,12 +85,10 @@ export const hasStructuredMedia = (items: any[]): boolean =>
     item => Boolean(item.media) || ((item.type === 'Markdown' || item.type === 'MD.blockquote') && Array.isArray(item.value) && hasStructuredMedia(item.value))
   );
 
-/** Resolve only structured sources. Legacy strings keep their existing semantics. */
-export const prepareMessageMedia = async (format: DataEnums[], context: ActionContext, target?: ActionTarget) => {
-  // Snapshot synchronously, before the first await or application-side mutation.
-  const snapshot = cloneDeep(format);
-  const resources: MediaResource[] = [];
-  const call = createActionCaller({ ...context, Target: target, BotId: target?.BotId ?? context.BotId });
+// Legacy URL and Buffer nodes can also form unsupported combinations.
+export const needsMediaPreparation = (items: DataEnums[], platform?: string) => hasStructuredMedia(items) || needsPlan(items, platform);
+
+function validateImages(snapshot: DataEnums[], context: ActionContext, target?: ActionTarget) {
   // Validate every ownership boundary before initiating any remote upload.
   const validate = (items: any[]) => {
     for (const item of items) {
@@ -82,15 +97,52 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
           throw new Error('Media sources must be placed in image nodes');
         }
         assertMediaOwner(item.media, context, target);
-        if (item.media.kind === 'media-resource' && item.media.usage !== (item.type === 'MD.image' ? 'markdown' : 'message')) {
-          throw new Error('Media resource was prepared for a different usage; reuse the original source instead');
-        }
       }
       if ((item.type === 'Markdown' || item.type === 'MD.blockquote') && Array.isArray(item.value)) {
         validate(item.value);
       }
     }
   };
+  validate(snapshot);
+}
+
+async function capabilities(call: ReturnType<typeof createActionCaller>) {
+  const result = await call('media.resource.capabilities', {});
+  return result.code === ResultCode.Ok ? result.data : undefined;
+}
+
+/** Read-only: never resolve, fetch or upload a source. */
+export async function inspectMessageMedia(
+  format: DataEnums[],
+  context: ActionContext,
+  target?: ActionTarget,
+  strategy: DeliveryStrategy = 'auto'
+): Promise<MessageInspection> {
+  const snapshot = cloneDeep(format);
+  try {
+    if (!snapshot?.length) throw new InvalidResource('Empty message', 'MESSAGE_CONVERSION_FAILED');
+    validateImages(snapshot, context, target);
+  } catch (error) {
+    const requested = snapshot?.some(item => item.type === 'Markdown' || item.type === 'MarkdownOriginal') ? 'markdown' : 'message';
+    return {
+      strategy,
+      supported: false,
+      plan: { requested, actual: requested, converted: false, degraded: false },
+      estimated: { uploads: 0 },
+      warnings: [{ code: error instanceof InvalidResource ? error.reason : 'MESSAGE_CONVERSION_FAILED', message: error.message }]
+    };
+  }
+  const call = createActionCaller({ ...context, Target: target, BotId: target?.BotId ?? context.BotId });
+  return planMedia(snapshot, strategy, await capabilities(call)).inspection;
+}
+
+export const prepareMessageMedia = async (format: DataEnums[], context: ActionContext, target?: ActionTarget, strategy?: DeliveryStrategy) => {
+  const snapshot = cloneDeep(format);
+  const resources: MediaResource[] = [];
+  const call = createActionCaller({ ...context, Target: target, BotId: target?.BotId ?? context.BotId });
+  let caps: MediaCapabilities | undefined;
+  let reused = false;
+  let uploaded = false;
   const walk = async (items: any[]): Promise<any[]> => {
     const output = [];
 
@@ -114,7 +166,8 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
         const result = await call('media.resource.resolve', { image, usage, target });
 
         if (result.code !== ResultCode.Ok) {
-          throw new MediaPreparationError('This platform could not prepare the image for its placement', resources, result);
+          const reason = (result as { media?: { reason?: MediaErrorCode } }).media?.reason;
+          throw new MediaPreparationError('This platform could not prepare the image for its placement', resources, result, reason);
         }
         const resource = result.data;
 
@@ -122,6 +175,8 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
         if (resource.usage !== usage) {
           throw new Error('Adapter returned a resource for a different usage');
         }
+        if (image.kind === 'media-resource' || (result as { reused?: boolean }).reused) reused = true;
+        else uploaded = true;
         resources.push(resource);
         output.push({ ...item, value: resource.reference, media: usage === 'message' ? resource : undefined });
       } else {
@@ -133,14 +188,66 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
   };
 
   try {
-    validate(snapshot);
-    const prepared = await walk(snapshot);
-
-    return { format: prepared as DataEnums[], resources };
+    validateImages(snapshot, context, target);
+    if (strategy !== undefined || needsPlan(snapshot, context.Platform)) caps = await capabilities(call);
+    let decision = planMedia(snapshot, strategy ?? 'auto', caps);
+    if (decision.error) throw new MediaPreparationError(decision.error.message, resources, undefined, decision.error.code);
+    let prepared: DataEnums[];
+    try {
+      prepared = await walk(decision.format);
+    } catch (error) {
+      // Only known preparation failures are safe to retry. No message has been sent yet.
+      if (
+        !(error instanceof MediaPreparationError) ||
+        strategy !== 'fallback' ||
+        decision.inspection.plan.degraded ||
+        !['MEDIA_QUOTA_EXCEEDED', 'MEDIA_TOO_LARGE', 'MEDIA_USAGE_UNSUPPORTED'].includes(error.reason)
+      )
+        throw error;
+      decision = planMedia(snapshot, strategy, caps, error.reason);
+      if (decision.error || !decision.inspection.plan.degraded) throw error;
+      prepared = await walk(decision.format);
+    }
+    const delivery = decision.inspection.plan;
+    if (resources.length) Object.assign(delivery, { reused, uploaded });
+    return { format: prepared, resources, delivery };
   } catch (error) {
     if (error instanceof MediaPreparationError) {
       throw error;
     }
-    throw new MediaPreparationError(error instanceof Error ? error.message : 'Media preparation failed', resources, error);
+    throw new MediaPreparationError(
+      error instanceof Error ? error.message : 'Media preparation failed',
+      resources,
+      error,
+      error instanceof InvalidResource ? error.reason : undefined
+    );
   }
 };
+
+/** A retry requires a single definitive rejection AND a different, valid delivery plan.
+ * Never retry a degraded delivery, ambiguous transport failure, or an already converted message.
+ */
+export async function keyboardRecovery(
+  results: readonly { code: number; media?: { stage?: string; reason?: string; rejectedBeforeDelivery?: boolean } }[],
+  prepared: { format: DataEnums[]; delivery?: MessageInspection['plan'] },
+  context: ActionContext,
+  target?: ActionTarget,
+  strategy?: DeliveryStrategy
+) {
+  const failure = results[0]?.media;
+  if (
+    strategy === 'strict' ||
+    results.length !== 1 ||
+    results[0].code !== ResultCode.Fail ||
+    failure?.stage !== 'send' ||
+    failure.reason !== 'MESSAGE_COMBINATION_UNSUPPORTED' ||
+    failure.rejectedBeforeDelivery !== true ||
+    !prepared.delivery ||
+    prepared.delivery.actual !== 'message' ||
+    prepared.delivery.degraded ||
+    !prepared.format.some(i => i.type === 'BT.group' || i.type === 'ButtonGroup')
+  )
+    return;
+  const replacement = await prepareMessageMedia(prepared.format, context, target, 'auto');
+  if (replacement.delivery.actual === 'markdown' && replacement.delivery.converted && !replacement.delivery.degraded) return replacement;
+}

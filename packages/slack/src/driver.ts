@@ -77,7 +77,7 @@ export function createDriver(ctx: Context, SDK: any = { App }) {
   const channel = async (target: any) =>
     target.private && target.scope !== 'direct' ? (await client.conversations.open({ users: target.id })).channel.id : target.id;
   const send = async (target: any, format: any[], p: any) => {
-    const ch = await channel(target);
+    const files = [];
     const results = [];
     const buttons = format.filter(n => ['ButtonGroup', 'BT.group'].includes(n.type));
     const content = format.filter(n => !['Image', 'ImageURL', 'ImageFile', 'Attachment', 'Audio', 'Video', 'ButtonGroup', 'BT.group'].includes(n.type));
@@ -93,21 +93,25 @@ export function createDriver(ctx: Context, SDK: any = { App }) {
       }))
     );
 
+    const body = text(content) || '操作';
+    for (const node of format.filter(n => !content.includes(n) && !buttons.includes(n))) {
+      files.push({ file: await bytes(node.value), filename: node.options?.filename ?? 'upload' });
+    }
+    const ch = await channel(target);
     if (content.length || blocks.length) {
       const r = await client.chat.postMessage({
         channel: ch,
-        text: text(content) || '操作',
-        blocks: blocks.length ? [{ type: 'section', text: { type: 'mrkdwn', text: text(content) || '操作' } }, ...blocks] : undefined,
+        text: body,
+        blocks: blocks.length ? [{ type: 'section', text: { type: 'mrkdwn', text: body } }, ...blocks] : undefined,
         thread_ts: p.params?.replyId ?? (isContextTarget(p, target) ? p.event?.value?.thread_ts : undefined)
       });
 
       results.push(messageId(r, r.ts));
     }
-    for (const n of format.filter(n => !content.includes(n) && !buttons.includes(n))) {
+    for (const file of files) {
       const r = await client.files.uploadV2({
         channel_id: ch,
-        file: await bytes(n.value),
-        filename: n.options?.filename ?? 'upload',
+        ...file,
         thread_ts: p.params?.replyId
       });
 
