@@ -17,18 +17,11 @@
   </a>
 </p>
 
-ALemonJS 是一个面向跨平台聊天机器人的 Node.js 框架。  
-它把事件处理、声明式路由、Hook、消息格式化与多通道通信协议整合在一起，让同一套业务代码可以接入 QQ、Discord、KOOK、Telegram、OneBot、飞书、Slack、Teams 等平台。
+ALemonJS 是支持 30 个平台的 Node.js 聊天机器人框架。可在控制台配置指令和回复，也可用 Router、Hook 和 Format 编写插件。
 
-## Why ALemonJS
+[文档首页](./docs/README.md) · [控制台](./docs/console.md) · [消息组合](./packages/alemonjs/docs/adapter-combinations.md) · [离线测试](./packages/alemonjs/docs/testing.md)
 
-- 跨平台优先：统一事件模型与消息能力，减少平台差异带来的业务分叉
-- 架构完整：内置应用层、运行时核心、平台适配层，适合从小型机器人到多模块项目
-- 通信灵活：支持 Direct Channel、IPC Bridge、WebSocket 三种通信路径
-- 路由与生命周期清晰：支持声明式路由、模块生命周期、按需加载与插件化组织
-- 面向工程：monorepo 管理、平台包拆分、桌面与服务端生态并行发展
-
-## Quick Start
+## 快速开始
 
 安装 Node.js、Yarn 及 Agent 自动安装步骤见 [安装指南](./docs/agent-install.md)。先完成环境准备，再在项目父目录执行：
 
@@ -39,39 +32,9 @@ yarn install
 yarn dev
 ```
 
-官网文档：<https://alemonjs.com>
+## 核心能力
 
-## Architecture
-
-```text
-┌──────────────────────────────────────────────────────────────┐
-│                        Application Layer                     │
-│   Hooks · Router · Format · Response · Middleware           │
-└──────────────────────────────┬───────────────────────────────┘
-                               │
-                               │ CBP (Cross-platform Protocol)
-                               │
-┌──────────────────────────────┴───────────────────────────────┐
-│                         ALemonJS Core                        │
-│   Event Processor · Runtime Store · Module Loader           │
-│   Direct Channel · IPC Bridge · WebSocket                  │
-└──────────────────────────────┬───────────────────────────────┘
-                               │
-┌──────────────────────────────┴───────────────────────────────┐
-│                       Platform Adapters                      │
-│   Discord · QQ Bot · OneBot · KOOK · Telegram · Bubble     │
-└──────────────────────────────────────────────────────────────┘
-```
-
-## Core Capabilities
-
-### Event-Driven Runtime
-
-- 基于 `selects + handler` 的事件处理模型
-- 覆盖消息、交互、成员、请求等多类事件
-- 支持 middleware、subscribe、response、router 的组合处理
-
-### Declarative Router
+### 声明式路由
 
 - 支持前缀匹配、精确匹配、嵌套路由与懒加载
 - 适合命令型机器人、菜单型交互和模块化业务组织
@@ -108,7 +71,7 @@ export default defineChildren({
 });
 ```
 
-### Hook System
+### Hook 系统
 
 | Hook                                     | 用途                                  |
 | ---------------------------------------- | ------------------------------------- |
@@ -130,17 +93,20 @@ if (me.isAtMe()) {
 }
 ```
 
-### Message Formatting
+### 消息组合
+
+下面的处理器只响应群聊或私聊中的 `/hello`。其他消息继续传递。
 
 ```ts
 import { Format, useEvent, useMessage } from 'alemonjs';
 
-export default () => {
+export default async () => {
   const [event, next] = useEvent({
-    selects: ['message.create', 'private.message.create']
+    selects: ['message.create', 'private.message.create'],
+    exact: '/hello'
   });
 
-  if (!event.match.selects) {
+  if (!event.match.selects || !event.match.exact) {
     next();
     return;
   }
@@ -150,52 +116,29 @@ export default () => {
 
   format.addText('Hello!');
   format.addImage('https://alemonjs.com/me.png');
-  format.addButtonGroup(Format.createButtonGroup().addRow().addButton('确认', { action: 'confirm' }));
+  format.addButtonGroup(Format.createButtonGroup().addButton('帮助', '/帮助'));
 
-  message.send({ format });
+  await message.send({ format });
 };
 ```
 
 支持文本、图片、按钮组、Markdown、@提及、链接、附件、音视频等消息结构。
 
-## Packages
+请另外注册 `/帮助` 指令。部分适配器会把按钮显示为文字，或分开发送图片与正文。需要保留交互时，先用 `message.inspect(format, { strategy: 'strict' })` 检查已知限制，发送时也指定同一策略。详见[发送策略](./packages/alemonjs/docs/media.md#默认发送与可选策略)。
 
-### Platform Adapters
+## 软件包
 
-| Package                                                                                | Description                 |
-| -------------------------------------------------------------------------------------- | --------------------------- |
-| [`@alemonjs/qq-bot`](https://www.npmjs.com/package/@alemonjs/qq-bot)                   | QQ 机器人                   |
-| [`@alemonjs/discord`](https://www.npmjs.com/package/@alemonjs/discord)                 | Discord(DC)                 |
-| [`@alemonjs/kook`](https://www.npmjs.com/package/@alemonjs/kook)                       | KOOK                        |
-| [`@alemonjs/telegram`](https://www.npmjs.com/package/@alemonjs/telegram)               | Telegram(TG)                |
-| [`@alemonjs/bubble`](https://www.npmjs.com/package/@alemonjs/bubble)                   | Bubble                      |
-| [`@alemonjs/onebot`](https://www.npmjs.com/package/@alemonjs/onebot)                   | OneBot                      |
-| [`@alemonjs/milky`](https://www.npmjs.com/package/@alemonjs/milky)                     | Milky                       |
-| [`@alemonjs/wechat`](https://www.npmjs.com/package/@alemonjs/wechat)                   | 个人微信                    |
-| [`@alemonjs/wechat-clawbot`](https://www.npmjs.com/package/@alemonjs/wechat-clawbot)   | 微信机器人                  |
-| [`@alemonjs/wecom`](https://www.npmjs.com/package/@alemonjs/wecom)                     | 企业微信机器人              |
-| [`@alemonjs/douyin`](https://www.npmjs.com/package/@alemonjs/douyin)                   | 抖音桌面                    |
-| [`@alemonjs/douyinbot`](https://www.npmjs.com/package/@alemonjs/douyinbot)             | 抖音机器人                  |
-| [`@alemonjs/dingtalk`](https://www.npmjs.com/package/@alemonjs/dingtalk)               | 钉钉                        |
-| [`@alemonjs/feishu`](https://www.npmjs.com/package/@alemonjs/feishu)                   | 飞书 / Lark                 |
-| [`@alemonjs/google-chat`](https://www.npmjs.com/package/@alemonjs/google-chat)         | Google Chat                 |
-| [`@alemonjs/heybox`](https://www.npmjs.com/package/@alemonjs/heybox)                   | 黑盒语音                    |
-| [`@alemonjs/icqq`](https://www.npmjs.com/package/@alemonjs/icqq)                       | ICQQ                        |
-| [`@alemonjs/instagram`](https://www.npmjs.com/package/@alemonjs/instagram)             | Instagram Messaging         |
-| [`@alemonjs/irc`](https://www.npmjs.com/package/@alemonjs/irc)                         | IRCv3                       |
-| [`@alemonjs/line`](https://www.npmjs.com/package/@alemonjs/line)                       | LINE                        |
-| [`@alemonjs/matrix`](https://www.npmjs.com/package/@alemonjs/matrix)                   | Matrix                      |
-| [`@alemonjs/mattermost`](https://www.npmjs.com/package/@alemonjs/mattermost)           | Mattermost                  |
-| [`@alemonjs/messenger`](https://www.npmjs.com/package/@alemonjs/messenger)             | Facebook Messenger          |
-| [`@alemonjs/slack`](https://www.npmjs.com/package/@alemonjs/slack)                     | Slack                       |
-| [`@alemonjs/teams`](https://www.npmjs.com/package/@alemonjs/teams)                     | Microsoft Teams             |
-| [`@alemonjs/twitch`](https://www.npmjs.com/package/@alemonjs/twitch)                   | Twitch                      |
-| [`@alemonjs/wechat-kf`](https://www.npmjs.com/package/@alemonjs/wechat-kf)             | 微信客服                    |
-| [`@alemonjs/wechat-official`](https://www.npmjs.com/package/@alemonjs/wechat-official) | 微信公众号                  |
-| [`@alemonjs/whatsapp`](https://www.npmjs.com/package/@alemonjs/whatsapp)               | WhatsApp Business Cloud API |
-| [`@alemonjs/zulip`](https://www.npmjs.com/package/@alemonjs/zulip)                     | Zulip                       |
+### 平台适配器
 
-### Extensions
+以下包名均省略 `@alemonjs/` 前缀。
+
+- **QQ** [qq-bot](https://www.npmjs.com/package/@alemonjs/qq-bot) · [icqq](https://www.npmjs.com/package/@alemonjs/icqq) · [onebot](https://www.npmjs.com/package/@alemonjs/onebot) · [milky](https://www.npmjs.com/package/@alemonjs/milky)
+- **微信** [wechat](https://www.npmjs.com/package/@alemonjs/wechat) · [wechat-clawbot](https://www.npmjs.com/package/@alemonjs/wechat-clawbot) · [wechat-kf](https://www.npmjs.com/package/@alemonjs/wechat-kf) · [wechat-official](https://www.npmjs.com/package/@alemonjs/wechat-official) · [wecom](https://www.npmjs.com/package/@alemonjs/wecom)
+- **协作** [dingtalk](https://www.npmjs.com/package/@alemonjs/dingtalk) · [feishu](https://www.npmjs.com/package/@alemonjs/feishu) · [google-chat](https://www.npmjs.com/package/@alemonjs/google-chat) · [mattermost](https://www.npmjs.com/package/@alemonjs/mattermost) · [slack](https://www.npmjs.com/package/@alemonjs/slack) · [teams](https://www.npmjs.com/package/@alemonjs/teams) · [zulip](https://www.npmjs.com/package/@alemonjs/zulip)
+- **社区** [bubble](https://www.npmjs.com/package/@alemonjs/bubble) · [discord](https://www.npmjs.com/package/@alemonjs/discord) · [heybox](https://www.npmjs.com/package/@alemonjs/heybox) · [irc](https://www.npmjs.com/package/@alemonjs/irc) · [kook](https://www.npmjs.com/package/@alemonjs/kook) · [matrix](https://www.npmjs.com/package/@alemonjs/matrix) · [telegram](https://www.npmjs.com/package/@alemonjs/telegram)
+- **社交与直播** [douyin](https://www.npmjs.com/package/@alemonjs/douyin) · [douyinbot](https://www.npmjs.com/package/@alemonjs/douyinbot) · [instagram](https://www.npmjs.com/package/@alemonjs/instagram) · [line](https://www.npmjs.com/package/@alemonjs/line) · [messenger](https://www.npmjs.com/package/@alemonjs/messenger) · [twitch](https://www.npmjs.com/package/@alemonjs/twitch) · [whatsapp](https://www.npmjs.com/package/@alemonjs/whatsapp)
+
+### 扩展
 
 | Package                                                                | Description        |
 | ---------------------------------------------------------------------- | ------------------ |
@@ -203,7 +146,7 @@ export default () => {
 | [`@alemonjs/process`](https://www.npmjs.com/package/@alemonjs/process) | 桌面端进程通信模块 |
 | [`create-alemonjs`](https://www.npmjs.com/package/create-alemonjs)     | 项目脚手架         |
 
-## Ecosystem
+## 生态
 
 | Project                                                                   | Description            |
 | ------------------------------------------------------------------------- | ---------------------- |
@@ -214,7 +157,7 @@ export default () => {
 | [`alemonapp`](https://github.com/lemonade-lab/alemonapp)                  | 手机端项目             |
 | [`alemonx`](https://github.com/lemonade-lab/alemonx)                      | Agent 开发运维         |
 
-## Monorepo
+## 仓库结构
 
 ```text
 packages/      核心包与平台适配器
@@ -223,16 +166,12 @@ packages-cl/   脚手架
 frontends/     前端与桌面相关界面
 ```
 
-## Contributing
+## 参与贡献
 
 欢迎提交 issue、讨论与 PR。
 
 修改会话、游标、通知队列或配置写入前，请查阅[文件持久化缺陷记录与回归检查](./docs/file-persistence.md)。
 
-<a href="https://github.com/lemonade-lab/docs/graphs/contributors">
+<a href="https://github.com/lemonade-lab/alemonjs/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=lemonade-lab/alemonjs" alt="contributors" />
 </a>
-
-## ALemonJS Console
-
-[控制台设计、使用与兼容说明](docs/console.md)

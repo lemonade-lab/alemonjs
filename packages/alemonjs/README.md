@@ -4,17 +4,19 @@
 
 官网文档 https://alemonjs.com
 
-插件能力与 AI 工具调用见 [Expose](./docs/expose.md)。
+[图片、素材与发送策略](./docs/media.md) · [跨平台消息组合](./docs/adapter-combinations.md) · [离线测试](./docs/testing.md) · [插件能力与 AI 工具调用](./docs/expose.md)
+
+[完整项目文档](https://github.com/lemonade-lab/alemonjs/blob/main/docs/README.md)
 
 ## 内置应用管理面板
 
 1. 在现有 YAML 配置中指定管理端口，例如 `serverPort: 17117`。仅向可信网络开放该端口。
 2. 按原方式启动机器人，打开 [本地控制台](http://127.0.0.1:17117/)，实际地址以启动日志为准。首次使用时，直接在验证登录页点击「获取验证码」，输入机器人终端显示的 8 位验证码。
-3. 临时访问有效期 30 分钟。可在「账户与安全」设置固定密码，下次直接用密码登录。忘记密码时点击「切换至验证登录」，用终端验证码进入后重新设置。
+3. 临时访问有效期 30 分钟。可在「账户与安全」设置 8–32 个字符的固定密码，下次直接用密码登录。忘记密码时点击「切换至验证登录」，用终端验证码进入后重新设置。
 
 已移除环境令牌登录。控制台的运行状态和应用列表接口也需要登录会话。请限制终端和进程日志的访问权限，远程访问使用 HTTPS。升级前同时备份 YAML 文件及同路径追加 `.console` 的目录。已有插件页面仍需独立鉴权。
 
-[控制台使用指南与兼容说明](https://github.com/lemonade-lab/alemonjs/blob/main/docs/console.md#首版使用指南)
+[控制台使用指南与兼容说明](https://github.com/lemonade-lab/alemonjs/blob/main/docs/console.md#启动与登录)
 
 ## 应用启用与加载顺序
 

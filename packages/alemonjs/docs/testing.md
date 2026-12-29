@@ -42,6 +42,24 @@ test('向被提及的用户问好', async t => {
 
 处理器应 `await message.send()`，以便业务代码处理发送结果。测试工具也会等待当前执行中已经发起的框架发送动作（包括 `void message.send()`）。
 
+## 测试图片和按钮组合
+
+对包含按钮组、选择器、卡片或多个附件的消息，框架可能先查询平台能力。若离线测试报 `Unmocked action: media.resource.capabilities`，在调用 `runHandler` 前为测试应用注册对应动作。下面模拟适配器返回空的能力声明，检查处理器是否传出预期节点。
+
+```ts
+app.actions.on('media.resource.capabilities', () => [createResult(ResultCode.Ok, 'OK', { usages: {} })]);
+
+// hello 使用项目首页的消息组合示例。
+const result = await app.runHandler(hello, app.events.groupMessage({ text: '/hello' }));
+assert.equal(result.messages.length, 1);
+assert.deepEqual(
+  result.messages[0].nodes.map(node => node.type),
+  ['Text', 'Image', 'BT.group']
+);
+```
+
+空声明只能验证处理器提交的消息。验证自动转换时，请按目标适配器的[组合能力](./media.md#组合能力和按钮组)模拟返回值，并断言最终节点和发送次数。若涉及素材准备，还要模拟 `media.resource.resolve`。在框架仓库可运行 `yarn test:social` 检查适配器实际构造的请求。
+
 ## 模拟动作和原生 API
 
 ```ts

@@ -17,16 +17,9 @@
   </a>
 </p>
 
-ALemonJS is a Node.js framework for building cross-platform chatbots.  
-It combines an event-driven runtime, declarative routing, hooks, rich message formatting, and a multi-channel communication layer so the same business logic can run across QQ, Discord, KOOK, Telegram, OneBot, and more.
+Build chatbots for 30 platforms with Node.js. Use the console to manage commands and replies, or write handlers with Router, Hooks and Format.
 
-## Why ALemonJS
-
-- Cross-platform first: one event model, one application layer, fewer platform-specific forks
-- Structured architecture: application layer, runtime core, and adapter layer are clearly separated
-- Flexible transport: Direct Channel, IPC Bridge, and WebSocket are built in
-- Clean routing model: declarative commands, nested groups, lazy handlers, and module lifecycles
-- Built for real projects: monorepo layout, split platform packages, and an expanding ecosystem
+[Guides in Chinese](./docs/README.md) · [Console](./docs/console.md) · [Message compatibility](./packages/alemonjs/docs/adapter-combinations.md) · [Testing](./packages/alemonjs/docs/testing.md)
 
 ## Quick Start
 
@@ -39,37 +32,7 @@ yarn install
 yarn dev
 ```
 
-Documentation: <https://alemonjs.com>
-
-## Architecture
-
-```text
-┌──────────────────────────────────────────────────────────────┐
-│                        Application Layer                     │
-│   Hooks · Router · Format · Response · Middleware           │
-└──────────────────────────────┬───────────────────────────────┘
-                               │
-                               │ CBP (Cross-platform Protocol)
-                               │
-┌──────────────────────────────┴───────────────────────────────┐
-│                         ALemonJS Core                        │
-│   Event Processor · Runtime Store · Module Loader           │
-│   Direct Channel · IPC Bridge · WebSocket                  │
-└──────────────────────────────┬───────────────────────────────┘
-                               │
-┌──────────────────────────────┴───────────────────────────────┐
-│                       Platform Adapters                      │
-│   Discord · QQ Bot · OneBot · KOOK · Telegram · Bubble     │
-└──────────────────────────────────────────────────────────────┘
-```
-
 ## Core Capabilities
-
-### Event-Driven Runtime
-
-- Built around a `selects + handler` event processing model
-- Covers messages, interactions, members, requests, and lifecycle flows
-- Composes middleware, subscribe, response, and router layers cleanly
 
 ### Declarative Router
 
@@ -97,7 +60,7 @@ const app = router.group(
   () => import('@src/response/mw')
 );
 
-app.use(['帮助'], () => import('@src/response/help'));
+app.use(['help'], () => import('@src/response/help'));
 
 export default defineChildren({
   async register() {
@@ -132,15 +95,18 @@ if (me.isAtMe()) {
 
 ### Message Formatting
 
+This handler replies to `/hello` in group and private chats. Other messages pass to the next handler.
+
 ```ts
 import { Format, useEvent, useMessage } from 'alemonjs';
 
-export default () => {
+export default async () => {
   const [event, next] = useEvent({
-    selects: ['message.create', 'private.message.create']
+    selects: ['message.create', 'private.message.create'],
+    exact: '/hello'
   });
 
-  if (!event.match.selects) {
+  if (!event.match.selects || !event.match.exact) {
     next();
     return;
   }
@@ -150,35 +116,27 @@ export default () => {
 
   format.addText('Hello!');
   format.addImage('https://alemonjs.com/me.png');
-  format.addButtonGroup(
-    Format.createButtonGroup().addRow().addButton('Confirm', { action: 'confirm' })
-  );
+  format.addButtonGroup(Format.createButtonGroup().addButton('Help', '/help'));
 
-  message.send({ format });
+  await message.send({ format });
 };
 ```
 
 Supports text, images, button groups, markdown, mentions, links, attachments, audio, and video payloads.
 
+Register `/help` separately. An adapter may render buttons as text or send the image separately. Use `message.inspect(format)` to check known limits before sending. [Delivery strategies](./packages/alemonjs/docs/media.md)
+
 ## Packages
 
 ### Platform Adapters
 
-| Package                                                                              | Description    |
-| ------------------------------------------------------------------------------------ | -------------- |
-| [`@alemonjs/qq-bot`](https://www.npmjs.com/package/@alemonjs/qq-bot)                 | QQ bot         |
-| [`@alemonjs/discord`](https://www.npmjs.com/package/@alemonjs/discord)               | Discord        |
-| [`@alemonjs/onebot`](https://www.npmjs.com/package/@alemonjs/onebot)                 | OneBot         |
-| [`@alemonjs/kook`](https://www.npmjs.com/package/@alemonjs/kook)                     | KOOK           |
-| [`@alemonjs/telegram`](https://www.npmjs.com/package/@alemonjs/telegram)             | Telegram       |
-| [`@alemonjs/bubble`](https://www.npmjs.com/package/@alemonjs/bubble)                 | Bubble         |
-| [`@alemonjs/wecom`](https://www.npmjs.com/package/@alemonjs/wecom)                   | WeCom AI bot   |
-| [`@alemonjs/milky`](https://www.npmjs.com/package/@alemonjs/milky)                   | Milky          |
-| [`@alemonjs/wechat`](https://www.npmjs.com/package/@alemonjs/wechat)                 | Wechaty        |
-| [`@alemonjs/wechat-clawbot`](https://www.npmjs.com/package/@alemonjs/wechat-clawbot) | WechatClawBot  |
-| [`@alemonjs/wecom`](https://www.npmjs.com/package/@alemonjs/wecom)                   | WeComBot       |
-| [`@alemonjs/douyin`](https://www.npmjs.com/package/@alemonjs/douyin)                 | Douyin Desktop |
-| [`@alemonjs/douyinbot`](https://www.npmjs.com/package/@alemonjs/douyinbot)           | Douyin Bot     |
+All packages use the `@alemonjs/` scope.
+
+- **QQ** [qq-bot](https://www.npmjs.com/package/@alemonjs/qq-bot) · [icqq](https://www.npmjs.com/package/@alemonjs/icqq) · [onebot](https://www.npmjs.com/package/@alemonjs/onebot) · [milky](https://www.npmjs.com/package/@alemonjs/milky)
+- **WeChat** [wechat](https://www.npmjs.com/package/@alemonjs/wechat) · [wechat-clawbot](https://www.npmjs.com/package/@alemonjs/wechat-clawbot) · [wechat-kf](https://www.npmjs.com/package/@alemonjs/wechat-kf) · [wechat-official](https://www.npmjs.com/package/@alemonjs/wechat-official) · [wecom](https://www.npmjs.com/package/@alemonjs/wecom)
+- **Collaboration** [dingtalk](https://www.npmjs.com/package/@alemonjs/dingtalk) · [feishu](https://www.npmjs.com/package/@alemonjs/feishu) · [google-chat](https://www.npmjs.com/package/@alemonjs/google-chat) · [mattermost](https://www.npmjs.com/package/@alemonjs/mattermost) · [slack](https://www.npmjs.com/package/@alemonjs/slack) · [teams](https://www.npmjs.com/package/@alemonjs/teams) · [zulip](https://www.npmjs.com/package/@alemonjs/zulip)
+- **Communities** [bubble](https://www.npmjs.com/package/@alemonjs/bubble) · [discord](https://www.npmjs.com/package/@alemonjs/discord) · [heybox](https://www.npmjs.com/package/@alemonjs/heybox) · [irc](https://www.npmjs.com/package/@alemonjs/irc) · [kook](https://www.npmjs.com/package/@alemonjs/kook) · [matrix](https://www.npmjs.com/package/@alemonjs/matrix) · [telegram](https://www.npmjs.com/package/@alemonjs/telegram)
+- **Social and live chat** [douyin](https://www.npmjs.com/package/@alemonjs/douyin) · [douyinbot](https://www.npmjs.com/package/@alemonjs/douyinbot) · [instagram](https://www.npmjs.com/package/@alemonjs/instagram) · [line](https://www.npmjs.com/package/@alemonjs/line) · [messenger](https://www.npmjs.com/package/@alemonjs/messenger) · [twitch](https://www.npmjs.com/package/@alemonjs/twitch) · [whatsapp](https://www.npmjs.com/package/@alemonjs/whatsapp)
 
 ### Extensions
 
@@ -210,6 +168,6 @@ frontends/     UI and desktop-related frontends
 
 Issues, discussions, and pull requests are welcome.
 
-<a href="https://github.com/lemonade-lab/docs/graphs/contributors">
+<a href="https://github.com/lemonade-lab/alemonjs/graphs/contributors">
   <img src="https://contrib.rocks/image?repo=lemonade-lab/alemonjs" alt="contributors" />
 </a>
