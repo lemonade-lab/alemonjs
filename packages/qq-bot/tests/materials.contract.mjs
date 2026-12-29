@@ -233,6 +233,8 @@ try {
   const managed = await app.runHandler(async () => {
     const [media] = useMedia({ Platform: 'qq-bot', BotId: 'app' });
     assert.equal((await media.capabilities()).data.usages.markdown.maxItems, 100);
+    assert.equal((await media.gcPolicy({ usage: 'message' })).remote, 'off');
+    assert.equal((await media.gcPolicy({ usage: 'markdown' })).remote, 'pressure');
     assert.equal((await media.list({ usage: 'markdown', cursor: 'next' })).data.Items[0].id, resource.id);
     await media.delete(resource);
   }, event());

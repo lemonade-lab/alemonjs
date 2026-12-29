@@ -1,3 +1,5 @@
+import { mediaGCPolicy } from './media-policy.js';
+import type { MediaCapability } from '../types/media-resource.js';
 import { createHash } from 'node:crypto';
 import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -31,6 +33,8 @@ export type MediaGCOptions<R extends Handle> = {
   namespace: string[];
   directory?: string;
   maxItems?: number;
+  /** Supply the same declaration as media.resource.capabilities to enable automatic policy. */
+  capability?: MediaCapability;
   /** Validate ownership and handle shape before accepting a persisted record. */
   owns: (resource: R) => boolean;
   validUntil: (resource: R, now: number) => number;
@@ -65,6 +69,7 @@ export class MediaGC<R extends Handle> {
   readonly #batch: number;
   #revision = -1;
   #timer?: NodeJS.Timeout;
+  #deadline = Infinity;
   #closed = false;
   #arrivals: number[] = [];
   #uploadMs = 1000;
@@ -72,12 +77,46 @@ export class MediaGC<R extends Handle> {
   #observed?: number;
   #cooldown = 0;
   #initialized = false;
+  readonly #policy?: ReturnType<typeof mediaGCPolicy>;
+  #learned?: { maxItems: number; until: number };
+
+  get policy() {
+    const learned = this.#learned && this.#learned.until > this.#now() ? this.#learned : undefined;
+
+    return {
+      remote: !this.options.remove ? 'off' : learned ? 'pressure' : this.#policy?.remote ?? 'legacy',
+      maxItems: learned?.maxItems ?? (this.#policy ? this.#policy.maxItems : this.options.maxItems),
+      learnedUntil: learned?.until
+    } as const;
+  }
+
+  #remoteEnabled() {
+    const mode = this.policy.remote;
+
+    return !this.#policy || mode === 'pressure';
+  }
+
+  #validUntil(resource: R, now: number) {
+    const until = this.options.validUntil(resource, now);
+
+    if (!this.#policy) {
+      return until;
+    }
+    const expiration = (resource as R & { expiration?: MediaCapability['expiration'] }).expiration;
+    const defaults = this.#policy.expiration;
+    const seconds = expiration?.windowSeconds ?? defaults?.windowSeconds;
+
+    return Math.min(until, expiration?.expiresAt ?? Infinity, defaults?.expiresAt ?? Infinity, seconds === undefined ? Infinity : now + seconds * 1000);
+  }
 
   constructor(private readonly options: MediaGCOptions<R>) {
     if (!options.namespace.length || options.namespace.some(s => !s)) throw new Error('Missing media scope');
     const id = createHash('sha256').update(JSON.stringify(options.namespace)).digest('hex');
     this.#file = resolve(options.directory ?? join(process.cwd(), '.data', 'media-gc'), id + '.json');
     this.#scope = sharedScope<R>(this.#file);
+    if (options.capability) {
+      this.#policy = mediaGCPolicy(options.capability);
+    }
     this.#now = options.now ?? (() => Date.now());
     this.#grace = options.graceMs ?? 30000;
     this.#idle = options.idleMs ?? 600000;
@@ -140,10 +179,23 @@ export class MediaGC<R extends Handle> {
 
   #schedule(delay = this.#idle) {
     if (this.#closed || !this.#entries.size) return;
-    if (this.#timer && delay === this.#idle) return;
+    const now = this.#now();
+
+    if (this.#policy) {
+      for (const entry of this.#entries.values()) {
+        if (entry.until > now) {
+          delay = Math.min(delay, entry.until - now);
+        }
+      }
+    }
+    delay = Math.min(2147483647, Math.max(1000, delay));
+    if (this.#timer && this.#deadline <= now + delay) {
+      return;
+    }
+    this.#deadline = now + delay;
     clearTimeout(this.#timer);
     // A replaced adapter should not be kept alive by its own maintenance loop.
-    this.#timer = setTimeout(MediaGC.#sweep, Math.max(1000, delay), new WeakRef(this));
+    this.#timer = setTimeout(MediaGC.#sweep, delay, new WeakRef(this));
     this.#timer.unref();
   }
 
@@ -228,7 +280,10 @@ export class MediaGC<R extends Handle> {
   // content hash from a remote filename, and never adopt an incomplete list.
   async #refresh() {
     const policy = this.options.reconcile;
-    if (!policy || !this.options.inventory) return;
+
+    if (!policy || !this.options.inventory || this.options.capability?.list === false) {
+      return;
+    }
     const inventory = await this.options.inventory();
     const remote = new Map(inventory.map(r => [r.id, r]));
     if (remote.size !== inventory.length || new Set(inventory.map(r => r.reference)).size !== inventory.length || inventory.some(r => !this.options.owns(r)))
@@ -241,7 +296,7 @@ export class MediaGC<R extends Handle> {
       remote.delete(item.id);
       const last = policy.lastUsedAt(item);
       if (isHistorical(key) && !Number.isFinite(last) && !e.protected) continue;
-      const until = !Number.isFinite(last) ? e.until : this.options.validUntil(item, now);
+      const until = !Number.isFinite(last) ? e.until : this.#validUntil(item, now);
       if (!Number.isFinite(until) || until <= now) continue;
       next.set(key, { ...e, resource: item, until, last: Math.max(e.last, Number.isFinite(last) ? last! : 0) });
     }
@@ -249,7 +304,7 @@ export class MediaGC<R extends Handle> {
     // Older versions skip them even if the deployment is rolled back.
     for (const item of remote.values()) {
       const last = policy.lastUsedAt(item);
-      const until = this.options.validUntil(item, now);
+      const until = this.#validUntil(item, now);
       if (last === undefined || !Number.isFinite(last) || last <= 0 || !Number.isFinite(until) || until <= now) continue;
       const key = 'remote:' + createHash('sha256').update(item.reference).digest('hex');
       next.set(key, { key, resource: item, last, until, hits: 0, protected: false, retryAfter: 0 });
@@ -264,7 +319,9 @@ export class MediaGC<R extends Handle> {
   }
 
   async #initialize() {
-    if (this.#initialized || !this.options.reconcile || this.#cooldown > this.#now()) return;
+    if (!this.#remoteEnabled() || this.#initialized || !this.options.reconcile || this.#cooldown > this.#now()) {
+      return;
+    }
     try {
       await this.#refresh();
     } catch (error) {
@@ -279,7 +336,10 @@ export class MediaGC<R extends Handle> {
   }
 
   #pressure(used = Math.max(this.#observed ?? 0, this.#entries.size)) {
-    const limit = this.options.maxItems ?? 256;
+    if (!this.#remoteEnabled()) {
+      return 0;
+    }
+    const limit = this.policy.maxItems ?? 256;
     const inflight = this.#scope.pending.size;
     // Bound the forecast to measured arrivals in one upload + delete window.
     // A short burst must not keep forcing major collections during idle periods.
@@ -306,8 +366,15 @@ export class MediaGC<R extends Handle> {
       if (entry) this.#entries.delete(key);
       const pending = this.#scope.pending.get(key);
       if (pending) return { hit: true, task: pending };
-      if (this.#scope.pending.size >= (this.options.maxItems ?? 256)) throw new Error('Too many concurrent material uploads');
-      this.#arrivals.push(now);
+      if (this.#policy?.maxItems === 0) {
+        throw new Error('Media storage capacity is zero');
+      }
+      if (this.#scope.pending.size >= (this.policy.maxItems ?? 256)) {
+        throw new Error('Too many concurrent material uploads');
+      }
+      if (this.#remoteEnabled()) {
+        this.#arrivals.push(now);
+      }
       // Do not hold the metadata queue while transferring bytes.
       const task = this.#create(key, create, manual).finally(() => this.#scope.pending.delete(key));
       this.#scope.pending.set(key, task);
@@ -330,23 +397,37 @@ export class MediaGC<R extends Handle> {
     if (this.#pressure() > 0) await this.#collect('pressure');
     const started = this.#now();
     let resource: R;
+    let observed = 0;
     try {
       resource = await create();
     } catch (error) {
       // Retry the preparation only. Never replay an actual message.
-      if (!this.options.isQuota(error) || !(await this.collect('emergency'))) throw error;
+      if ((this.#policy && this.policy.remote === 'off') || !this.options.isQuota(error)) {
+        throw error;
+      }
+      const freed = await this.#collect('emergency', count => {
+        observed = count;
+      });
+
+      if (!freed) {
+        throw error;
+      }
       resource = await create();
     }
     if (!this.options.owns(resource)) throw new Error('Invalid media ownership');
+    // Do not infer a ceiling from local cache size or a generic request limit.
+    if (this.#policy?.remote === 'adaptive' && observed > 0 && this.options.reconcile) {
+      this.#learned = { maxItems: observed, until: this.#now() + 600000 };
+    }
     const now = this.#now();
     this.#uploadMs = 0.75 * this.#uploadMs + 0.25 * Math.max(1, now - started);
     await this.#run(async () => {
-      const until = this.options.validUntil(resource, now);
+      const until = this.#validUntil(resource, now);
       if (this.#observed !== undefined) this.#observed++;
       if (until > now && Number.isFinite(until)) {
         // Never retain unbounded cache entries for platforms without remote reclamation.
         for (const [k, e] of this.#entries) if (e.until <= now && !this.#scope.active.has(e.resource.reference)) this.#entries.delete(k);
-        if (!this.options.remove && this.#entries.size >= (this.options.maxItems ?? 256)) {
+        if ((!this.options.remove || !this.#remoteEnabled()) && this.#entries.size >= (this.policy.maxItems ?? 256)) {
           const oldest = [...this.#entries.values()].filter(e => !this.#scope.active.has(e.resource.reference)).sort((a, b) => a.last - b.last)[0];
           if (!oldest) return;
           this.#entries.delete(oldest.key);
@@ -376,23 +457,45 @@ export class MediaGC<R extends Handle> {
     return this.#collect(mode);
   }
 
-  async #collect(mode: MediaCollection | 'pressure') {
+  #collect(mode: MediaCollection | 'pressure', onInventory?: (count: number) => void) {
     return this.#run(async () => {
       const now = this.#now();
       const policy = this.options.reconcile;
       const urgent = mode === 'emergency';
       let snapshot: R[] | undefined;
-      const limit = this.options.maxItems ?? Infinity;
+      const limit = this.policy.maxItems ?? Infinity;
+      const takeover = this.#policy?.remote !== 'adaptive' && policy?.takeoverHistory === true;
+
+      if (this.#policy) {
+        let expired = false;
+        for (const [key, e] of this.#entries) {
+          if (this.#scope.active.has(e.resource.reference) || this.#scope.pending.has(key)) continue;
+          if (e.until <= now && !(policy && e.protected)) {
+            this.#entries.delete(key);
+            expired = true;
+          }
+        }
+        if (expired) {
+          await this.#save();
+        }
+        if (!this.#remoteEnabled() && !(urgent && onInventory && this.policy.remote === 'adaptive')) {
+          this.#schedule();
+          return 0;
+        }
+      }
       if (policy) {
         const pressure = this.#pressure();
         const pendingCleanup =
           urgent ||
           [...this.#entries.values()].some(e => {
             if (e.protected || policy.protectedIds?.includes(e.resource.id) || e.retryAfter > now || this.#scope.active.has(e.resource.reference)) return false;
-            if (isHistorical(e.key)) return policy.takeoverHistory === true && mode === 'pressure' && (this.#observed ?? 0) >= limit;
+            if (isHistorical(e.key)) {
+              return takeover && mode === 'pressure' && (this.#observed ?? 0) >= limit;
+            }
             return now - e.last >= this.#grace && (mode !== 'minor' || pressure > 0 || now - e.last >= this.#idle * (e.hits >= 3 ? 6 : 1));
           });
-        if (!pendingCleanup || !this.options.inventory || (!urgent && this.#cooldown > now)) {
+
+        if (!pendingCleanup || !this.options.inventory || this.options.capability?.list === false || (!urgent && this.#cooldown > now)) {
           this.#schedule();
           return 0;
         }
@@ -404,6 +507,7 @@ export class MediaGC<R extends Handle> {
           this.#cooldown = now + 60000;
           this.options.onError?.(error);
           this.#schedule();
+
           return 0;
         }
       }
@@ -414,8 +518,11 @@ export class MediaGC<R extends Handle> {
       let changed = false;
       let freed = 0;
       const candidates: Entry<R>[] = [];
+
       for (const [key, e] of this.#entries) {
-        if (this.#scope.active.has(e.resource.reference) || this.#scope.pending.has(key)) continue;
+        if (this.#scope.active.has(e.resource.reference) || this.#scope.pending.has(key)) {
+          continue;
+        }
         if (e.until <= now) {
           this.#entries.delete(key);
           changed = true;
@@ -423,7 +530,10 @@ export class MediaGC<R extends Handle> {
         }
         const age = now - e.last;
         const historical = isHistorical(key);
-        if (historical && !(policy?.takeoverHistory === true && snapshot && (urgent || mode === 'pressure') && snapshot.length >= limit)) continue;
+
+        if (historical && !(takeover && snapshot && (urgent || mode === 'pressure') && snapshot.length >= limit)) {
+          continue;
+        }
         const grace = urgent && !historical ? Math.min(this.#grace, policy?.emergencyGraceMs ?? this.#grace) : this.#grace;
         if (e.protected || policy?.protectedIds?.includes(e.resource.id) || e.retryAfter > now || age < grace || this.#cooldown > now) continue;
         // Repeated hits promote an entry. Long-idle entries age out even if once hot.
@@ -436,8 +546,11 @@ export class MediaGC<R extends Handle> {
         return Number(x) - Number(y) || (x ? a.until - b.until : Number(a.hits >= 3) - Number(b.hits >= 3)) || a.last - b.last;
       });
       try {
-        const inventory = snapshot ?? (candidates.length && this.options.remove && this.options.inventory ? await this.options.inventory() : undefined);
+        const canList = candidates.length && this.options.remove && this.options.capability?.list !== false;
+        const inventory = snapshot ?? (canList ? await this.options.inventory?.() : undefined);
+
         if (inventory) {
+          onInventory?.(inventory.length);
           this.observe(inventory.length);
           // External cleanup may have removed the pressure while we fetched the list.
           if (mode === 'pressure' || (mode === 'minor' && major)) {
@@ -447,14 +560,19 @@ export class MediaGC<R extends Handle> {
         let attempts = 0;
         for (const candidate of candidates) {
           const e = this.#entries.get(candidate.key);
-          if (!e || e.resource.reference !== candidate.resource.reference || e.last !== candidate.last || this.#scope.active.has(e.resource.reference))
+
+          if (e?.resource.reference !== candidate.resource.reference || e.last !== candidate.last || this.#scope.active.has(e.resource.reference)) {
             continue;
+          }
           if (inventory && !inventory.some(i => i.id === e.resource.id && i.reference === e.resource.reference)) {
             this.#entries.delete(e.key);
             changed = true;
             continue;
           }
           if (freed >= budget || attempts >= (urgent ? this.#batch : budget)) continue;
+          if (attempts && this.#policy?.remote === 'adaptive') {
+            break;
+          }
           // Never speculate on future demand by deleting untracked historical images.
           if (isHistorical(e.key) && freed) continue;
           attempts++;

@@ -4,7 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { MediaGC, shutdownLogger } from 'alemonjs';
+import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { MediaGC, mediaGCPolicy, MediaReceiptCache, shutdownLogger } from 'alemonjs';
 after(() => shutdownLogger());
 
 function pool(t, extra = {}) {
@@ -271,7 +273,9 @@ test('a fresh Node process recovers protection and collects only the persisted t
   const disposable = await gc.resolve('disposable', upload);
   gc.close();
   const script = `
-    import { MediaGC, shutdownLogger } from 'alemonjs';
+    import { createServer } from 'node:http';
+import { once } from 'node:events';
+import { MediaGC, mediaGCPolicy, MediaReceiptCache, shutdownLogger } from 'alemonjs';
     import assert from 'node:assert/strict';
     const [directory, inventory] = process.argv.slice(1);
     const records = JSON.parse(inventory);
@@ -399,4 +403,159 @@ test('fresh server usage protects history; preflight pressure does not remove it
   assert.equal(await gc.collect('emergency'), 0);
   assert.equal(remote.size, 2);
   assert.deepEqual(deleted, []);
+});
+
+const storage = { upload: true, delete: true, list: true };
+
+test('automatic policy distinguishes storage from per-message, byte and TTL constraints', async t => {
+  assert.equal(mediaGCPolicy().remote, 'off');
+  assert.equal(mediaGCPolicy({ ...storage, maxBytes: 500, maxAttachments: 1 }).remote, 'adaptive');
+  assert.equal(mediaGCPolicy({ ...storage, maxItems: 1 }).remote, 'pressure');
+  for (const fields of [{ unlimitedItems: true }, { maxItems: 0 }, { maxItems: -2 }, { delete: false, maxItems: 1 }, { upload: false }]) {
+    assert.equal(mediaGCPolicy({ ...storage, ...fields }).remote, 'off');
+  }
+  for (const fields of [{ unlimitedItems: true }, { delete: false }, { delete: false, maxItems: 1 }]) {
+    let listed = 0;
+    const { gc, tick, deleted, upload } = pool(t, {
+      capability: { ...storage, ...fields, expiration: { mode: 'fixed', windowSeconds: 5 } },
+      inventory: async () => {
+        listed++;
+        return [];
+      },
+      reconcile: { lastUsedAt: () => 1 }
+    });
+    const first = await gc.resolve('A', upload);
+    tick(2000);
+    assert.equal(await gc.collect('major'), 0);
+    assert.deepEqual(await gc.resolve('A', upload), first);
+    tick(3100);
+    await gc.collect();
+    assert.notEqual((await gc.resolve('A', upload)).id, first.id);
+    await assert.rejects(
+      gc.resolve('B', async () => {
+        throw Error('full');
+      }),
+      /full/
+    );
+    assert.deepEqual([listed, deleted.length], [0, 0]);
+  }
+});
+
+test('receipt cache bounds retained handles and expires locally without another upload', async () => {
+  const cache = new MediaReceiptCache();
+  cache.set('x', { expiresAt: Date.now() + 20 });
+  await new Promise(resolve => setTimeout(resolve, 40));
+  assert.equal(cache.get('x'), undefined);
+  for (let i = 0; i < 257; i++) cache.set(String(i), { expiresAt: Date.now() + 60000 });
+  assert.equal(cache.get('0'), undefined);
+  assert.ok(cache.get('256'));
+});
+
+test('HTTP unknown capacity learns only after a verified release and retry, then expires in scope', async t => {
+  const calls = [];
+  const server = createServer((req, res) => {
+    calls.push(req.method);
+    if (req.method === 'GET') return res.end(JSON.stringify([...remote.values()]));
+    if (req.method === 'DELETE') {
+      assert.equal(remote.delete(req.url.slice(1)), true);
+      return res.end();
+    }
+    if (remote.size >= 2) {
+      res.statusCode = 400;
+      return res.end('full');
+    }
+    upload().then(resource => res.end(JSON.stringify(resource)));
+  });
+  server.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => server.close());
+  const base = 'http://127.0.0.1:' + server.address().port;
+  const { gc, tick, remote, upload, make } = pool(t, {
+    capability: storage,
+    inventory: async () => (await fetch(base)).json(),
+    reconcile: { lastUsedAt: () => undefined },
+    remove: async r => {
+      assert.ok((await fetch(base + '/' + r.id, { method: 'DELETE' })).ok);
+    }
+  });
+  const put = async () => {
+    const response = await fetch(base, { method: 'POST' });
+    if (!response.ok) throw Error(await response.text());
+    return response.json();
+  };
+  await gc.resolve('manual', put, true);
+  await gc.resolve('temp', put);
+  tick(5000);
+  await gc.collect('major');
+  await assert.rejects(
+    gc.resolve('bad', async () => {
+      throw Error('429');
+    }),
+    /429/
+  );
+  assert.deepEqual(calls, ['POST', 'POST']);
+  await gc.resolve('third', put);
+  assert.deepEqual(calls.splice(2), ['POST', 'GET', 'DELETE', 'POST']);
+  assert.equal(gc.policy.maxItems, 2);
+  assert.equal(gc.policy.remote, 'pressure');
+  assert.equal(make({ namespace: ['demo', 'other', 'files'] }).policy.remote, 'adaptive');
+  tick(5000);
+  await gc.resolve('fourth', put);
+  assert.deepEqual(calls.slice(2), ['GET', 'DELETE', 'POST']);
+  assert.ok(remote.has('file-1'));
+  tick(600001);
+  assert.equal(gc.policy.remote, 'adaptive');
+  await gc.collect();
+  assert.equal(remote.size, 2);
+});
+
+test('failed retries do not learn, unknown capacity never authorizes history takeover', async t => {
+  const { gc, upload, remote, tick, deleted } = pool(t, { capability: storage, reconcile: { lastUsedAt: () => 1, takeoverHistory: true } });
+  await upload();
+  await gc.resolve('temporary', upload);
+  tick(4000);
+  let attempts = 0;
+  await assert.rejects(
+    gc.resolve('failed', async () => {
+      attempts++;
+      throw Error('full');
+    }),
+    /full/
+  );
+  assert.equal(attempts, 2);
+  assert.equal(gc.policy.remote, 'adaptive');
+  assert.deepEqual(deleted, ['file-2']);
+  assert.equal(remote.size, 1);
+});
+
+test('automatic zero capacity blocks creation and a missing delete callback cannot trigger retries', async t => {
+  const { gc, make, upload, remote } = pool(t, { capability: { ...storage, maxItems: 0 } });
+  await assert.rejects(gc.resolve('zero', upload), /capacity is zero/);
+  assert.equal(remote.size, 0);
+  const local = make({ capability: { ...storage, maxItems: 2 }, remove: undefined });
+  assert.equal(local.policy.remote, 'off');
+  let attempts = 0;
+  await assert.rejects(
+    local.resolve('A', async () => {
+      attempts++;
+      throw Error('full');
+    }),
+    /full/
+  );
+  assert.equal(attempts, 1);
+});
+
+test('without a verified inventory, a quota signal can free a known temporary handle but cannot predict a ceiling', async t => {
+  const { gc, tick, deleted, upload } = pool(t, { capability: { ...storage, list: false }, inventory: async () => assert.fail('listing not supported') });
+  await gc.resolve('A', upload);
+  tick(5000);
+  let attempts = 0;
+  await gc.resolve('B', async () => {
+    if (!attempts++) throw Error('full');
+    return upload();
+  });
+  assert.equal(attempts, 2);
+  assert.deepEqual(deleted, ['file-1']);
+  assert.equal(gc.policy.remote, 'adaptive');
+  assert.equal(gc.policy.maxItems, undefined);
 });

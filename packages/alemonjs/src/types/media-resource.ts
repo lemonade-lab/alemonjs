@@ -33,6 +33,8 @@ export type MediaCapability = {
   maxBytes?: number;
   /** Maximum number of active resources in this scope. */
   maxItems?: number;
+  /** Explicitly unlimited active storage. An omitted maximum alone means unknown. */
+  unlimitedItems?: boolean;
   /** Per-message limit for standalone attachments, independent of stored material quota. */
   maxAttachments?: number;
   scope?: 'bot' | 'conversation';

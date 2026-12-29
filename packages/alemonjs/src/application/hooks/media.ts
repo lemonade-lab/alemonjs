@@ -1,3 +1,4 @@
+import { mediaGCPolicy } from '../../platform/media-policy.js';
 import { effectiveCapabilities } from '../media-matrix.js';
 import { Media, validateMediaSource } from '../media.js';
 import type { MediaCapabilities, MediaQuota, MediaSourceInput, MediaUsage, MediaResource } from '../../types/media-resource.js';
@@ -168,15 +169,22 @@ export const useMedia = (event?: ActionContext) => {
     }
   };
 
+  const capabilities = async () => {
+    const result = await call('media.resource.capabilities', {});
+    const data = effectiveCapabilities(valueEvent, resolveActionTarget(valueEvent), result.code === ResultCode.Ok ? result.data : undefined);
+    if (!data) return result;
+    return result.code === ResultCode.Ok ? { ...result, data } : createResult(ResultCode.Ok, 'media.resource.capabilities', data);
+  };
   const media = {
     create: Media.image,
     list: (params: MessagingActionMap['media.resource.list'][0]) => call('media.resource.list', params),
     delete: (resource: MediaResource) => call('media.resource.delete', { resource }),
-    capabilities: async () => {
-      const result = await call('media.resource.capabilities', {});
-      const data = effectiveCapabilities(valueEvent, resolveActionTarget(valueEvent), result.code === ResultCode.Ok ? result.data : undefined);
-      if (!data) return result;
-      return result.code === ResultCode.Ok ? { ...result, data } : createResult(ResultCode.Ok, 'media.resource.capabilities', data);
+    capabilities,
+    /** Declared policy, without uploading or listing any resources. */
+    async gcPolicy({ usage }: { usage: MediaUsage }) {
+      const result = await capabilities();
+
+      return mediaGCPolicy(result.code === ResultCode.Ok ? result.data?.usages?.[usage] : undefined);
     },
     /** Fetch one page for its authoritative total. Missing limits never imply unlimited capacity. */
     async quota({ usage }: { usage: MediaUsage }): Promise<Result<MediaQuota>> {

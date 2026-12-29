@@ -1,6 +1,7 @@
 import { nativeKeyboard } from './keyboard-capabilities.js';
 import { qqFailure } from './sdk/instance';
-import { MATERIAL_LIMIT, QQImageMaterials, MaterialError, materialReason } from './materials.js';
+import * as framework from 'alemonjs';
+import { markdownStorage, QQImageMaterials, MaterialError, materialReason } from './materials.js';
 import type { MediaResource } from 'alemonjs';
 import { sanitizeQQText } from './text-sanitizer.js';
 import { handleFrameworkAction } from './framework-actions';
@@ -193,7 +194,7 @@ export const register = (
     return !target.BotId || target.BotId === botId;
   };
 
-  const mediaCache = new Map<string, MediaReceipt>();
+  const mediaCache = framework.MediaReceiptCache ? new framework.MediaReceiptCache<MediaReceipt>() : new Map<string, MediaReceipt>();
   const mediaType = (type: string) => (type === 'image' ? 1 : type === 'video' ? 2 : type === 'audio' ? 3 : 4);
 
   const prepareMedia = async (target: ActionTarget, params: any) => {
@@ -1386,20 +1387,15 @@ export const register = (
               }
             }),
             usages: {
-              message: { upload: true, list: false, delete: false, scope: 'conversation', available: true, maxAttachments: 1 },
+              message: { upload: true, list: false, delete: false, scope: 'conversation', expiration: { mode: 'fixed' }, available: true, maxAttachments: 1 },
               markdown: {
-                upload: true,
-                list: true,
-                delete: true,
-                maxBytes: 10 * 1024 * 1024,
-                maxItems: MATERIAL_LIMIT,
-                scope: 'bot',
+                ...markdownStorage,
+                expiration: { ...markdownStorage.expiration },
                 formats: ['png', 'jpg', 'jpeg', 'gif', 'webp'],
                 available: !markdownToText,
                 externalUrl: true,
                 compatibleWith: open ? ['message'] : [],
-                mixedAttachments: false,
-                expiration: { mode: 'sliding', windowSeconds: 90 * 86400 }
+                mixedAttachments: false
               }
             }
           };

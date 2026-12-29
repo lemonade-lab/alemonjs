@@ -30,6 +30,16 @@ export const materialReason = (error: any) =>
 
 export const MATERIAL_LIMIT = 100;
 const LIMIT = 10 * 1024 * 1024;
+
+export const markdownStorage = {
+  upload: true,
+  list: true,
+  delete: true,
+  maxBytes: LIMIT,
+  maxItems: MATERIAL_LIMIT,
+  scope: 'bot',
+  expiration: { mode: 'sliding', windowSeconds: 90 * 86400 }
+} as const;
 const supported: Record<string, string[]> = { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/webp': ['.webp'] };
 
 /** Bot-scoped Markdown image materials. No access token is forwarded to COS. */
@@ -43,7 +53,8 @@ export class QQImageMaterials {
     this.gc = new framework.MediaGC<MediaResource>({
       namespace: ['qq-bot', botId, 'markdown', 'image'],
       directory,
-      maxItems: MATERIAL_LIMIT,
+      maxItems: markdownStorage.maxItems, // Older cores read this field directly.
+      capability: markdownStorage,
       owns: r =>
         r.kind === 'media-resource' &&
         r.type === 'image' &&

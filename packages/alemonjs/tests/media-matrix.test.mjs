@@ -74,6 +74,7 @@ test('every bundled platform has an inspectable image + button route and matchin
         const input = mixed();
         const original = structuredClone(input.value);
         const rules = (await media.capabilities()).data.combinations;
+        for (const usage of ['message', 'markdown']) assert.equal((await media.gcPolicy({ usage })).remote, 'off', name);
         assert.equal(rules.buttonGroup.placement, placement, name);
         const plan = await message.inspect(input);
         assert.equal(plan.supported, true, name);
