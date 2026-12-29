@@ -1,7 +1,9 @@
+import { imageSize } from 'image-size';
 import type { MediaImage } from '../../types/media-resource.js';
 import {
   DataMention,
   DataText,
+  DataImage,
   DataImageURL,
   DataImageFile,
   DataButtonRow,
@@ -521,11 +523,29 @@ export class Format {
   }
 
   /**
-   * 添加图片 (Buffer 或带协议字符串)
+   * 添加图片。Buffer 自动读取尺寸，传入宽高可指定 Markdown 展示尺寸。
    */
-  addImage(val: Buffer | string | MediaImage): this {
+  addImage(val: Buffer | string | MediaImage, options?: DataImage['options']): this {
+    let size = options;
+
+    if (!size && Buffer.isBuffer(val)) {
+      try {
+        const { width, height } = imageSize(val);
+
+        size = { width, height };
+      } catch {
+        // Leave unknown formats to the adapter, as before.
+      }
+    }
     this.#data.push({
       type: 'Image',
+      ...(size &&
+        Number.isSafeInteger(size.width) &&
+        Number.isSafeInteger(size.height) &&
+        size.width > 0 &&
+        size.height > 0 && {
+          options: { width: size.width, height: size.height }
+        }),
       value: typeof val === 'string' ? val : Buffer.isBuffer(val) ? `base64://${val.toString('base64')}` : '',
       ...(typeof val === 'object' && !Buffer.isBuffer(val) && { media: structuredClone(val) })
     });

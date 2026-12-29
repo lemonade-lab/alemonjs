@@ -36,7 +36,9 @@ function inlineImage(item: DataEnums): DataMarkDown | undefined {
       media = { kind: 'media-source', type: 'image', source: { data: value.replace(/^(base64|buffer):\/\//, '') } };
     else return;
   }
-  return { type: 'Markdown', value: [{ type: 'MD.image', value: '', media }] };
+  const options = item.type === 'Image' ? item.options : undefined;
+
+  return { type: 'Markdown', value: [{ type: 'MD.image', value: '', media, ...(options && { options }) }] };
 }
 
 // Keep legacy, directly usable messages off the capability RPC path.

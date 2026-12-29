@@ -4,6 +4,8 @@
  */
 export type DataImage = {
   type: 'Image';
+  /** Display size retained when promoted to Markdown. */
+  options?: { width: number; height: number };
   /** Structured input resolved before sending. Legacy value remains a string. */
   media?: import('../media-resource').MediaImage;
   value: string;

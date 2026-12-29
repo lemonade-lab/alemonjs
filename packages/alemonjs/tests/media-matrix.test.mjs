@@ -278,3 +278,25 @@ test('a definitive Markdown rejection is learned without replay or poisoning nat
     assert.equal((await message.inspect(mixed())).plan.actual, 'message');
   });
 });
+
+test('QQ Markdown promotion retains detected and explicit image dimensions', async t => {
+  const png = Buffer.from('89504e470d0a1a0a0000000d49484452000003e8000007390806000000', 'hex');
+  const input = Format.create().addImage(png);
+  assert.deepEqual(input.value[0].options, { width: 1000, height: 1849 });
+  assert.deepEqual(Format.create().addImage(png, { width: 300, height: 600 }).value[0].options, { width: 300, height: 600 });
+  assert.equal(Format.create().addImage(Buffer.from('unknown')).value[0].options, undefined);
+  const sent = [];
+  const run = setup(t, caps, p => {
+    sent.push(p.format[0].value[0].options);
+    return ok({ id: '1' });
+  });
+  const size = { width: 1000, height: 1203 };
+  await run(
+    'qq-bot',
+    async message => {
+      await message.send({ format: Format.create().addImage(url, size).addButtonGroup(keys()) });
+    },
+    'dimensions'
+  );
+  assert.deepEqual(sent, [size]);
+});
