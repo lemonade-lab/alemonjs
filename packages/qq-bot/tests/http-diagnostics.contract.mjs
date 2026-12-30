@@ -27,6 +27,19 @@ try {
     '[qq-bot] HTTP request failed',
     { method: 'POST', path: '/app/getAppAccessToken', status: 401, code: 11244, transportCode: 'ERR_BAD_REQUEST', traceId: 'trace-123' }
   ]);
+  const prior = logs.length;
+  for (const url of ['/v2/media-images/prepare', '/v2/media-images/complete']) {
+    await assert.rejects(
+      createAxiosInstance(
+        async () => {
+          throw { response: { data: { code: 40035007 } } };
+        },
+        { url }
+      ),
+      e => e.code === 40035007
+    );
+  }
+  assert.equal(logs.length, prior, 'quota recovery is logged at the pool, not once per probe');
   const native = new Error('network failure with secret');
   native.code = 'ECONNRESET';
   native.request = { socket: native, _header: 'Authorization: secret' };

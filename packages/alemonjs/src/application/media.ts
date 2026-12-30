@@ -1,3 +1,5 @@
+import { runMediaSend, type MediaEvent } from '../common/media-event.js';
+import { mediaStorage, temporaryImages } from './media-storage.js';
 import { effectiveCapabilities, learnKeyboardLimit } from './media-matrix.js';
 import { needsPlan, planMedia, recoverImage } from './media-plan.js';
 import type { DeliveryStrategy, MediaErrorCode, MessageInspection, MediaCapabilities } from '../types/media-resource.js';
@@ -5,6 +7,8 @@ import { cloneDeep } from 'lodash-es';
 import type { MediaImage, MediaImageSource, MediaResource, MediaSourceInput } from '../types/media-resource.js';
 import type { ActionContext, ActionTarget, DataEnums } from '../types/index.js';
 import { createActionCaller } from './hooks/action-context.js';
+import { logger } from '../common/logger.js';
+import { createResult, type Result } from '../common/result.js';
 import { ResultCode } from '../common/variable.js';
 
 export const validateMediaSource = (source: MediaSourceInput) => {
@@ -134,14 +138,23 @@ export async function inspectMessageMedia(
     };
   }
   const call = createActionCaller({ ...context, Target: target, BotId: target?.BotId ?? context.BotId });
-  return planMedia(snapshot, strategy, effectiveCapabilities(context, target, await capabilities(call))).inspection;
+
+  return planMedia(snapshot, strategy, effectiveCapabilities(context, target, await capabilities(call)), undefined, temporaryImages(mediaStorage())?.stage)
+    .inspection;
 }
 
-export const prepareMessageMedia = async (format: DataEnums[], context: ActionContext, target?: ActionTarget, strategy?: DeliveryStrategy) => {
+export const prepareMessageMedia = async (
+  format: DataEnums[],
+  context: ActionContext,
+  target?: ActionTarget,
+  strategy?: DeliveryStrategy,
+  sendScope?: MediaEvent
+) => {
   const snapshot = cloneDeep(format);
   const resources: MediaResource[] = [];
-  const call = createActionCaller({ ...context, Target: target, BotId: target?.BotId ?? context.BotId });
+  const call = createActionCaller({ ...context, Target: target, BotId: target?.BotId ?? context.BotId }, sendScope);
   let caps: MediaCapabilities | undefined;
+  const storage = temporaryImages(mediaStorage());
   let reused = false;
   let uploaded = false;
   const walk = async (items: any[]): Promise<any[]> => {
@@ -168,6 +181,25 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
 
         if (result.code !== ResultCode.Ok) {
           const reason = (result as { media?: { reason?: MediaErrorCode } }).media?.reason;
+          const md = caps?.usages?.markdown;
+
+          if (
+            storage &&
+            usage === 'markdown' &&
+            image.kind === 'media-source' &&
+            !image.source.url &&
+            md?.externalUrl &&
+            md.available !== false &&
+            (reason === 'MEDIA_QUOTA_EXCEEDED' || reason === 'MEDIA_TOO_LARGE' || reason === 'MEDIA_USAGE_UNSUPPORTED')
+          ) {
+            const value = await storage.upload(image.source);
+
+            if (value) {
+              output.push({ ...item, value, media: undefined });
+              uploaded = true;
+              continue;
+            }
+          }
           throw new MediaPreparationError('This platform could not prepare the image for its placement', resources, result, reason);
         }
         const resource = result.data;
@@ -190,8 +222,23 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
 
   try {
     validateImages(snapshot, context, target);
-    if (strategy !== undefined || needsPlan(snapshot, context.Platform)) caps = effectiveCapabilities(context, target, await capabilities(call));
-    let decision = planMedia(snapshot, strategy ?? 'auto', caps);
+    if (
+      strategy !== undefined ||
+      needsPlan(snapshot, context.Platform) ||
+      (storage && snapshot.some(item => item.type === 'Markdown') && hasStructuredMedia(snapshot))
+    ) {
+      caps = effectiveCapabilities(context, target, await capabilities(call));
+    }
+    let decision = planMedia(storage ? cloneDeep(snapshot) : snapshot, strategy ?? 'auto', caps, undefined, storage?.stage);
+
+    if (storage?.pending) {
+      const resolveUrl = decision.error ? undefined : await storage.commit();
+
+      // Rebuild from the untouched input so transformed Markdown and plain
+      // text also receive the winning concurrent uploader's actual URL.
+      decision = planMedia(cloneDeep(snapshot), strategy ?? 'auto', caps, undefined, resolveUrl);
+      uploaded = !!resolveUrl;
+    }
     if (decision.error) throw new MediaPreparationError(decision.error.message, resources, undefined, decision.error.code);
     let prepared: DataEnums[];
     let controls: DataEnums[] | undefined;
@@ -213,7 +260,10 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
       prepared = await walk(decision.format);
     }
     const delivery = decision.inspection.plan;
-    if (resources.length) Object.assign(delivery, { reused, uploaded });
+
+    if (resources.length || uploaded) {
+      Object.assign(delivery, { reused, uploaded });
+    }
     return { format: prepared, resources, delivery, controls };
   } catch (error) {
     if (error instanceof MediaPreparationError) {
@@ -228,6 +278,29 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
   }
 };
 
+// An ambiguous transport outcome is a failed receipt, never an invitation
+// to resubmit. S3-backed messages have no platform resource handles.
+export async function submitMedia(
+  prepared: { format: DataEnums[]; resources: MediaResource[]; delivery?: MessageInspection['plan'] },
+  submit: (format: DataEnums[]) => Promise<Result[]>
+): Promise<Result[]> {
+  if (!prepared.resources.length && !prepared.delivery?.uploaded) {
+    return submit(prepared.format);
+  }
+  const failed = (message: string, failure?: unknown) => ({
+    ...createResult(ResultCode.Fail, message, null),
+    media: { stage: 'send', resources: prepared.resources, ...(failure !== undefined && { failure }) }
+  });
+
+  try {
+    const receipts = await submit(prepared.format);
+
+    return receipts?.length ? receipts : [failed('Adapter did not return a message receipt')];
+  } catch (error) {
+    return [failed('Media was prepared but message sending failed', error)];
+  }
+}
+
 /** A retry requires a single definitive rejection AND a different, valid delivery plan.
  * Never retry a degraded delivery, ambiguous transport failure, or an already converted message.
  */
@@ -236,7 +309,8 @@ export async function keyboardRecovery(
   prepared: { format: DataEnums[]; delivery?: MessageInspection['plan'] },
   context: ActionContext,
   target?: ActionTarget,
-  strategy?: DeliveryStrategy
+  strategy?: DeliveryStrategy,
+  sendScope?: MediaEvent
 ) {
   const failure = results[0]?.media;
   const receipt = results[0]?.data;
@@ -254,17 +328,81 @@ export async function keyboardRecovery(
     return;
   const learned = learnKeyboardLimit(prepared.format, context, target);
   if (prepared.delivery.actual !== 'message' || strategy === 'strict' || (learned && learned !== 'image' && learned !== 'text')) return;
-  const replacement = await prepareMessageMedia(prepared.format, context, target, 'auto');
+  const replacement = await prepareMessageMedia(prepared.format, context, target, 'auto', sendScope);
   if (replacement.controls || (replacement.delivery.actual === 'markdown' && replacement.delivery.converted && !replacement.delivery.degraded))
     return replacement;
 }
 
+// The application sees the final plan even when the adapter runs remotely.
+// Keep one aggregate per active account, never the message or its recipients.
+const deliveries = new Map<string, { attempts: number; delivered: number; degraded: number; failed: number }>();
+function deliveryKey(context: ActionContext) {
+  return JSON.stringify([context.Platform, context.BotId]);
+}
+export function deliveryStats(context: ActionContext) {
+  const counts = deliveries.get(deliveryKey(context)) ?? { attempts: 0, delivered: 0, degraded: 0, failed: 0 };
+  return { ...counts, degradedRate: counts.delivered ? counts.degraded / counts.delivered : 0 };
+}
+
+export function deliverMedia(
+  items: DataEnums[],
+  context: ActionContext,
+  target: ActionTarget | undefined,
+  strategy: DeliveryStrategy | undefined,
+  submit: (format: DataEnums[]) => Promise<Result[]>
+) {
+  return runMediaSend(async scope => {
+    const key = deliveryKey({ ...context, BotId: target?.BotId ?? context.BotId });
+    const counts = deliveries.get(key) ?? { attempts: 0, delivered: 0, degraded: 0, failed: 0 };
+    if (!deliveries.has(key) && deliveries.size >= 256) deliveries.delete(deliveries.keys().next().value);
+    deliveries.set(key, counts);
+    counts.attempts++;
+    try {
+      let prepared = await prepareMessageMedia(items, context, target, strategy, scope);
+      let result = await submitMedia(prepared, submit);
+      const retry = await keyboardRecovery(result, prepared, context, target, strategy, scope);
+      if (retry) {
+        prepared = retry;
+        result = await submitMedia(retry, submit);
+      }
+      if (result?.some(r => r.code === ResultCode.Ok)) {
+        counts.delivered++;
+        if (prepared.delivery?.degraded) counts.degraded++;
+      } else counts.failed++;
+      return { prepared, result };
+    } catch (error) {
+      counts.failed++;
+      throw error;
+    }
+  });
+}
+
+// Process-local counts for successfully delivered QQ image bodies with buttons.
+// Count a split only once, regardless of the outcome of the second request.
+const cards = { delivered: 0, split: 0, controlsFailed: 0 };
 export async function sendDeferredControls(
+  platform: string | undefined,
+  original: DataEnums[],
   controls: DataEnums[] | undefined,
   results: readonly { code: number }[],
-  submit: (items: DataEnums[]) => Promise<unknown>
-) {
-  if (!controls?.length || results.length !== 1 || results[0].code !== ResultCode.Ok) return;
-  // Never turn a successful image receipt into a failed send or replay its caption.
-  await submit([{ type: 'Markdown', value: [{ type: 'MD.content', value: '快捷操作' }] }, ...controls]).catch(() => {});
+  submit: (items: DataEnums[]) => Promise<Result[]>
+): Promise<Result[]> {
+  if (results.length !== 1 || results[0].code !== ResultCode.Ok) return [];
+  const card = platform === 'qq-bot' && original.some(i => i.type === 'Image') && original.some(i => i.type === 'BT.group' || i.type === 'ButtonGroup');
+  if (card) cards.delivered++;
+  if (!controls?.length) return [];
+  if (card) cards.split++;
+  // Keep the image receipt first. Never replay it even when the second request fails.
+  let receipts: Result[] = [];
+  try {
+    receipts = await submit([{ type: 'Markdown', value: [{ type: 'MD.content', value: '快捷操作' }] }, ...controls]);
+  } catch {
+    // Ambiguous transport failure. Only report it, never retry.
+  }
+  if (!receipts?.length) receipts = [{ code: ResultCode.Fail, message: 'No receipt for deferred controls', data: null }];
+  if (card) {
+    if (receipts.some(r => r.code !== ResultCode.Ok)) cards.controlsFailed++;
+    logger.info('[qq-bot][MediaDelivery]', { ...cards, splitRate: cards.split / cards.delivered });
+  }
+  return receipts;
 }

@@ -8,7 +8,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { build } from 'esbuild';
 import assert from 'node:assert/strict';
 
-const base = process.argv[2] ?? 'da6bbdb';
+const base = process.argv[2] ?? '4c2f819';
 const rounds = Number(process.argv[3] ?? 3);
 assert.match(base, /^[0-9a-f]{7,40}$/);
 assert(Number.isSafeInteger(rounds) && rounds > 0);
@@ -20,6 +20,11 @@ const scenarios = [
   ['limit64', 64, 0, 64, 32, 4, 2000],
   ['burst', 0, 100, 100, 100, 100, 0],
   ['steady', 0, 0, 100, 480, 8, 3000],
+  ['delay', 100, 0, 100, 8, 8, 0],
+  ['stale', 100, 0, 100, 8, 8, 0],
+  ['partial', 100, 0, 100, 8, 8, 0],
+  ['rate-limit', 100, 0, 100, 8, 8, 0],
+  ['one-slot', 40, 0, 40, 8, 8, 0],
   ['duplicates', 0, 0, 100, 100, 100, 0]
 ];
 async function load(old) {
@@ -27,7 +32,9 @@ async function load(old) {
   const src = 'packages/alemonjs/src';
   if (old) {
     await mkdir(join(root, 'platform'));
-    for (const file of [entry, 'platform/media-policy.ts', 'file-storage.ts']) {
+    const files = [entry, 'platform/media-policy.ts', 'file-storage.ts'];
+    if (execFileSync('git', ['ls-tree', '--name-only', base, src + '/platform/media-coordination.ts']).length) files.push('platform/media-coordination.ts');
+    for (const file of files) {
       await writeFile(join(root, file), execFileSync('git', ['show', base + ':' + src + '/' + file]));
     }
   }
@@ -48,6 +55,10 @@ async function run(Impl, version, [name, history, local, limit, n, width, step],
     remote.set(id, resource);
     return resource;
   };
+  const pending = new Map();
+  const flush = () => {
+    for (const [id, deadline] of pending) if (deadline <= performance.now()) pending.delete(id);
+  };
   const stats = { attempts: 0, quota: 0, lists: 0, deletes: 0, reused: 0, ok: 0, errors: 0, duplicates: 0 };
   const created = new Set();
   const gc = new Impl({
@@ -56,14 +67,18 @@ async function run(Impl, version, [name, history, local, limit, n, width, step],
     now: () => time,
     capability: { upload: true, list: true, delete: true, maxItems: 100 },
     maxItems: 100,
-    reconcile: { lastUsedAt: r => r.last, takeoverHistory: version !== 'old', emergencyGraceMs: 5000 },
+    reconcile: { lastUsedAt: r => r.last, takeoverHistory: true, rateLimited: e => e.message === '429', emergencyGraceMs: 5000 },
     inventory: async () => {
       stats.lists++;
       await delay(2);
-      return [...remote.values()];
+      if (name === 'partial') throw Error('incomplete inventory');
+      flush();
+      return [...remote.values(), ...(name === 'stale' ? [...pending.keys()] : [])];
     },
     remove: async r => {
       await delay(1);
+      if (name === 'rate-limit') throw Error('429');
+      if (name === 'delay' || name === 'stale') pending.set(r, performance.now() + 1000);
       if (!remote.delete(r.id)) stats.duplicates++;
       stats.deletes++;
     },
@@ -86,7 +101,7 @@ async function run(Impl, version, [name, history, local, limit, n, width, step],
       retryAfter: 0
     }));
     await writeFile(join(directory, hash(JSON.stringify(namespace)) + '.json'), JSON.stringify({ namespace, version: 1, entries }));
-    for (let i = 0; i < history; i++) put(time - 7200000 + i);
+    for (let i = 0; i < history; i++) put(name === 'one-slot' && i ? time : time - 7200000 + i);
     const durations = [];
     const start = performance.now();
     for (let i = 0; i < n; i += width) {
@@ -101,7 +116,8 @@ async function run(Impl, version, [name, history, local, limit, n, width, step],
               async () => {
                 stats.attempts++;
                 await delay(3);
-                if (remote.size >= limit) {
+                flush();
+                if (remote.size + pending.size >= limit) {
                   stats.quota++;
                   throw Error('quota');
                 }
@@ -139,7 +155,7 @@ try {
         ['old', old],
         ['new', next]
       ];
-      if (scene[1]) variants.push(['old-opt-in', old]);
+
       for (const [version, Impl] of round % 2 ? variants : variants.reverse()) console.log(JSON.stringify(await run(Impl, version, scene, round)));
     }
 } finally {

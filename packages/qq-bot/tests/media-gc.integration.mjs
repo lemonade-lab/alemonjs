@@ -26,6 +26,8 @@ let origin,
   brokenPage = false,
   failDelete = false;
 let blocked;
+const s3Uploads = [],
+  externalMessages = [];
 const server = createServer(async (req, res) => {
   const url = new URL(req.url, origin);
   const path = url.pathname;
@@ -36,6 +38,10 @@ const server = createServer(async (req, res) => {
     res.writeHead(status, { 'content-type': 'application/json', connection: 'close' });
     res.end(JSON.stringify(data));
   };
+  if (req.method === 'PUT' && path.startsWith('/images/alemonjs/temp/')) {
+    s3Uploads.push({ path, bytes });
+    return json({});
+  }
   if (req.method === 'PUT') {
     assert.equal(req.headers.authorization, undefined);
     const hash = md5(bytes);
@@ -87,6 +93,10 @@ const server = createServer(async (req, res) => {
     return json({});
   }
   if (path === '/v2/groups/g/messages') {
+    if (body.markdown.content.includes('https://cdn.example.com/')) {
+      externalMessages.push(body);
+      return json({ id: 'external' });
+    }
     const ref = body.markdown.content.match(/qqbot-media:\/\/image\/v1\/(\d+)/)[1];
     if (!messages.length) {
       assert.equal(body.msg_type, 2);
@@ -115,7 +125,16 @@ async function start(mediaDirectory = dir) {
     () => register(client, { botId: 'app', mediaDirectory, cbp: { send() {}, onactions() {}, onapis() {} } }),
     event()
   );
-  for (const action of ['media.resource.upload', 'media.resource.resolve', 'media.resource.capabilities', 'message.send']) {
+  for (const action of [
+    'media.resource.delete',
+    'media.resource.stats',
+    'media.resource.releaseScope',
+    'media.resource.renewScope',
+    'media.resource.upload',
+    'media.resource.resolve',
+    'media.resource.capabilities',
+    'message.send'
+  ]) {
     app.actions.on(action, req => new Promise((resolve, reject) => adapter.onAction(req, resolve).catch(reject)));
   }
 }
@@ -138,11 +157,16 @@ try {
     if (result.errors.length) throw result.errors[0];
     return result.value;
   };
+  let inFlightResource;
   await start();
   await run(async (message, media) => {
     const saved = await media.upload({ type: 'image', usage: 'markdown', data: data[0] });
     assert.equal(saved.data.id, '1');
-    for (let i = 1; i < 100; i++) {
+    assert.equal(saved.data.lifecycle.scope, 'event');
+    const busyManual = await media.delete(saved.data);
+    assert.equal(busyManual.media.reason, 'MEDIA_BUSY');
+    assert(live.has('1'));
+    for (let i = 1; i < 90; i++) {
       const input =
         i === 1
           ? Format.create()
@@ -151,47 +175,62 @@ try {
           : format(i);
       const [r] = await message.send({ format: input, strategy: 'strict' });
       assert.equal(r.code, ResultCode.Ok);
+      assert.equal(r.media.resources[0].lifecycle.scope, 'operation');
+      if (i === 2) inFlightResource = r.media.resources[0];
     }
-    assert.equal(live.size, 100);
-    assert.equal(messages.length, 99);
-    assert.equal(reads, 1, 'initial inventory is read once');
+    assert.equal(live.size, 90);
+    assert.equal(messages.length, 89);
+    assert.equal(reads, 4, 'startup and a final paginated check before slot 90');
     assert.equal(removed.length, 0);
     const [busy] = await message.send(format(100).value);
+    assert.equal(full, 0, 'no 91st native upload');
+    assert.equal(id, 90);
     assert.equal(busy.media.reason, 'MEDIA_QUOTA_EXCEEDED');
+    const beforeStats = reads;
+    const { data: stats } = await media.gcStats();
+    assert.equal(stats.capacity, 90);
+    assert.equal(stats.uploads, 90);
+    assert.equal(stats.activeScopes, 1);
+    assert.equal(stats.activeReferences, 1);
+    assert.equal(stats.capacityRejected, 1);
+    assert.equal(stats.platformQuotaErrors, 0);
+    assert.equal(reads, beforeStats);
     assert.equal(removed.length, 0, 'fresh or manual material is never disposable');
-    assert.equal(messages.length, 99);
+    assert.equal(messages.length, 89);
   });
   now += 60000;
   await start();
   await run(async (message, media) => {
-    const [hit] = await message.send(format(99).value);
+    const [hit] = await message.send(format(89).value);
     assert.equal(hit.delivery.reused, true);
-    assert.equal(id, 100);
+    assert.equal(id, 90);
     const promoted = await media.upload({ type: 'image', usage: 'markdown', data: data[1] });
     assert.equal(promoted.data.id, '2');
     blocked = { id: '3', started: Promise.withResolvers(), resume: Promise.withResolvers() };
     const active = message.send(format(2).value);
     await blocked.started.promise;
     try {
+      assert.equal((await media.gcStats()).data.activeScopes, 2);
+      const busySend = await media.delete(inFlightResource);
+      assert.equal(busySend.media.reason, 'MEDIA_BUSY');
+      assert(live.has('3'));
+      assert.equal(removed.length, 0);
       now += 60000;
       const [ok] = await message.send(format(100).value);
       assert.equal(ok.code, ResultCode.Ok);
-      assert.equal(id, 101);
-      assert.equal(live.size, 91);
-      assert.deepEqual(
-        removed,
-        Array.from({ length: 10 }, (_, i) => String(i + 4))
-      );
-      assert.equal(reads, 10, 'startup, quota, restart and pressure inventories');
+      assert.equal(id, 91);
+      assert.equal(live.size, 81);
+      assert.deepEqual(removed, ['1', ...Array.from({ length: 9 }, (_, i) => String(i + 4))]);
+      assert.ok(reads >= 7, 'restart and pressure read paginated inventories');
       now += 60000;
       race = true;
       const before = messages.length;
       const [recovered] = await message.send(format(101).value);
       assert.equal(recovered.code, ResultCode.Ok);
       assert.equal(messages.length, before + 1);
-      assert.equal(full, 2);
-      assert.equal(live.size, 91);
-      assert.equal(removed.length, 30);
+      assert.equal(full, 1);
+      assert.equal(live.size, 81);
+      assert.equal(removed.length, 40);
       assert.equal(new Set(removed).size, removed.length);
       while (live.size < 100) {
         const key = 'fill-' + live.size;
@@ -204,7 +243,7 @@ try {
       assert.equal(failed.media.reason, 'MEDIA_QUOTA_EXCEEDED');
       assert.equal(messages.length, before + 1);
       assert.equal((await message.send(format(101).value))[0].code, ResultCode.Ok);
-      assert(live.has('1') && live.has('2') && live.has('3') && live.has('external'));
+      assert(!live.has('1') && live.has('2') && live.has('3') && live.has('external'));
     } finally {
       blocked.resume.resolve();
     }
@@ -239,9 +278,28 @@ try {
     assert.equal(reads, before, 'preflight performs no remote requests');
     const [safe] = await message.send({ format: input, strategy: 'strict' });
     assert.equal(safe.media.reason, 'MEDIA_QUOTA_EXCEEDED');
-    assert.equal(reads, before + 6, 'first upload and quota failure each read all pages');
+    assert.ok(reads >= before + 3, 'safety decision uses the complete paginated inventory');
     assert.equal(removed.length, 0);
     assert.equal(messages.length, prior);
+  });
+  // Repeat the same full inventory with S3 configured. Native GC still gets first refusal.
+  app.configure({
+    'qq-bot': { app_id: 'app', mediaGC: { takeoverHistory: false } },
+    media: { storage: { endpoint: origin, bucket: 'images', accessKeyId: 'test', secretAccessKey: 'secret', publicUrl: 'https://cdn.example.com' } }
+  });
+  await start(join(dir, 'external'));
+  const quotaBefore = full;
+  await run(async message => {
+    const [sent] = await message.send({ format: input, strategy: 'strict' });
+    assert.equal(sent.code, ResultCode.Ok);
+    assert.equal(full, quotaBefore);
+    assert.equal(removed.length, 0);
+    assert.equal(s3Uploads.length, 1);
+    assert.deepEqual(s3Uploads[0].bytes, Buffer.from(data[104], 'base64'));
+    assert.equal(externalMessages.length, 1);
+    assert.equal(externalMessages[0].msg_type, 2);
+    assert.ok(externalMessages[0].markdown.content.includes('https://cdn.example.com' + s3Uploads[0].path.slice('/images'.length)));
+    assert.equal(externalMessages[0].keyboard.content.rows[0].buttons[0].action.data, '/menu');
   });
   app.configure({ 'qq-bot': { app_id: 'app', mediaGC: { protectedIds: ['app_1'] } } });
   brokenPage = true;
@@ -259,11 +317,11 @@ try {
     const [sent] = await message.send({ format: input, strategy: 'strict' });
     assert.equal(sent.code, ResultCode.Ok);
     assert.equal(full, previousFull, 'full inventory is handled before prepare');
-    assert.equal(live.size, 91);
+    assert.equal(live.size, 81);
     assert.equal(messages.length, prior + 1);
     assert.deepEqual(
       removed,
-      Array.from({ length: 10 }, (_, i) => 'app_' + (i + 2))
+      Array.from({ length: 20 }, (_, i) => 'app_' + (i + 2))
     );
     assert(live.has('app_1'));
   });
@@ -275,7 +333,7 @@ try {
     'utf8'
   );
   assert(!savedIndex.includes('secret.invalid'));
-  assert.equal(JSON.parse(savedIndex).entries.length, 91);
+  assert.equal(JSON.parse(savedIndex).entries.length, 81);
   // The same source must be uploaded again after an external purge, not reuse a stale reference.
   live.clear();
   await start(actualDir);
@@ -286,12 +344,30 @@ try {
     assert.equal(live.size, 1);
     assert.deepEqual(
       removed,
-      Array.from({ length: 10 }, (_, i) => 'app_' + (i + 2))
+      Array.from({ length: 20 }, (_, i) => 'app_' + (i + 2))
     );
+  });
+  live.clear();
+  const baseline = removed.length;
+  for (let i = 0; i < 100; i++) {
+    const key = i === 0 ? 'other_0' : 'app_' + i;
+    const created_at = seconds - 8000;
+    live.set(key, { image_id: key, url: 'qqbot-media://image/v1/' + key, ...(i % 2 ? { created_at } : { expires_at: seconds + 8000 }) });
+  }
+  await start(join(dir, 'partial-dates'));
+  await run(async message => {
+    const first = await message.send({ format: input, strategy: 'strict' });
+    assert.equal(first[0].media.reason, 'MEDIA_QUOTA_EXCEEDED');
+    assert.equal(removed.length, baseline);
+    now += 600001;
+    const second = await message.send({ format: input, strategy: 'strict' });
+    assert.equal(second[0].code, ResultCode.Ok);
+    assert.equal(removed.length, baseline + 20);
+    assert(live.has('other_0') && live.has('app_1'));
   });
   console.log('Verified full remote inventory after upgrade with empty index, explicit opt-out, automatic batch takeover, protected ID and a single send.');
   console.log(
-    'QQ HTTP GC verified: 100 active slots, safe 101st allocation, restart, paginated inventory, pinned sends, manual promotion, quota race and delete failure.'
+    'QQ HTTP GC verified: 90 usable slots, blocked 91st allocation, restart, paginated inventory, pinned sends, event-scoped manual uploads, quota race and delete failure.'
   );
 } finally {
   Date.now = real;

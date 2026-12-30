@@ -1,3 +1,5 @@
+import { disposeMediaEvents } from '../../common/media-event.js';
+import { mediaStorage } from '../media-storage.js';
 import { startFlows, stopFlows } from './console/workflow.js';
 import '../define-children.js';
 import '../define-response.js';
@@ -29,6 +31,7 @@ export const disposeClientRuntime = async () => {
   runtimeDisposed = true;
   stopFlows();
   await dispatchDisposeAllApps();
+  await disposeMediaEvents();
   clearActiveContexts();
   const apps = disposeAllRuntimeApps();
 
@@ -84,6 +87,7 @@ export const startClientRuntime = async () => {
   if (runtimeDisposed) {
     return;
   }
+  mediaStorage(true);
   mainServer();
   await loadModels();
   if (!runtimeDisposed) {

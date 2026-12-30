@@ -1,18 +1,27 @@
+import { logger } from '../../common/logger.js';
 import { mediaGCPolicy } from '../../platform/media-policy.js';
 import { effectiveCapabilities } from '../media-matrix.js';
-import { Media, validateMediaSource } from '../media.js';
-import type { MediaCapabilities, MediaQuota, MediaSourceInput, MediaUsage, MediaResource } from '../../types/media-resource.js';
+import { deliveryStats, Media, validateMediaSource } from '../media.js';
+import type { MediaErrorCode, MediaCapabilities, MediaQuota, MediaSourceInput, MediaUsage, MediaResource } from '../../types/media-resource.js';
 import { translate } from '../../common/i18n.js';
 import type { ActionContext, MessagingActionMap, MediaReceipt, MessageDelivery } from '../../types';
 import { createActionCaller, resolveActionContext, resolveActionTarget } from './action-context';
 import { ActionTarget } from '../../types';
 import { Result, ResultCode, createResult, sendAction } from './common';
 
+let warned = false;
+
 /**
  * 媒体管理（图片/音频/视频/文件）
  * @param event 事件上下文
  */
 export const useMedia = (event?: ActionContext) => {
+  if (!warned && process.env.NODE_ENV === 'development') {
+    warned = true;
+    logger.warn(
+      '[Media] useMedia 仅供框架内部临时使用，不保证素材或链接持续可用。主动上传也参与 GC，事件结束后可能被回收。请自行保留原图，勿将 Hook 当作持久化存储桶。'
+    );
+  }
   const valueEvent = resolveActionContext(event);
   const call = createActionCaller(valueEvent);
 
@@ -45,6 +54,7 @@ export const useMedia = (event?: ActionContext) => {
    * @param params.name 文件名
    */
   type ResourceParams = MediaSourceInput & { type: 'image'; usage: MediaUsage; target?: MediaTarget };
+  /** Temporary resource. Keep the source for future events. A platform expiry is not a retention guarantee. */
   function upload(params: ResourceParams): Promise<Result<MediaResource>>;
   function upload(params: UploadParams): Promise<Result<MediaReceipt>>;
   async function upload(params: UploadParams | ResourceParams): Promise<Result<MediaReceipt | MediaResource>> {
@@ -178,8 +188,19 @@ export const useMedia = (event?: ActionContext) => {
   const media = {
     create: Media.image,
     list: (params: MessagingActionMap['media.resource.list'][0]) => call('media.resource.list', params),
-    delete: (resource: MediaResource) => call('media.resource.delete', { resource }),
+    delete: (resource: MediaResource): Promise<Result<unknown> & { media?: { reason?: MediaErrorCode } }> => call('media.resource.delete', { resource }),
     capabilities,
+    /** Process-local aggregate. Does not fetch the remote inventory. */
+    async gcStats() {
+      const result = await call('media.resource.stats', { usage: 'markdown' });
+      return {
+        ...result,
+        data:
+          result.code === ResultCode.Ok && result.data
+            ? { ...result.data, delivery: deliveryStats({ ...valueEvent, BotId: valueEvent.Target?.BotId ?? valueEvent.BotId }) }
+            : null
+      };
+    },
     /** Declared policy, without uploading or listing any resources. */
     async gcPolicy({ usage }: { usage: MediaUsage }) {
       const result = await capabilities();

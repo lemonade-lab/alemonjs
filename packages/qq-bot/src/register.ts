@@ -1367,7 +1367,15 @@ export const register = (
         let result: unknown;
         let reused = false;
 
-        if (data.action === 'media.resource.capabilities') {
+        const scopeId = typeof params.scopeId === 'string' && /^[a-f0-9-]{36}$/.test(params.scopeId) ? params.scopeId : undefined;
+        let mediaScope: string | undefined;
+        if (data.action === 'media.resource.releaseScope' || data.action === 'media.resource.renewScope') {
+          if (!scopeId) throw new Error('Invalid media scope');
+          result = data.action === 'media.resource.releaseScope' ? await materials.gc?.releaseScope?.(scopeId) : await materials.gc?.renewScope?.(scopeId);
+        } else if (data.action === 'media.resource.stats') {
+          if (!materials.gc?.stats || params.usage !== 'markdown') throw new Error('Media GC statistics unavailable');
+          result = materials.gc.stats();
+        } else if (data.action === 'media.resource.capabilities') {
           const open = !target || ['group', 'c2c'].includes(target.scope);
           const file = { buttonGroup: false, markdown: false };
           result = {
@@ -1414,7 +1422,7 @@ export const register = (
           const image = params.image;
           if (image?.kind === 'media-resource') {
             assertResource(image, params.usage, target);
-            if (params.usage === 'markdown') await materials.gc?.touch(image.reference, data.action === 'media.resource.upload');
+            if (params.usage === 'markdown') await materials.gc?.touch(image.reference, false);
             result = image;
           } else {
             if (image && (image.kind !== 'media-source' || image.type !== 'image')) throw new Error('Expected an image source');
@@ -1426,7 +1434,9 @@ export const register = (
                 () => {
                   reused = true;
                 },
-                data.action === 'media.resource.resolve'
+                data.action === 'media.resource.resolve',
+                scopeId,
+                typeof params.eventScopeId === 'string' ? params.eventScopeId : undefined
               );
             } else {
               if (!target) throw new Error('A target is required for message image resources');
@@ -1444,11 +1454,23 @@ export const register = (
               };
             }
           }
-          if (data.action === 'media.resource.resolve' && params.usage === 'markdown') materials.gc?.reserve((result as MediaResource).reference);
+          if (params.usage === 'markdown' && materials.gc) {
+            const ref = (result as MediaResource).reference;
+            if (scopeId && materials.gc.retainScope) {
+              await materials.gc.retainScope(scopeId, ref);
+              mediaScope = scopeId;
+            } else if (data.action === 'media.resource.resolve') {
+              await materials.gc.reserve(ref);
+            }
+            result = {
+              ...(result as MediaResource),
+              lifecycle: { temporary: true, managed: true, scope: mediaScope && !params.operation ? 'event' : 'operation' }
+            };
+          }
         } else {
           throw new Error('Unsupported media resource operation');
         }
-        consume([{ ...createResult(ResultCode.Ok, data.action, result), ...(reused ? { reused: true } : {}) }]);
+        consume([{ ...createResult(ResultCode.Ok, data.action, result), ...(mediaScope && { mediaScope }), ...(reused ? { reused: true } : {}) }]);
         return;
       }
       if (data.action === 'message.send' && data.payload.params?.format) {

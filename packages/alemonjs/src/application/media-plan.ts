@@ -1,7 +1,7 @@
 import { needsMatrix } from './media-matrix.js';
 import { portableFormat } from './format/markdown-render.js';
 import type { DataEnums, DataMarkDown, DataButtonGroup } from '../types/index.js';
-import type { MediaCapability, DeliveryStrategy, MediaCapabilities, MediaErrorCode, MessageInspection } from '../types/media-resource.js';
+import type { MediaSourceInput, MediaCapability, DeliveryStrategy, MediaCapabilities, MediaErrorCode, MessageInspection } from '../types/media-resource.js';
 
 type Part = DataMarkDown['value'][number];
 const hasMarkdown = (items: DataEnums[]) => items.some(i => i.type === 'Markdown' || i.type === 'MarkdownOriginal');
@@ -86,11 +86,45 @@ function captionedImage(items: DataEnums[], keepButtons: boolean) {
   return count === 1 ? result : undefined;
 }
 
+// Only substitute local images when the target explicitly requires a URL.
+// The callback reserves an object key, but never uploads during inspection.
+type StageImage = (source: MediaSourceInput) => string;
+function stageUrlOnlyImages(items: DataEnums[], rules: MediaCapabilities['combinations'], stage: StageImage) {
+  const portable = rules?.portable;
+  const external = portable && !portable.native.includes('image');
+
+  if (!external && !rules?.httpsOnly?.includes('image') && !rules?.linkOnly?.includes('image')) {
+    return items;
+  }
+
+  return items.map((item): DataEnums => {
+    if (item.type === 'Markdown' && external) {
+      for (const node of images(item.value)) {
+        if (node.media?.kind === 'media-source' && !node.media.source.url) {
+          node.value = stage(node.media.source);
+          delete node.media;
+        }
+      }
+    }
+    if (!isImage(item)) {
+      return item;
+    }
+    const part = inlineImage(item)?.value[0];
+
+    if (part?.type !== 'MD.image' || part.media?.kind !== 'media-source' || part.media.source.url) {
+      return item;
+    }
+
+    return { type: 'Image', value: stage(part.media.source), ...(item.type === 'Image' && item.options && { options: item.options }) };
+  });
+}
+
 export function planMedia(
   items: DataEnums[],
   strategy: DeliveryStrategy,
   caps?: MediaCapabilities,
-  failure?: MediaErrorCode
+  failure?: MediaErrorCode,
+  stage?: StageImage
 ): { format: DataEnums[]; inspection: MessageInspection; error?: { code: MediaErrorCode; message: string } } {
   const requested = hasMarkdown(items) ? 'markdown' : 'message';
   const md = caps?.usages?.markdown;
@@ -110,6 +144,10 @@ export function planMedia(
   };
   if (!['auto', 'strict', 'fallback'].includes(strategy)) return reject('MESSAGE_CONVERSION_FAILED', 'Unknown delivery strategy');
   const rules = caps?.combinations;
+
+  if (stage) {
+    items = stageUrlOnlyImages(items, rules, stage);
+  }
   if (rules?.portable) {
     try {
       const result = portableFormat(items, rules.portable.native, rules.portable.markdownImageUrl);
@@ -320,9 +358,18 @@ export function planMedia(
           node.value = image.source.url;
           delete node.media;
         } else {
-          estimated.uploads++;
           const data = image.source.data?.replace(/^base64:\/\//, '').replace(/=+$/, '');
-          if (data && md?.maxBytes !== undefined && Math.floor((data.length * 3) / 4) > md.maxBytes) failure = 'MEDIA_TOO_LARGE';
+          const tooLarge = data && md?.maxBytes !== undefined && Math.floor((data.length * 3) / 4) > md.maxBytes;
+
+          if (stage && md?.externalUrl && md.available !== false && (md.upload === false || tooLarge)) {
+            node.value = stage(image.source);
+            delete node.media;
+          } else {
+            estimated.uploads++;
+            if (tooLarge) {
+              failure = 'MEDIA_TOO_LARGE';
+            }
+          }
         }
       }
     }

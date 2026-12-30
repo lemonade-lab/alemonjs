@@ -1,3 +1,4 @@
+import type { MediaStorageConfig } from '../application/media-storage.js';
 import { validateAccessConfig, type AccessPolicy } from './access-policy.js';
 import type { AppsConfig } from './apps-config.js';
 import type { Language } from './i18n.js';
@@ -18,6 +19,7 @@ type ConfigValue = {
   /** Framework messages: Chinese by default; changes apply without restarting. */
   language?: Language;
   autoPort?: boolean;
+  media?: { storage?: MediaStorageConfig };
   apps?: AppsConfig;
   master_key?: { [key: string]: boolean } | string[];
   master_id?: { [key: string]: boolean } | string[];

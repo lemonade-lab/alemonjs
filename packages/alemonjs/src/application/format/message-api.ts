@@ -1,5 +1,5 @@
 import { translate } from '../../common/i18n.js';
-import { sendDeferredControls, keyboardRecovery, needsMediaPreparation, prepareMessageMedia } from '../media.js';
+import { deliverMedia, sendDeferredControls, needsMediaPreparation } from '../media.js';
 import { type ActionTarget, DataEnums, OnDataFormatFunc } from '../../types/index.js';
 import { ResultCode } from '../../common/variable.js';
 import { sendAction } from '../runtime/cbp/processor/actions.js';
@@ -7,9 +7,13 @@ import { createResult, Result } from '../../common/index.js';
 import { Format } from './message-format';
 import { logger } from '../../common/logger.js';
 import { getCurrentEvent, markEventSendAttempt, markEventSendFailure, recordEventSendResults } from '../runtime/hook-event-context.js';
+import { trackMediaTask } from '../../common/media-event.js';
 
 // The old helpers encode the scope in the ID. Preserve opaque IDs for other adapters.
-async function sendDirect(
+function sendDirect(...args: Parameters<typeof sendDirectRequest>) {
+  return trackMediaTask(sendDirectRequest(...args));
+}
+async function sendDirectRequest(
   format: Format | DataEnums[],
   destination: ActionTarget | string,
   submit: (items: DataEnums[]) => Promise<Result[]>,
@@ -29,12 +33,8 @@ async function sendDirect(
     else return submit(items);
   } else target = destination;
   const context = { BotId: target.BotId ?? event?.BotId, Platform: platform };
-  const prepared = await prepareMessageMedia(items, context, target);
-  const results = await submit(prepared.format);
-  const retry = await keyboardRecovery(results, prepared, context, target);
-  const final = retry ? await submit(retry.format) : results;
-  await sendDeferredControls((retry ?? prepared).controls, final, submit);
-  return final;
+  const { prepared, result } = await deliverMedia(items, context, target, undefined, submit);
+  return result.concat(await sendDeferredControls(platform, items, prepared.controls, result, submit));
 }
 
 /**

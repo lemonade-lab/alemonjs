@@ -24,7 +24,9 @@ const materialReasons: Partial<Record<number, string>> = {
   40035010: 'MEDIA_SCOPE_MISMATCH'
 };
 export const materialReason = (error: any) =>
-  error instanceof MaterialError
+  error?.code === 'MEDIA_BUSY' || error?.code === 'MEDIA_SCOPE_MISMATCH' || error?.code === 'MEDIA_QUOTA_EXCEEDED' || error?.code === 'MEDIA_EXPIRED'
+    ? String(error.code)
+    : error instanceof MaterialError
     ? error.reason
     : materialReasons[qqErrorCode(error)] ?? materialReasons[Number((error?.response?.data ?? error)?.data?.error_code)];
 
@@ -51,6 +53,8 @@ export class QQImageMaterials {
     // Legacy cores still use the in-memory cache below.
     if (!botId || !framework.MediaGC) return;
     const lastWarning = new Map<string, number>();
+    let recoveries = 0,
+      recovered = 0;
     this.gc = new framework.MediaGC<MediaResource>({
       namespace: ['qq-bot', botId, 'markdown', 'image'],
       directory,
@@ -70,7 +74,10 @@ export class QQImageMaterials {
       isQuota: error => materialReason(error) === 'MEDIA_QUOTA_EXCEEDED',
       reconcile: {
         takeoverHistory: policy.takeoverHistory !== false,
-        observeUndated: r => r.id.startsWith(botId + '_') && !r.createdAt && !r.expiration?.expiresAt,
+        // The app-scoped ID and reference must agree across observations even if
+        // one timestamp is missing, inverted or outside the sliding window.
+        observeUndated: r => r.id.startsWith(botId + '_') && r.id.length > botId.length + 1,
+        rejected: error => responseStatus(error) >= 400 && responseStatus(error) < 500 && responseStatus(error) !== 408,
         rateLimited: error => responseStatus(error) === 429,
         unavailable: error =>
           responseStatus(error) >= 500 || ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN'].includes((error as NodeJS.ErrnoException)?.code),
@@ -102,8 +109,13 @@ export class QQImageMaterials {
         return all;
       },
       remove: r => this.#remove(r),
+      onRecovery: stats => {
+        recoveries++;
+        if (stats.recovered) recovered++;
+        framework.logger.info('[qq-bot][MediaGC]', { stage: 'recovery', ...stats, recoveries, recoveryRate: recovered / recoveries });
+      },
       onCollection: stats => {
-        if (stats.mode === 'emergency' || stats.freed < stats.attempted) framework.logger.info('[qq-bot][MediaGC]', stats);
+        if (stats.mode === 'emergency' || stats.attempted > 0) framework.logger.info('[qq-bot][MediaGC]', stats);
       },
       onError: (error, stage = 'unknown') => {
         const code = qqErrorCode(error) || responseStatus(error) || String((error as NodeJS.ErrnoException)?.code ?? 'unknown').slice(0, 32);
@@ -131,12 +143,14 @@ export class QQImageMaterials {
       expiration: {
         mode: 'sliding',
         ...(Number.isSafeInteger(raw.ttl) && raw.ttl > 0 && { windowSeconds: raw.ttl }),
-        ...(Number.isFinite(raw.expires_at) && { expiresAt: raw.expires_at * 1000 })
+        ...(Number.isSafeInteger(raw.expires_at) &&
+          raw.expires_at > 0 &&
+          (!Number.isSafeInteger(raw.created_at) || raw.expires_at > raw.created_at) && { expiresAt: raw.expires_at * 1000 })
       }
     };
   }
 
-  async upload(source: MediaSourceInput, onReuse?: () => void, temporary = false): Promise<MediaResource> {
+  async upload(source: MediaSourceInput, onReuse?: () => void, _temporary = false, scopeId?: string, eventScopeId?: string): Promise<MediaResource> {
     const values = [source?.url, source?.data, source?.filePath].filter(value => value !== undefined);
 
     if (values.length !== 1 || values.some(value => typeof value !== 'string' || !value)) {
@@ -193,7 +207,7 @@ export class QQImageMaterials {
       throw new MaterialError('MEDIA_FORMAT_UNSUPPORTED', 'Image filename extension must match its actual MIME type');
     }
     const key = `${createHash('sha256').update(bytes).digest('hex')}:${name}:${detected.mime}`;
-    if (this.gc) return this.gc.resolve(key, () => this.#upload(bytes, name, detected.mime), !temporary, onReuse);
+    if (this.gc) return this.gc.resolve(key, () => this.#upload(bytes, name, detected.mime), false, onReuse, scopeId, eventScopeId);
     const cached = this.#cache.get(key);
 
     if (cached && cached.until > Date.now()) {
@@ -315,8 +329,11 @@ export class QQImageMaterials {
   }
 
   async delete(resource: MediaResource) {
-    await this.#remove(resource);
-    await this.gc?.forget(resource.reference);
+    if (this.gc?.delete) await this.gc.delete(resource);
+    else {
+      await this.#remove(resource);
+      await this.gc?.forget(resource.reference);
+    }
     return {};
   }
 

@@ -1,7 +1,7 @@
-import { sendDeferredControls, keyboardRecovery, inspectMessageMedia, prepareMessageMedia, MediaPreparationError, needsMediaPreparation } from '../media.js';
+import { deliverMedia, sendDeferredControls, inspectMessageMedia, MediaPreparationError, needsMediaPreparation } from '../media.js';
 import type { DeliveryStrategy, MediaSendResult, MediaResource } from '../../types/media-resource.js';
 import { translate } from '../../common/i18n.js';
-import { runtimeScope, trackRuntimeTask } from '../../common/runtime-scope.js';
+import { trackRuntimeTask } from '../../common/runtime-scope.js';
 import { runWithTyping, type TypingOptions } from '../typing.js';
 import type { ActionContext, OutgoingMessage, MessageDelivery, MessagingActionMap } from '../../types';
 import { createActionCaller, resolveActionContext, resolveActionTarget } from './action-context';
@@ -65,12 +65,6 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
     let resources: MediaResource[] = [];
 
     try {
-      let prepared =
-        needsMediaPreparation(val, valueEvent.Platform) || options?.strategy !== undefined
-          ? await prepareMessageMedia(val, valueEvent, options?.target ?? resolveActionTarget(valueEvent), options?.strategy)
-          : { format: val, resources: [], delivery: undefined, controls: undefined };
-
-      resources = prepared.resources;
       const { strategy: _strategy, ...deliveryOptions } = options ?? {};
       const submit = (format: DataEnums[]) =>
         sendAction({
@@ -86,14 +80,12 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
             }
           }
         });
-      let result = await submit(prepared.format);
-      const retry = await keyboardRecovery(result, prepared, valueEvent, options?.target ?? resolveActionTarget(valueEvent), options?.strategy);
-      if (retry) {
-        prepared = retry;
-        resources = retry.resources;
-        result = await submit(retry.format);
-      }
-      await sendDeferredControls(prepared.controls, result, submit);
+      const { prepared, result } =
+        needsMediaPreparation(val, valueEvent.Platform) || options?.strategy !== undefined
+          ? await deliverMedia(val, valueEvent, options?.target ?? resolveActionTarget(valueEvent), options?.strategy, submit)
+          : { prepared: { resources: [], delivery: undefined, controls: undefined }, result: await submit(val) };
+      resources = prepared.resources;
+      const controls = await sendDeferredControls(valueEvent.Platform, val, prepared.controls, result, submit);
       const results: MediaSendResult[] = (Array.isArray(result) ? result : [result]).map(item =>
         prepared.delivery
           ? {
@@ -104,9 +96,7 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
           : item
       );
 
-      if (!results.length && resources.length) {
-        results.push({ ...createResult(ResultCode.Fail, 'Adapter did not return a message receipt', null), media: { stage: 'send', resources } });
-      }
+      results.push(...controls);
       recordEventSendResults(results, traceEvent);
 
       // 结果不含 Ok（适配器未处理当前事件返回空数组，或平台发送失败）时打 WARN，
@@ -326,12 +316,10 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
     }
   };
 
-  if (runtimeScope.getStore()) {
-    for (const key of Object.keys(lightweight)) {
-      const original = lightweight[key];
+  for (const key of Object.keys(lightweight)) {
+    const original = lightweight[key];
 
-      lightweight[key] = (...args: unknown[]) => trackRuntimeTask(original(...args), false);
-    }
+    lightweight[key] = (...args: unknown[]) => trackRuntimeTask(original(...args), false);
   }
 
   return [lightweight] as const;

@@ -1,3 +1,4 @@
+import { runMediaEvent } from '../../common/media-event.js';
 import { observe } from './console/social.js';
 import { matchEventReply, respondToEvent } from './console/event-replies.js';
 import { trackRuntimeTask, runtimeScope, runtimeNow, scopedMap } from '../../common/runtime-scope.js';
@@ -133,241 +134,243 @@ const startProcessorCleanup = () => {
 export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data?: any) => {
   startProcessorCleanup();
   void trackRuntimeTask(
-    withProcessorTrace(name, event, async () => {
-      try {
-        event['name'] = name;
-        event['IsPrivate'] = event['IsPrivate'] ?? name.startsWith('private.');
-        event['IsAtMe'] = event['IsAtMe'] ?? false;
+    runMediaEvent(() =>
+      withProcessorTrace(name, event, async () => {
+        try {
+          event['name'] = name;
+          event['IsPrivate'] = event['IsPrivate'] ?? name.startsWith('private.');
+          event['IsAtMe'] = event['IsAtMe'] ?? false;
 
-        if (skipConfiguredEvent(name, event)) {
-          blockedBeforeDispatch.add(event);
-          finishCurrentTrace('filtered');
-
-          return;
-        }
-
-        // 禁用规则设置
-        const value = getConfigValue();
-        const disabledTextRegular = value?.disabled_text_regular;
-
-        // 检查文本禁用规则
-        if (disabledTextRegular && event['MessageText']) {
-          if (getCachedRegExp(disabledTextRegular).test(event['MessageText'])) {
+          if (skipConfiguredEvent(name, event)) {
             blockedBeforeDispatch.add(event);
             finishCurrentTrace('filtered');
 
             return;
           }
-        }
 
-        const disabledSelects = value?.disabled_selects ?? {};
+          // 禁用规则设置
+          const value = getConfigValue();
+          const disabledTextRegular = value?.disabled_text_regular;
 
-        // 检查事件禁用规则
-        if (disabledSelects[name]) {
-          blockedBeforeDispatch.add(event);
-          finishCurrentTrace('filtered');
-
-          return;
-        }
-
-        const disabledUserId = value?.disabled_user_id;
-
-        // 检查用户禁用规则
-        if (event['UserId'] && matchIn(disabledUserId, event['UserId'])) {
-          blockedBeforeDispatch.add(event);
-          finishCurrentTrace('filtered');
-
-          return;
-        }
-
-        const disabledUserKey = value?.disabled_user_key;
-
-        // 检查用户禁用规则
-        if (event['UserKey'] && matchIn(disabledUserKey, event['UserKey'])) {
-          blockedBeforeDispatch.add(event);
-          finishCurrentTrace('filtered');
-
-          return;
-        }
-
-        const redirectRegular = value?.redirect_regular ?? value?.redirect_text_regular;
-        const redirectTarget = value?.redirect_target ?? value?.redirect_text_target;
-
-        // 检查文本重定向规则
-        if (redirectRegular && redirectTarget && event['MessageText']) {
-          const cachedReg = getCachedRegExp(redirectRegular);
-
-          if (cachedReg.test(event['MessageText'])) {
-            event['MessageText'] = event['MessageText'].replace(cachedReg, redirectTarget);
-          }
-        }
-
-        const mappingText = value?.mapping_text ?? [];
-
-        // 检查文本映射规则
-        if (event['MessageText'] && typeof event['MessageText'] === 'string') {
-          // 消息前后空格
-          event['MessageText'] = event['MessageText'].trim();
-          //
-          for (const mapping of mappingText) {
-            const { regular, target } = mapping ?? {};
-
-            if (!regular) {
-              continue;
-            }
-            const cachedReg = getCachedRegExp(regular);
-
-            if (cachedReg.test(event['MessageText'])) {
-              event['MessageText'] = event['MessageText'].replace(cachedReg, target);
-            }
-          }
-        } else {
-          // 当 MessageText 为空时，兜底为一个空字符串，避免后续正则判断出错
-          // 也避免开发者忘记了，增加健壮性
-          event['MessageText'] = '';
-        }
-
-        const masterId = value?.master_id;
-        const masterKey = value?.master_key;
-
-        // 检查是否是 master
-        if (event['UserId'] && matchIn(masterId, event['UserId'])) {
-          event['IsMaster'] = true;
-        } else if (event['UserKey'] && matchIn(masterKey, event['UserKey'])) {
-          event['IsMaster'] = true;
-        }
-
-        const botId = value?.bot_id;
-        const botKey = value?.bot_key;
-
-        // 检查是否是 bot
-        if (event['UserId'] && matchIn(botId, event['UserId'])) {
-          event['IsBot'] = true;
-        } else if (event['UserKey'] && matchIn(botKey, event['UserKey'])) {
-          event['IsBot'] = true;
-        }
-
-        const Now = runtimeNow();
-        const EVENT_INTERVAL = value?.processor?.repeated_event_time ?? processorRepeatedEventTime;
-
-        let messageKey: string | undefined;
-
-        if (event['MessageId']) {
-          // FNV-1a 快速哈希 — 比 SHA-256 快 ~30-50x
-          messageKey = fastHash(JSON.stringify([event.Platform, event.BotId, conversationIdentity(event), event['MessageId']]));
-
-          // 重复消息
-          if (filter({ Now, INTERVAL: EVENT_INTERVAL, store: ProcessorEventAutoClearMap }, messageKey)) {
-            const pending = name === 'message.create' ? pendingMentions.get(messageKey) : undefined;
-
-            if (pending?.replayed) {
+          // 检查文本禁用规则
+          if (disabledTextRegular && event['MessageText']) {
+            if (getCachedRegExp(disabledTextRegular).test(event['MessageText'])) {
               blockedBeforeDispatch.add(event);
-            }
-            if (event.IsAtMe && pending && !pending.replayed && Now - pending.time < EVENT_INTERVAL) {
-              pending.replayed = true;
-              mentionReplayTargets.set(event, pending.apps);
-              if (data) {
-                event['value'] = data;
-              }
-              await pending.capture;
-              await dispatchEventStart({ event, name });
-              expendCycle(event, name, value);
+              finishCurrentTrace('filtered');
 
               return;
             }
+          }
+
+          const disabledSelects = value?.disabled_selects ?? {};
+
+          // 检查事件禁用规则
+          if (disabledSelects[name]) {
+            blockedBeforeDispatch.add(event);
             finishCurrentTrace('filtered');
 
             return;
           }
-          pendingMentions.delete(messageKey);
-        }
 
-        const isMessage = name === 'message.create' || name === 'private.message.create';
+          const disabledUserId = value?.disabled_user_id;
 
-        const capture = isMessage ? captureMessageContext(event, value?.processor ?? {}) : undefined;
-
-        const USER_INTERVAL = value?.processor?.repeated_user_time ?? processorRepeatedUserTime;
-        // 平台权限和生命周期事件不是用户刷屏，不能丢弃或占用用户操作窗口。
-        const isUserInput = isMessage || name === 'interaction.create' || name === 'private.interaction.create';
-
-        if (isUserInput && event['UserId'] && !(isMessage && value?.processor?.rateLimit?.sender)) {
-          // FNV-1a 快速哈希
-          const UserId = fastHash(JSON.stringify([event.Platform, event.BotId, event['UserId']]));
-
-          // 频繁操作
-          if (filter({ Now, INTERVAL: USER_INTERVAL, store: ProcessorEventUserAutoClearMap }, UserId)) {
-            await capture;
+          // 检查用户禁用规则
+          if (event['UserId'] && matchIn(disabledUserId, event['UserId'])) {
+            blockedBeforeDispatch.add(event);
             finishCurrentTrace('filtered');
 
             return;
           }
-        }
 
-        if (isMessage) {
-          const decision = checkMessageRateLimit(event, value?.processor ?? {});
+          const disabledUserKey = value?.disabled_user_key;
 
-          if (decision.allowed === false) {
-            await capture;
-            try {
-              await value?.processor?.rateLimit?.onLimit?.(event, decision);
-            } catch {
-              logger.warn('[rate-limit] onLimit callback failed');
+          // 检查用户禁用规则
+          if (event['UserKey'] && matchIn(disabledUserKey, event['UserKey'])) {
+            blockedBeforeDispatch.add(event);
+            finishCurrentTrace('filtered');
+
+            return;
+          }
+
+          const redirectRegular = value?.redirect_regular ?? value?.redirect_text_regular;
+          const redirectTarget = value?.redirect_target ?? value?.redirect_text_target;
+
+          // 检查文本重定向规则
+          if (redirectRegular && redirectTarget && event['MessageText']) {
+            const cachedReg = getCachedRegExp(redirectRegular);
+
+            if (cachedReg.test(event['MessageText'])) {
+              event['MessageText'] = event['MessageText'].replace(cachedReg, redirectTarget);
             }
-            finishCurrentTrace('filtered');
-
-            return;
           }
-        }
 
-        if (data) {
-          // 直接赋值 — 避免 defineProperty 破坏 V8 Hidden Class 优化
-          event['value'] = data;
-        }
+          const mappingText = value?.mapping_text ?? [];
 
-        observe(event);
-        const response = !runtimeScope.getStore() && matchEventReply(name);
+          // 检查文本映射规则
+          if (event['MessageText'] && typeof event['MessageText'] === 'string') {
+            // 消息前后空格
+            event['MessageText'] = event['MessageText'].trim();
+            //
+            for (const mapping of mappingText) {
+              const { regular, target } = mapping ?? {};
 
-        if (response && !response.forward) {
-          blockedBeforeDispatch.add(event);
-          await capture;
-          await respondToEvent(response, event);
-          finishCurrentTrace('consumed');
+              if (!regular) {
+                continue;
+              }
+              const cachedReg = getCachedRegExp(regular);
 
-          return;
-        }
-
-        if (messageKey && capture !== undefined && name === 'message.create' && !event.IsAtMe) {
-          const apps = new Set(
-            listChildrenApps()
-              .map(app => app.name)
-              .filter(appName => requiresChannelMention(event, appName))
-          );
-
-          if (apps.size) {
-            if (pendingMentions.size >= processorMaxMapSize) {
-              const oldest = pendingMentions.keys().next().value;
-
-              if (oldest !== undefined) {
-                pendingMentions.delete(oldest);
+              if (cachedReg.test(event['MessageText'])) {
+                event['MessageText'] = event['MessageText'].replace(cachedReg, target);
               }
             }
-            pendingMentions.set(messageKey, { time: Now, apps, capture });
+          } else {
+            // 当 MessageText 为空时，兜底为一个空字符串，避免后续正则判断出错
+            // 也避免开发者忘记了，增加健壮性
+            event['MessageText'] = '';
           }
+
+          const masterId = value?.master_id;
+          const masterKey = value?.master_key;
+
+          // 检查是否是 master
+          if (event['UserId'] && matchIn(masterId, event['UserId'])) {
+            event['IsMaster'] = true;
+          } else if (event['UserKey'] && matchIn(masterKey, event['UserKey'])) {
+            event['IsMaster'] = true;
+          }
+
+          const botId = value?.bot_id;
+          const botKey = value?.bot_key;
+
+          // 检查是否是 bot
+          if (event['UserId'] && matchIn(botId, event['UserId'])) {
+            event['IsBot'] = true;
+          } else if (event['UserKey'] && matchIn(botKey, event['UserKey'])) {
+            event['IsBot'] = true;
+          }
+
+          const Now = runtimeNow();
+          const EVENT_INTERVAL = value?.processor?.repeated_event_time ?? processorRepeatedEventTime;
+
+          let messageKey: string | undefined;
+
+          if (event['MessageId']) {
+            // FNV-1a 快速哈希 — 比 SHA-256 快 ~30-50x
+            messageKey = fastHash(JSON.stringify([event.Platform, event.BotId, conversationIdentity(event), event['MessageId']]));
+
+            // 重复消息
+            if (filter({ Now, INTERVAL: EVENT_INTERVAL, store: ProcessorEventAutoClearMap }, messageKey)) {
+              const pending = name === 'message.create' ? pendingMentions.get(messageKey) : undefined;
+
+              if (pending?.replayed) {
+                blockedBeforeDispatch.add(event);
+              }
+              if (event.IsAtMe && pending && !pending.replayed && Now - pending.time < EVENT_INTERVAL) {
+                pending.replayed = true;
+                mentionReplayTargets.set(event, pending.apps);
+                if (data) {
+                  event['value'] = data;
+                }
+                await pending.capture;
+                await dispatchEventStart({ event, name });
+                expendCycle(event, name, value);
+
+                return;
+              }
+              finishCurrentTrace('filtered');
+
+              return;
+            }
+            pendingMentions.delete(messageKey);
+          }
+
+          const isMessage = name === 'message.create' || name === 'private.message.create';
+
+          const capture = isMessage ? captureMessageContext(event, value?.processor ?? {}) : undefined;
+
+          const USER_INTERVAL = value?.processor?.repeated_user_time ?? processorRepeatedUserTime;
+          // 平台权限和生命周期事件不是用户刷屏，不能丢弃或占用用户操作窗口。
+          const isUserInput = isMessage || name === 'interaction.create' || name === 'private.interaction.create';
+
+          if (isUserInput && event['UserId'] && !(isMessage && value?.processor?.rateLimit?.sender)) {
+            // FNV-1a 快速哈希
+            const UserId = fastHash(JSON.stringify([event.Platform, event.BotId, event['UserId']]));
+
+            // 频繁操作
+            if (filter({ Now, INTERVAL: USER_INTERVAL, store: ProcessorEventUserAutoClearMap }, UserId)) {
+              await capture;
+              finishCurrentTrace('filtered');
+
+              return;
+            }
+          }
+
+          if (isMessage) {
+            const decision = checkMessageRateLimit(event, value?.processor ?? {});
+
+            if (decision.allowed === false) {
+              await capture;
+              try {
+                await value?.processor?.rateLimit?.onLimit?.(event, decision);
+              } catch {
+                logger.warn('[rate-limit] onLimit callback failed');
+              }
+              finishCurrentTrace('filtered');
+
+              return;
+            }
+          }
+
+          if (data) {
+            // 直接赋值 — 避免 defineProperty 破坏 V8 Hidden Class 优化
+            event['value'] = data;
+          }
+
+          observe(event);
+          const response = !runtimeScope.getStore() && matchEventReply(name);
+
+          if (response && !response.forward) {
+            blockedBeforeDispatch.add(event);
+            await capture;
+            await respondToEvent(response, event);
+            finishCurrentTrace('consumed');
+
+            return;
+          }
+
+          if (messageKey && capture !== undefined && name === 'message.create' && !event.IsAtMe) {
+            const apps = new Set(
+              listChildrenApps()
+                .map(app => app.name)
+                .filter(appName => requiresChannelMention(event, appName))
+            );
+
+            if (apps.size) {
+              if (pendingMentions.size >= processorMaxMapSize) {
+                const oldest = pendingMentions.keys().next().value;
+
+                if (oldest !== undefined) {
+                  pendingMentions.delete(oldest);
+                }
+              }
+              pendingMentions.set(messageKey, { time: Now, apps, capture });
+            }
+          }
+          await capture;
+          if (response) {
+            await respondToEvent(response, event);
+          }
+          await dispatchEventStart({ event, name });
+          if (isMessage) {
+            startMessageTyping(event, value?.processor ?? {});
+          }
+          expendCycle(event, name, value);
+        } catch (error) {
+          finishCurrentTrace('error');
+          throw error;
         }
-        await capture;
-        if (response) {
-          await respondToEvent(response, event);
-        }
-        await dispatchEventStart({ event, name });
-        if (isMessage) {
-          startMessageTyping(event, value?.processor ?? {});
-        }
-        expendCycle(event, name, value);
-      } catch (error) {
-        finishCurrentTrace('error');
-        throw error;
-      }
-    })
+      })
+    )
   );
 };
 

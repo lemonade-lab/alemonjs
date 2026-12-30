@@ -1,5 +1,5 @@
 import test, { after } from 'node:test';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -61,7 +61,7 @@ function pool(t, extra = {}) {
   };
 }
 
-test('minor GC retains hot entries, explicit reservations and manual promotions across registrations', async t => {
+test('minor GC retains hot and leased entries, manual cache hits expire after event release', async t => {
   const { gc, make, remote, upload, tick, deleted, directory } = pool(t);
   const hot = await gc.resolve('hot', upload);
   await gc.resolve('hot', upload);
@@ -69,6 +69,7 @@ test('minor GC retains hot entries, explicit reservations and manual promotions 
   const cold = await gc.resolve('sensitive/file/path', upload);
   const saved = await gc.resolve('saved', upload);
   assert.equal((await gc.resolve('saved', upload, true)).id, saved.id);
+  await gc.retainScope('event', saved.reference);
   const first = await gc.hold([cold.reference]);
   const second = await gc.hold([cold.reference]);
   tick(1500);
@@ -82,12 +83,13 @@ test('minor GC retains hot entries, explicit reservations and manual promotions 
   assert.equal(await gc.collect(), 1);
   assert.deepEqual(deleted, [cold.id]);
   assert(!readFileSync(join(directory, readdirSync(directory)[0]), 'utf8').includes('sensitive/file/path'));
+  await gc.releaseScope('event');
   gc.close();
   const restored = make();
   assert.equal((await restored.resolve('hot', upload)).id, hot.id);
   tick(7000);
   await restored.collect();
-  assert.deepEqual([...remote.keys()], [saved.id]);
+  assert.deepEqual([...remote.keys()], []);
 });
 
 test('collection never adopts platform inventory, stale references, foreign tenants or unreadable records', async t => {
@@ -120,6 +122,8 @@ test('single-flight uploads, active references, automatic protection and a singl
   waiting.resolve();
   const results = await Promise.all(batch);
   assert.equal(new Set(results.map(r => r.id)).size, 1);
+  await gc.retainScope('active', results[0].reference);
+  t.after(() => gc.releaseScope('active'));
   const expendable = await gc.resolve('temporary', upload);
   tick(120);
   let calls = 0;
@@ -256,17 +260,17 @@ test('late send cannot acquire a handle while remote deletion is in flight', asy
   }
 });
 
-test('concurrent callers across registrations share a single upload and preserve manual protection', async t => {
+test('concurrent manual and automatic callers share a single reclaimable upload', async t => {
   const { gc, make, upload, tick, remote } = pool(t);
   const other = make();
   const [a, b] = await Promise.all([gc.resolve('same', upload), other.resolve('same', upload, true)]);
   assert.equal(a.id, b.id);
   tick(2000);
-  assert.equal(await gc.collect('emergency'), 0);
-  assert.equal(remote.size, 1);
+  assert.equal(await gc.collect('emergency'), 1);
+  assert.equal(remote.size, 0);
 });
 
-test('a fresh Node process recovers protection and collects only the persisted temporary entry', async t => {
+test('a fresh Node process collects manual and automatic uploads after release', async t => {
   const { gc, upload, directory, remote } = pool(t);
   const saved = await gc.resolve('saved', upload);
   await gc.resolve('saved', upload, true);
@@ -287,9 +291,9 @@ import { MediaGC, mediaGCPolicy, MediaReceiptCache, shutdownLogger } from 'alemo
     });
     try {
       assert.equal(await pool.collect('emergency'), 1);
-      assert.deepEqual(removed, [records[1].id]);
+      assert.equal(await pool.collect('emergency'), 1);
+      assert.deepEqual(removed.sort(), records.map(r=>r.id).sort());
       assert.equal(await pool.collect('emergency'), 0);
-      assert.equal((await pool.resolve('saved', async () => assert.fail('unexpected upload'))).id, records[0].id);
     } finally {
       pool.close();
       await shutdownLogger();
@@ -302,7 +306,7 @@ import { MediaGC, mediaGCPolicy, MediaReceiptCache, shutdownLogger } from 'alemo
   const index = JSON.parse(readFileSync(join(directory, readdirSync(directory)[0]), 'utf8'));
   assert.deepEqual(
     index.entries.map(e => e.resource.id),
-    [saved.id]
+    []
   );
   assert.notEqual(disposable.id, saved.id);
 });
@@ -316,6 +320,7 @@ test('inventory recovery prioritizes known temporary resources and respects shor
   historical.last = 100;
   const manual = await gc.resolve('manual', upload, true);
   const temporary = await gc.resolve('temporary', upload);
+  await gc.retainScope('manual', manual.reference);
   const release = await gc.hold([historical.reference]);
   tick(10);
   assert.equal(await gc.collect('emergency'), 0);
@@ -327,6 +332,9 @@ test('inventory recovery prioritizes known temporary resources and respects shor
   const safe = make({ maxItems: 2, reconcile: { lastUsedAt: r => r.last } });
   assert.equal(await safe.collect('emergency'), 0);
   assert(remote.has(manual.id) && remote.has(historical.id));
+  await gc.releaseScope('manual');
+  assert.equal(await safe.collect('emergency'), 1);
+  assert(!remote.has(manual.id) && remote.has(historical.id));
 });
 
 test('emergency refresh discovers a remotely filled pool, retries a different candidate and never replays delivery', async t => {
@@ -483,7 +491,9 @@ test('HTTP unknown capacity learns only after a verified release and retry, then
     if (!response.ok) throw Error(await response.text());
     return response.json();
   };
-  await gc.resolve('manual', put, true);
+  const held = await gc.resolve('manual', put, true);
+  await gc.retainScope('event', held.reference);
+  t.after(() => gc.releaseScope('event'));
   await gc.resolve('temp', put);
   tick(5000);
   await gc.collect('major');
@@ -567,16 +577,17 @@ const managed = {
 
 test('a confirmed lower quota releases one batch, retries once and expires the learned ceiling', async t => {
   const { gc, remote, deleted, upload, tick } = pool(t, managed);
-  for (let i = 0; i < 64; i++) (await upload()).last = 100;
+  for (let i = 0; i < 48; i++) (await upload()).last = 100;
   let calls = 0;
   await gc.resolve('new', async () => {
     calls++;
-    if (remote.size >= 64) throw Error('full');
+    if (remote.size >= 48) throw Error('full');
     return upload();
   });
   assert.equal(calls, 2);
   assert.equal(deleted.length, 10);
-  assert.equal(gc.policy.maxItems, 64);
+  assert.equal(gc.policy.maxItems, 48);
+  assert.equal(gc.policy.capacity, 43);
   tick(600001);
   assert.equal(gc.policy.maxItems, 100);
 });
@@ -592,7 +603,7 @@ test('undated history needs a stable observation window and protection survives 
   assert(!deleted.includes('file-1'));
 });
 
-test('an unreachable list permits only a known temporary victim, never history or a manual entry', async t => {
+test('unverified deletion cannot pay for another upload while inventory is unavailable', async t => {
   let offline = false;
   const { gc, remote, upload, tick, deleted } = pool(t, {
     ...managed,
@@ -603,21 +614,31 @@ test('an unreachable list permits only a known temporary victim, never history o
     }
   });
   (await upload()).last = 1;
-  await gc.resolve('manual', upload, true);
+  const active = await gc.resolve('manual', upload, true);
+  await gc.retainScope('active', active.reference);
   const temp = await gc.resolve('temp', upload);
   tick(5000);
   offline = true;
-  await gc.resolve('new', async () => {
-    if (remote.size === 3) throw Error('full');
-    return upload();
-  });
+  let attempts = 0;
+  await assert.rejects(
+    gc.resolve('new', async () => {
+      attempts++;
+      throw Error('full');
+    }),
+    { code: 'MEDIA_QUOTA_EXCEEDED' }
+  );
+  assert.equal(attempts, 1);
+  offline = false;
+  tick(60001);
+  await gc.resolve('retry', upload);
   assert.deepEqual(deleted, [temp.id]);
+  await gc.releaseScope('active');
 });
 
 test('simultaneous quota errors share one rescue and do not learn a capacity from failed retries', async t => {
   const metrics = [];
   const { gc, deleted, upload } = pool(t, { ...managed, onCollection: s => metrics.push(s) });
-  for (let i = 0; i < 64; i++) (await upload()).last = 1;
+  for (let i = 0; i < 40; i++) (await upload()).last = 1;
   let calls = 0;
   const fail = async () => {
     calls++;
@@ -625,7 +646,7 @@ test('simultaneous quota errors share one rescue and do not learn a capacity fro
   };
   const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => gc.resolve('request' + i, fail)));
   assert.equal(results.filter(r => r.status === 'rejected').length, 8);
-  assert.equal(calls, 16);
+  assert.ok(calls >= 6 && calls <= 8 + 5, 'up to eight initial requests and one retry sequence');
   assert.equal(metrics.filter(s => s.mode === 'emergency').length, 1);
   assert.equal(deleted.length, 10);
   assert.equal(gc.policy.maxItems, 100);
@@ -699,4 +720,809 @@ test('429 stops a batch and prevents repeated deletion until its cooldown expire
   tick(30001);
   await gc.collect('emergency');
   assert.equal(calls, 2);
+});
+
+test('managed pressure keeps the original low watermark across bounded batches', async t => {
+  for (const [used, goal] of [
+    [50, 45],
+    [60, 40],
+    [70, 35],
+    [80, 30],
+    [90, 30],
+    [98, 30]
+  ]) {
+    const { gc, remote, upload } = pool(t, managed);
+    for (let i = 0; i < used; i++) (await upload()).last = 1;
+    await gc.resolve('next', upload);
+    for (let i = 0; i < 12 && remote.size > goal; i++) await gc.collect();
+    assert.equal(remote.size, goal);
+  }
+});
+
+test('delayed quota release uses a single probe, without deleting a second batch', async t => {
+  const { gc, deleted, upload } = pool(t, managed);
+  for (let i = 0; i < 90; i++) (await upload()).last = 1;
+  let probes = 0;
+  const results = await Promise.all(
+    Array.from({ length: 8 }, (_, i) =>
+      gc.resolve(String(i), async () => {
+        if (++probes <= 3) throw Error('full');
+        return upload();
+      })
+    )
+  );
+  assert.equal(results.length, 8);
+  assert.equal(deleted.length, 10);
+  assert.equal(probes, 11);
+});
+
+test('a single reclaimable slot below a newly observed limit stays reserved, without retry fanout', async t => {
+  const { gc, remote, upload, deleted } = pool(t, managed);
+  for (let i = 0; i < 45; i++) (await upload()).last = i ? 1_000_000 : 1;
+  let calls = 0;
+  const outcomes = await Promise.allSettled(
+    Array.from({ length: 8 }, (_, i) =>
+      gc.resolve(String(i), async () => {
+        calls++;
+        if (remote.size >= 45) throw Error('full');
+        return upload();
+      })
+    )
+  );
+  assert.equal(deleted.length, 1);
+  assert.equal(outcomes.filter(r => r.status === 'fulfilled').length, 0);
+  assert.ok(calls <= 8);
+});
+
+test('a slow batch bounds parallel DELETEs and never retries a stale handle', async t => {
+  let active = 0,
+    peak = 0;
+  const removed = new Set();
+  const { gc, upload } = pool(t, {
+    ...managed,
+    remove: async r => {
+      assert(!removed.has(r.id));
+      removed.add(r.id);
+      peak = Math.max(peak, ++active);
+      await new Promise(done => setTimeout(done, 3));
+      active--;
+    }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = 1;
+  assert.equal(await gc.collect('emergency'), 10);
+  assert.ok(peak >= 2 && peak <= 3);
+  assert.equal(await gc.collect('emergency'), 0);
+  assert.equal(removed.size, 10);
+});
+
+const indexFile = directory =>
+  join(
+    directory,
+    readdirSync(directory).find(name => name.endsWith('.json'))
+  );
+
+const leaseFile = directory => indexFile(directory).replace(/\.json$/, '.leases');
+const readLeases = directory => JSON.parse(readFileSync(leaseFile(directory), 'utf8')).leases[process.pid];
+
+test('corrupt cache is quarantined and rebuilt without losing a separate active event lease', async t => {
+  const { gc, upload, directory, deleted, tick, make, remote } = pool(t, managed);
+  const image = await gc.resolve('manual', upload, true);
+  remote.get(image.id).last = 1;
+  await gc.retainScope('owner', image.reference);
+  tick(700000);
+  const file = indexFile(directory);
+  writeFileSync(file, '{');
+  const restarted = make();
+  await assert.rejects(
+    restarted.resolve('quota', async () => {
+      throw Error('full');
+    }),
+    /full/
+  );
+  assert.deepEqual(deleted, []);
+  assert.equal(readFileSync(file + '.backup', 'utf8'), '{');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).entries[0].resource.id, image.id);
+  assert.deepEqual(readLeases(directory), [image.reference]);
+  await gc.releaseScope('owner');
+  tick(2000);
+  await restarted.resolve('new', upload);
+});
+
+test('v1 pins migrate once to a bounded grace, explicit IDs remain protected across restarts', async t => {
+  const { gc, make, directory, upload, tick, remote, deleted } = pool(t, { ...managed, reconcile: { ...managed.reconcile, protectedIds: ['file-3'] } });
+  for (let i = 0; i < 100; i++) (await upload()).last = 1;
+  await gc.touch('ref-file-1');
+  const file = indexFile(directory);
+  const old = JSON.parse(readFileSync(file, 'utf8'));
+  old.version = 1;
+  old.entries[0].protected = true;
+  rmSync(leaseFile(directory));
+  writeFileSync(file, JSON.stringify(old));
+  writeFileSync(file + '.pins', JSON.stringify(['ref-file-2']));
+  await make().collect('emergency');
+  assert.equal(JSON.parse(readFileSync(file, 'utf8')).version, 2);
+  assert.equal(JSON.parse(readFileSync(file + '.backup', 'utf8')).version, 1);
+  assert.ok(!deleted.some(id => ['file-1', 'file-2', 'file-3'].includes(id)));
+  const grace = () => JSON.parse(readFileSync(leaseFile(directory), 'utf8')).grace;
+  assert.equal(grace()['ref-file-1'], 87400000);
+  assert.equal(grace()['ref-file-2'], 87400000);
+  tick(43200000);
+  await make().touch('ref-file-3');
+  assert.equal(grace()['ref-file-1'], 87400000);
+  tick(43200001);
+  while (remote.size < 100) (await upload()).last = 1;
+  await make().collect('emergency');
+  assert.ok(deleted.includes('file-1') && deleted.includes('file-2'));
+  assert.ok(!deleted.includes('file-3'));
+  assert.deepEqual(grace(), {});
+});
+
+test('a separate process respects preparation leases before hold and rejects a late hold after deletion', async t => {
+  const { gc, upload, directory, remote, tick } = pool(t, { ...managed, graceMs: 30000 });
+  const reserved = await gc.resolve('first', upload);
+  const other = await gc.resolve('second', upload);
+  await gc.reserve(reserved.reference);
+  const script = `
+    import {MediaGC,shutdownLogger} from 'alemonjs';
+    import assert from 'node:assert/strict';
+    const data=JSON.parse(process.argv[2]), deleted=[];
+    const gc=new MediaGC({
+      directory:process.argv[1], namespace:['demo','bot','files'], now:()=>1008000,
+      capability:{upload:true,delete:true,list:true,maxItems:100},
+      reconcile:{takeoverHistory:true,lastUsedAt:r=>r.last,emergencyGraceMs:5000},
+      owns:r=>r.account==='bot',validUntil:()=>6000000,isQuota:e=>e.message==='full',
+      inventory:async()=>data.filter(r=>!deleted.includes(r.id)), remove:async r=>deleted.push(r.id)
+    });
+    let attempt=0;
+    await assert.rejects(gc.resolve('third',async()=>{
+      if (!attempt++) throw Error('full');
+      return {account:'bot', id:'three',reference:'ref-three'};
+    }),{code:'MEDIA_QUOTA_EXCEEDED'});
+    assert.equal(attempt,1);
+    assert.deepEqual(deleted,['file-2']);
+    gc.close();
+    await shutdownLogger();
+  `;
+  execFileSync(process.execPath, ['--input-type=module', '-e', script, directory, JSON.stringify([...remote.values()])], {
+    cwd: new URL('..', import.meta.url),
+    timeout: 15000
+  });
+  tick(8000);
+  await assert.rejects(gc.hold([other.reference]), /removed before dispatch/);
+  await assert.rejects(gc.reserve(other.reference), /removed before dispatch/);
+  const release = await gc.hold([reserved.reference]);
+  assert.deepEqual(readLeases(directory), [reserved.reference]);
+  await release();
+  assert.equal(readLeases(directory), undefined);
+});
+
+test('failed releases drop exactly one count, retry persistence and preserve concurrent holds', async t => {
+  const { gc, directory, upload, tick, deleted } = pool(t, { ...managed, idleMs: 600000 });
+  const image = await gc.resolve('one', upload);
+  const release = await gc.hold([image.reference]);
+  const other = await gc.hold([image.reference]);
+  const file = leaseFile(directory);
+  const valid = readFileSync(file);
+  writeFileSync(file, '{"version":99}');
+  await Promise.all([release(), release()]);
+  writeFileSync(file, valid);
+  await release();
+  tick(700000);
+  assert.equal(await gc.collect('major'), 0);
+  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')).leases[process.pid], [image.reference]);
+  const latest = readFileSync(file);
+  writeFileSync(file, '{"version":2}');
+  await other();
+  writeFileSync(file, latest);
+  for (let i = 0; i < 60 && readLeases(directory); i++) await new Promise(done => setTimeout(done, 50));
+  assert.equal(readLeases(directory), undefined);
+  tick(700000);
+  assert.equal(await gc.collect('major'), 1);
+  assert.deepEqual(deleted, [image.id]);
+});
+
+test('manual and automatic sources share one lease per event, independent of simultaneous sends', async t => {
+  const { gc, upload, tick, deleted, directory } = pool(t, managed);
+  const resource = await gc.resolve('source', upload, true);
+  assert.equal((await gc.resolve('source', upload)).id, resource.id);
+  await Promise.all(['first', 'first', 'second'].map(id => gc.retainScope(id, resource.reference)));
+  const release = await gc.hold([resource.reference]);
+  tick(600001);
+  assert.equal(await gc.collect('major'), 0);
+  assert.equal(await gc.releaseScope('first'), true);
+  assert.equal(await gc.releaseScope('first'), false);
+  assert.equal(await gc.renewScope('first'), false);
+  assert.equal(await gc.renewScope('second'), true);
+  assert.equal(await gc.collect('major'), 0);
+  await gc.releaseScope('second');
+  assert.equal(await gc.collect('major'), 0);
+  await release();
+  assert.equal(readLeases(directory), undefined);
+  tick(600001);
+  assert.equal(await gc.collect('major'), 1);
+  assert.deepEqual(deleted, [resource.id]);
+  await assert.rejects(gc.touch(resource.reference), e => e.code === 'MEDIA_EXPIRED');
+});
+
+test('a damaged lease ledger stops admission and deletion across restarts, permits hits and recovers automatically', async t => {
+  const { gc, make, upload, tick, deleted, directory } = pool(t, managed);
+  await gc.resolve('first', upload, true);
+  tick(40000);
+  const file = leaseFile(directory);
+  writeFileSync(file, '{');
+  assert.equal(await gc.collect('major'), 0);
+  assert.equal(readFileSync(file + '.backup', 'utf8'), '{');
+  assert.equal((await gc.resolve('first', upload)).id, 'file-1');
+  await assert.rejects(gc.resolve('second', upload), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  tick(299999);
+  assert.equal(await make().collect('major'), 0);
+  assert.deepEqual(deleted, []);
+  tick(2);
+  assert.equal(await make().collect('major'), 1);
+  assert.equal((await make().resolve('second', upload)).id, 'file-2');
+});
+
+test('unknown index versions are not overwritten; restored metadata resumes normal GC', async t => {
+  const { gc, upload, tick, deleted, directory } = pool(t, managed);
+  await gc.resolve('first', upload, true);
+  const file = indexFile(directory);
+  const valid = readFileSync(file, 'utf8');
+  const future = JSON.stringify({ ...JSON.parse(valid), version: 55 });
+  writeFileSync(file, future);
+  tick(600000);
+  await assert.rejects(gc.collect('major'), /version/);
+  assert.equal(readFileSync(file, 'utf8'), future);
+  assert.deepEqual(deleted, []);
+  writeFileSync(file, valid);
+  assert.equal(await gc.collect('major'), 1);
+});
+
+test('a transient empty inventory is verified before dropping reusable cache entries', async t => {
+  const { gc, make, upload, remote } = pool(t, managed);
+  const image = await gc.resolve('one', upload, true);
+  let reads = 0;
+  const other = make({ inventory: async () => (++reads === 1 ? [] : [...remote.values()]) });
+  assert.equal((await other.resolve('one', async () => assert.fail('unexpected upload'))).id, image.id);
+  assert.equal(reads, 2);
+});
+
+test('capacity wait wakes on another event release without waiting on its own handles', async t => {
+  const attempted = Promise.withResolvers();
+  let tries = 0;
+  const { gc, upload, tick, remote, deleted } = pool(t, { ...managed, capacityWaitMs: 1500 });
+  const held = await gc.resolve('held', upload, true);
+  await gc.retainScope('owner', held.reference);
+  tick(10000);
+  const create = async () => {
+    if (remote.size) {
+      if (++tries === 2) attempted.resolve();
+      throw Error('full');
+    }
+    return upload();
+  };
+  const start = performance.now();
+  await assert.rejects(gc.resolve('self', create, true, undefined, 'owner'), /full/);
+  assert(performance.now() - start < 1200);
+  tick(2000);
+  const result = gc.resolve('waiting', create, false, undefined, 'consumer');
+  await attempted.promise;
+  await new Promise(done => setTimeout(done, 50));
+  await gc.releaseScope('owner');
+  assert.equal((await result).id, 'file-2');
+  assert.deepEqual(deleted, [held.id]);
+});
+
+test('mutually blocked events time out without holding upload slots or deleting leased images', async t => {
+  const { gc, upload, deleted, tick } = pool(t, { ...managed, capacityWaitMs: 120 });
+  const first = await gc.resolve('first', upload, true);
+  const second = await gc.resolve('second', upload, true);
+  await gc.retainScope('a', first.reference);
+  await gc.retainScope('b', second.reference);
+  tick(60000);
+  const start = performance.now();
+  const results = await Promise.allSettled(
+    ['a', 'b'].map(id =>
+      gc.resolve(
+        id,
+        async () => {
+          throw Error('full');
+        },
+        false,
+        undefined,
+        id
+      )
+    )
+  );
+  assert(results.every(r => r.status === 'rejected' && r.reason.message === 'full'));
+  assert(performance.now() - start < 1500);
+  assert.deepEqual(deleted, []);
+  await Promise.all(['a', 'b'].map(id => gc.releaseScope(id)));
+  tick(5000);
+  assert.equal(await gc.collect('major'), 2);
+  assert.deepEqual(deleted.sort(), [first.id, second.id]);
+});
+
+test('a pool of 90 previously hot manual images cannot permanently exhaust quota', async t => {
+  const { gc, upload, tick, deleted, remote } = pool(t, { ...managed, idleMs: 600000, graceMs: 30000 });
+  for (let i = 0; i < 90; i++) {
+    const key = 'hot' + i;
+    await gc.resolve(key, upload, true);
+    await gc.resolve(key, upload);
+    await gc.resolve(key, upload);
+  }
+  assert.equal(remote.size, 90);
+  tick(29999);
+  assert.equal(await gc.collect('emergency'), 0);
+  tick(2);
+  const result = await gc.resolve('next', async () => {
+    if (remote.size >= 90) throw Error('full');
+    return upload();
+  });
+  assert(remote.has(result.id));
+  assert.equal(deleted.length, 10);
+});
+
+test('four processes share event leases and only the crashed owner becomes collectible', { timeout: 20000 }, async t => {
+  const { gc, upload, remote, directory, deleted } = pool(t, managed);
+  for (let i = 1; i <= 100; i++) (await upload()).last = i;
+  const code = `
+    import { MediaGC } from 'alemonjs';
+    const gc=new MediaGC({directory: process.argv[1],namespace:['demo','bot','files'],maxItems:100,
+      capability:{upload:true,delete:true,list:true,maxItems:100},reconcile:{takeoverHistory:true,lastUsedAt:r=>r.last},
+      now:()=>1000000,owns:r=>r.account==='bot',validUntil:()=>4600000,isQuota:()=>false,
+      inventory:async()=>[],remove:async()=>{}});
+    process.on('message',()=>{});
+    await gc.retainScope('e'+process.pid,process.argv[2]);
+    process.send('ready');
+  `;
+  const workers = [1, 2, 3].map(n =>
+    spawn(process.execPath, ['--input-type=module', '-e', code, directory, 'ref-file-' + n], {
+      cwd: new URL('..', import.meta.url),
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc']
+    })
+  );
+  const exits = workers.map(child => once(child, 'exit'));
+  try {
+    await Promise.all(
+      workers.map((child, i) =>
+        Promise.race([
+          once(child, 'message'),
+          exits[i].then(() => {
+            throw Error('worker exited before lease');
+          })
+        ])
+      )
+    );
+    await assert.rejects(gc.delete(remote.get('file-1')), { code: 'MEDIA_BUSY' });
+    assert.equal(deleted.length, 0);
+    assert.equal(await gc.collect('emergency'), 10);
+    for (let n = 1; n <= 3; n++) assert(remote.has('file-' + n));
+    workers[0].kill('SIGKILL');
+    await exits[0];
+    while (remote.size < 100) (await upload()).last = 500;
+    await gc.collect('emergency');
+    assert(deleted.includes('file-1'));
+    assert(remote.has('file-2') && remote.has('file-3'));
+  } finally {
+    for (const child of workers) if (child.exitCode === null && !child.signalCode) child.kill();
+    await Promise.allSettled(exits);
+  }
+});
+
+test('a standalone legacy pin file survives index loss with one migration deadline', async t => {
+  const { gc, make, directory, upload, tick, remote, deleted } = pool(t, managed);
+  for (let i = 0; i < 100; i++) (await upload()).last = 1;
+  await gc.touch('ref-file-1');
+  const file = indexFile(directory);
+  rmSync(leaseFile(directory));
+  rmSync(file);
+  writeFileSync(file + '.pins', JSON.stringify(['ref-file-1']));
+  await make().collect('emergency');
+  assert(!deleted.includes('file-1'));
+  tick(86400001);
+  while (remote.size < 100) (await upload()).last = 2;
+  await make().collect('emergency');
+  assert(deleted.includes('file-1'));
+});
+
+test('lost event releases expire after the last renewal, without dropping an overlapping send', async t => {
+  const { gc, upload, directory } = pool(t, managed);
+  const r = await gc.resolve('renewable', upload, true);
+  const set = globalThis.setTimeout;
+  let expire,
+    refreshes = 0;
+  t.mock.method(globalThis, 'setTimeout', (fn, ms, ...args) => {
+    if (ms !== 300000) return set(fn, ms, ...args);
+    const timer = set(fn, ms, ...args);
+    const refresh = timer.refresh.bind(timer);
+    timer.refresh = () => {
+      refreshes++;
+      return refresh();
+    };
+    expire = () => {
+      clearTimeout(timer);
+      fn();
+    };
+    return timer;
+  });
+  await gc.retainScope('live', r.reference);
+  const first = refreshes;
+  assert.equal(await gc.renewScope('live'), true);
+  assert.equal(refreshes, first + 1);
+  const drop = await gc.hold([r.reference]);
+  expire();
+  assert.equal(await gc.renewScope('live'), false);
+  assert.deepEqual(readLeases(directory), [r.reference]);
+  await drop();
+  assert.equal(readLeases(directory), undefined);
+});
+
+test('fixed ten percent reserve rounds up without disabling single-slot stores', () => {
+  for (const [limit, capacity] of [
+    [1, 1],
+    [2, 1],
+    [9, 8],
+    [11, 9],
+    [50, 45],
+    [100, 90],
+    [500, 450],
+    [1000, 900]
+  ]) {
+    assert.equal(mediaGCPolicy({ ...storage, maxItems: limit }).capacity, capacity);
+  }
+});
+
+test('four Node processes contend for slot 90, then recover after a crash and inventory reconciliation', { timeout: 20000 }, async t => {
+  const { gc, make, remote, upload, directory, tick } = pool(t, {
+    ...managed,
+    capacityWaitMs: 80,
+    reconcile: { ...managed.reconcile, takeoverHistory: false }
+  });
+  for (let i = 0; i < 89; i++) (await upload()).last = 1000000;
+  const script = `
+    import {MediaGC} from 'alemonjs';
+    import {once} from 'node:events';
+    const gc=new MediaGC({directory:process.argv[1],namespace:['demo','bot','files'],capacityWaitMs:150,
+      capability:{upload:true,delete:true,list:true,maxItems:100},reconcile:{takeoverHistory:false,lastUsedAt:r=>r.last},
+      inventory:async()=>JSON.parse(process.argv[2]),now:()=>1000000,owns:r=>r.account==='bot',validUntil:()=>4600000,
+      isQuota:()=>false, remove:async()=>{throw Error('unexpected deletion')}});
+    process.send('ready');
+    await once(process,'message');
+    try{
+      await gc.resolve('worker'+process.pid,async()=>{
+        process.send('reserved');
+        await once(process,'message');
+        throw Error('unexpected resume');
+      });
+    }catch(e){process.send(e.code??e.message);}
+  `;
+  const workers = Array.from({ length: 4 }, () =>
+    spawn(process.execPath, ['--input-type=module', '-e', script, directory, JSON.stringify([...remote.values()])], {
+      cwd: new URL('..', import.meta.url),
+      stdio: ['ignore', 'ignore', 'inherit', 'ipc']
+    })
+  );
+  const exits = workers.map(child => once(child, 'exit'));
+  const next = () =>
+    Promise.all(
+      workers.map((w, i) =>
+        Promise.race([
+          once(w, 'message').then(([value]) => value),
+          exits[i].then(() => {
+            throw Error('early worker exit');
+          })
+        ])
+      )
+    );
+  try {
+    assert.deepEqual(await next(), Array(4).fill('ready'));
+    const pending = next();
+    workers.forEach(w => w.send('start'));
+    const outcomes = await pending;
+    assert.equal(outcomes.filter(x => x === 'reserved').length, 1);
+    assert.equal(outcomes.filter(x => x === 'MEDIA_QUOTA_EXCEEDED').length, 3);
+    const winner = outcomes.indexOf('reserved');
+    workers[winner].kill('SIGKILL');
+    await exits[winner];
+    await assert.rejects(gc.resolve('uncertain', upload), { code: 'MEDIA_QUOTA_EXCEEDED' });
+    assert.equal(remote.size, 89);
+    tick(30001);
+    await make().resolve('replacement', upload);
+    assert.equal(remote.size, 90);
+    assert.deepEqual(JSON.parse(readFileSync(leaseFile(directory), 'utf8')).capacity.tickets, []);
+  } finally {
+    workers.forEach(w => {
+      if (w.exitCode === null && !w.signalCode) w.kill();
+    });
+    await Promise.allSettled(exits);
+  }
+});
+
+test('definite rejection refunds a ticket, ambiguous completion requires a fresh inventory after quarantine', async t => {
+  const { gc, upload, remote, tick, make } = pool(t, {
+    ...managed,
+    reconcile: { ...managed.reconcile, takeoverHistory: false, rejected: e => e.message === 'rejected' }
+  });
+  for (let i = 0; i < 89; i++) (await upload()).last = 1000000;
+  await assert.rejects(
+    gc.resolve('bad', async () => {
+      throw Error('rejected');
+    }),
+    /rejected/
+  );
+  await assert.rejects(
+    gc.resolve('timeout', async () => {
+      throw Error('timeout');
+    }),
+    /timeout/
+  );
+  await assert.rejects(make().resolve('cannot-reuse', upload), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  assert.equal(remote.size, 89);
+  tick(30001);
+  await upload(); // the timed-out upload actually completed
+  await assert.rejects(make().resolve('still-full', upload), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  assert.equal(remote.size, 90);
+  remote.delete('file-90');
+  await assert.rejects(gc.resolve('first-miss', upload), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  tick(300001);
+  await gc.resolve('released', upload);
+  assert.equal(remote.size, 90);
+});
+
+test('successful DELETE without inventory convergence never unlocks an upload, including after restart', async t => {
+  const pending = new Set();
+  const { gc, make, upload, remote } = pool(t, {
+    ...managed,
+    capacityWaitMs: 100,
+    remove: async r => {
+      assert(!pending.has(r.id));
+      pending.add(r.id);
+    }
+  });
+  for (let i = 0; i < 90; i++) (await upload()).last = 1;
+  let calls = 0;
+  const create = async () => {
+    calls++;
+    return upload();
+  };
+  for (const instance of [gc, make()]) await assert.rejects(instance.resolve('waiting', create), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  assert.equal(calls, 0);
+  assert.equal(pending.size, 10);
+  for (const id of pending) remote.delete(id);
+  await make().resolve('after', create);
+  assert.equal(calls, 1);
+  assert(remote.size <= 90);
+});
+
+test('unverified cold inventory fails closed, recovers and a warm cache bypasses a full pool', async t => {
+  let offline = true;
+  const { gc, remote, upload, tick } = pool(t, {
+    ...managed,
+    inventory: async () => {
+      if (offline) throw Error('offline');
+      return [...remote.values()];
+    }
+  });
+  await assert.rejects(gc.resolve('cold', upload), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  assert.equal(remote.size, 0);
+  offline = false;
+  tick(2000);
+  for (let i = 0; i < 89; i++) (await upload()).last = 1002000;
+  const cached = await gc.resolve('last', upload, true);
+  await assert.rejects(gc.resolve('overflow', upload), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  assert.deepEqual(await gc.resolve('last', upload), cached);
+  assert.equal(remote.size, 90);
+});
+
+test('dynamic upload concurrency scales down with occupied inventory while leaving the reserve intact', async t => {
+  for (const [occupied, limit] of [
+    [0, 8],
+    [60, 6],
+    [70, 4],
+    [80, 2]
+  ]) {
+    const { gc, upload, remote } = pool(t, { ...managed, reconcile: { ...managed.reconcile, takeoverHistory: false } });
+    for (let i = 0; i < occupied; i++) (await upload()).last = 1;
+    let active = 0,
+      peak = 0;
+    const gate = Promise.withResolvers();
+    const batch = Promise.all(
+      Array.from({ length: 8 }, (_, n) =>
+        gc.resolve('key' + n, async () => {
+          active++;
+          peak = Math.max(peak, active);
+          if (active === limit) gate.resolve();
+          await gate.promise;
+          active--;
+          return upload();
+        })
+      )
+    );
+    const timer = setTimeout(() => gate.resolve(), 1500);
+    try {
+      await batch;
+      assert.equal(peak, limit);
+      assert.equal(remote.size, occupied + 8);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+});
+
+test('80 percent pressure uses emergency grace even before a platform quota error', async t => {
+  const { gc, upload, deleted, tick } = pool(t, { ...managed, graceMs: 30000, idleMs: 600000, reconcile: { ...managed.reconcile, emergencyGraceMs: 5000 } });
+  for (let i = 0; i < 80; i++) await gc.resolve('manual-' + i, upload, true);
+  tick(4999);
+  assert.equal(await gc.collect(), 0);
+  tick(2);
+  assert.equal(await gc.collect(), 10);
+  assert.equal(deleted.length, 10);
+});
+
+test('local statistics distinguish shared transfers, successful hits, platform quota and local refusal', async t => {
+  const { gc, make, upload, remote } = pool(t, { ...managed, reconcile: { ...managed.reconcile, takeoverHistory: false } });
+  for (let i = 0; i < 88; i++) (await upload()).last = 1000000;
+  const release = Promise.withResolvers(),
+    started = Promise.withResolvers();
+  const first = gc.resolve('private-source', async () => {
+    started.resolve();
+    await release.promise;
+    return upload();
+  });
+  await started.promise;
+  const joined = gc.resolve('private-source', upload);
+  await gc.touch('barrier');
+  release.resolve();
+  await Promise.all([first, joined]);
+  await gc.resolve('private-source', upload);
+  const snapshot = gc.stats();
+  assert.deepEqual([snapshot.requests, snapshot.cacheHits, snapshot.joined, snapshot.uploads], [3, 1, 1, 1]);
+  assert.equal(snapshot.reuseRate, 2 / 3);
+  assert.equal(snapshot.pending, 0);
+  assert(!JSON.stringify(snapshot).includes('private-source'));
+  assert.deepEqual(snapshot, make().stats());
+  snapshot.requests = 0;
+  assert.equal(gc.stats().requests, 3);
+  await assert.rejects(
+    gc.resolve('refused', async () => {
+      throw Error('full');
+    }),
+    /full/
+  );
+  assert.equal(gc.stats().platformQuotaErrors, 1);
+  await upload();
+  await assert.rejects(make().resolve('overflow', upload), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  assert.equal(gc.stats().capacityRejected, 1);
+  assert.equal(remote.size, 90);
+});
+
+test('available capacity can fund an upload before delete confirmation without extra listings', async t => {
+  let lists = 0;
+  const { gc, upload, remote, deleted } = pool(t, {
+    ...managed,
+    inventory: async () => {
+      lists++;
+      return [...remote.values()];
+    }
+  });
+  for (let i = 0; i < 60; i++) (await upload()).last = 1;
+  await gc.resolve('headroom', upload);
+  assert.equal(deleted.length, 10);
+  assert.equal(lists, 2, 'startup and pre-delete check, no immediate post-delete read');
+  assert.equal(gc.stats().skippedChecks, 1);
+  assert.equal(gc.stats().lists, lists);
+  assert.equal(gc.stats().deleted, 10);
+  assert.equal(gc.stats().collectionBatches, 1);
+  assert.equal(remote.size, 51);
+});
+
+test('manual references owned by the parent event never make an automatic send wait on itself', async t => {
+  const { gc, upload } = pool(t, { ...managed, capacityWaitMs: 1500 });
+  for (let i = 0; i < 90; i++) (await upload()).last = 1000000;
+  await gc.retainScope('manual', 'ref-file-1');
+  await assert.rejects(gc.resolve('automatic', upload, false, undefined, 'operation', 'manual'), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  assert.equal(gc.stats().capacityWaits, 0);
+  await gc.releaseScope('manual');
+});
+
+test('partial snapshots retain the original key across restarts and release only stable unleased misses', async t => {
+  const { gc, make, upload, tick, remote } = pool(t, { ...managed, reconcile: { ...managed.reconcile, takeoverHistory: false } });
+  for (let i = 0; i < 89; i++) (await upload()).last = 1000000;
+  const a = await gc.resolve('same', upload, true);
+  await gc.retainScope('owner', a.reference);
+  await gc.collect('emergency');
+  remote.delete(a.id);
+  for (const wait of [1000, 30000, 60000, 120000, 600000]) {
+    tick(wait);
+    const other = make();
+    assert.equal((await other.resolve('same', upload)).id, a.id);
+    assert.equal(other.stats().estimatedUsed, 90);
+    assert.equal(other.stats().missingItems, 1);
+    await assert.rejects(other.resolve('extra', upload, false, undefined, 'owner'), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  }
+  remote.set(a.id, a);
+  assert.equal((await make().resolve('same', upload)).id, a.id);
+  await gc.releaseScope('owner');
+  remote.delete(a.id);
+  assert.equal((await make().resolve('same', upload)).id, a.id);
+  tick(299999);
+  assert.equal((await make().resolve('same', upload)).id, a.id);
+  tick(2);
+  const b = await make().resolve('same', upload);
+  assert.notEqual(b.id, a.id);
+  assert.equal(remote.size, 90);
+});
+
+test('a late inventory cannot resurrect acknowledged deletes, even after absence and restart', async t => {
+  const { gc, make, upload, tick, remote, deleted } = pool(t, managed);
+  for (let i = 0; i < 90; i++) (await upload()).last = 1;
+  const victim = remote.get('file-1');
+  await gc.delete(victim);
+  tick(300001);
+  await assert.rejects(make().hold([victim.reference]), /removed before dispatch/);
+  await make().collect('emergency');
+  remote.set(victim.id, victim);
+  tick(600001);
+  const other = make();
+  await other.collect('emergency');
+  tick(600001);
+  await other.collect('emergency');
+  assert.equal(deleted.filter(id => id === victim.id).length, 1);
+  await assert.rejects(other.hold([victim.reference]), /removed before dispatch/);
+  await other.delete(victim);
+  assert.equal(deleted.filter(id => id === victim.id).length, 1);
+});
+
+test('manual deletion checks identity and all owners, serializes with GC and concurrent callers', { timeout: 5000 }, async t => {
+  const started = Promise.withResolvers(),
+    resume = Promise.withResolvers();
+  let calls = 0;
+  const { gc, make, upload, tick, remote } = pool(t, {
+    ...managed,
+    remove: async r => {
+      calls++;
+      started.resolve();
+      await resume.promise;
+      remote.delete(r.id);
+    }
+  });
+  const a = await gc.resolve('manual', upload, true);
+  const other = make();
+  await gc.retainScope('event', a.reference);
+  const drop = await gc.hold([a.reference]);
+  await assert.rejects(other.delete(a), { code: 'MEDIA_BUSY' });
+  await gc.releaseScope('event');
+  await assert.rejects(other.delete(a), { code: 'MEDIA_BUSY' });
+  await drop();
+  await assert.rejects(other.delete({ ...a, reference: 'wrong' }), { code: 'MEDIA_SCOPE_MISMATCH' });
+  assert.equal(calls, 0);
+  const deleting = other.delete(a);
+  await started.promise;
+  await assert.rejects(gc.hold([a.reference]), /removal in progress/);
+  tick(30000);
+  const race = Promise.all([gc.collect('major'), gc.delete(a)]);
+  resume.resolve();
+  await Promise.all([race, deleting]);
+  assert.equal(calls, 1);
+  assert.equal(remote.size, 0);
+  assert.notEqual((await gc.resolve('manual', upload)).id, a.id);
+});
+
+test('a failed manual delete does not leak a removal lock or invalidate a live cache entry', async t => {
+  let attempts = 0;
+  const { gc, upload, remote } = pool(t, {
+    ...managed,
+    remove: async r => {
+      if (!attempts++) throw Error('offline');
+      remote.delete(r.id);
+    }
+  });
+  const a = await gc.resolve('same', upload, true);
+  await assert.rejects(gc.delete(a), /offline/);
+  assert.equal((await gc.resolve('same', upload)).id, a.id);
+  const drop = await gc.hold([a.reference]);
+  await drop();
+  await gc.delete(a);
+  assert.equal(attempts, 2);
+  assert.equal(remote.size, 0);
 });

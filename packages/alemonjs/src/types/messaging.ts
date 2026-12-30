@@ -215,6 +215,9 @@ export type StandardEventDetails = {
 
 /** Semantic actions used by hooks; adapters translate wire formats. */
 export type MessagingActionMap = {
+  'media.resource.stats': [{ usage: 'markdown' }, ReturnType<import('../platform/media-gc.js').MediaGC<{ id: string; reference: string }>['stats']>];
+  'media.resource.releaseScope': [{ scopeId: string }, boolean];
+  'media.resource.renewScope': [{ scopeId: string }, boolean];
   'media.resource.resolve': [{ image: MediaImage; usage: MediaUsage; target?: ActionTarget }, MediaResource];
   'media.resource.upload': [{ type: 'image'; source: MediaSourceInput; usage: MediaUsage; target?: ActionTarget }, MediaResource];
   'media.resource.list': [{ usage: MediaUsage; cursor?: string }, MediaResourcePage];

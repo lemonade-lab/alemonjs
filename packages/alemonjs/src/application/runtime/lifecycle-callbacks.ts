@@ -1,3 +1,4 @@
+import { disposeMediaEvents } from '../../common/media-event.js';
 import { withAppContext } from './app-context.js';
 import { getRuntimeCore, isRuntimeAppEventReady, listChildrenApps } from './store.js';
 import { blockedBeforeDispatch, skipConfiguredEvent } from './event-access.js';
@@ -95,6 +96,7 @@ export const dispatchAppReady = async (appName: string, store: { response: any[]
 };
 
 export const dispatchAppDispose = async (appName: string, error?: unknown, cycle = getChildrenApp(appName)?.cycle) => {
+  await disposeMediaEvents(appName);
   for (const handler of [cycle?.onDispose, cycle?.unMounted]) {
     try {
       await withAppContext(appName, () => handler?.call(cycle, error));

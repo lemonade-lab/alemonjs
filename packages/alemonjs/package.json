@@ -1,6 +1,6 @@
 {
   "name": "alemonjs",
-  "version": "2.1.146",
+  "version": "2.1.147",
   "description": "bot script",
   "author": "lemonade",
   "license": "MIT",
@@ -80,6 +80,7 @@
     "mime-types": "^3.0.1",
     "public-ip": "^7.0.1",
     "qrcode": "^1.5.4",
+    "s3mini": "1.0.3",
     "semver": "^7.8.5",
     "ws": "^8.18.0",
     "yaml": "^2.5.1"

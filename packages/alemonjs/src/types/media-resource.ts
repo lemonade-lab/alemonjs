@@ -11,6 +11,8 @@ export type MediaImageSource = { kind: 'media-source'; type: 'image'; source: Me
 /** A platform resource is not a portable source. Its reference is opaque. */
 export type MediaResource = {
   kind: 'media-resource';
+  /** Temporary framework lease, not a promise of platform retention. */
+  lifecycle?: { temporary: true; managed: true; scope: 'event' | 'operation' };
   type: 'image';
   id: string;
   owner: { platform: string; botId: string };
@@ -102,6 +104,7 @@ export type MediaErrorCode =
   | 'MEDIA_TOO_LARGE'
   | 'MEDIA_FORMAT_UNSUPPORTED'
   | 'MEDIA_QUOTA_EXCEEDED'
+  | 'MEDIA_BUSY'
   | 'MEDIA_EXPIRED'
   | 'MEDIA_SCOPE_MISMATCH'
   | 'MEDIA_USAGE_UNSUPPORTED'

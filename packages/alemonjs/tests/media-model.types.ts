@@ -15,7 +15,8 @@ async function check() {
     const md = Format.createMarkdown().addImage(resource);
     const results = await useMessage(context)[0].send(Format.create().addMarkdown(md).value);
     results[0].media?.resources.forEach(item => console.log(item.id));
-    await media.delete(resource);
+    const deletion = await media.delete(resource);
+    if (deletion.media?.reason === 'MEDIA_BUSY') return;
   }
   await media.list({ usage: 'markdown', cursor: 'next' });
   const capabilities = await media.capabilities();
@@ -43,6 +44,11 @@ async function deliveryTests() {
   await message.send({ format, strategy: 'strict' });
   // @ts-expect-error Unknown strategies must not opt the caller into lossy delivery.
   await message.send({ format, strategy: 'silent' });
+  const stats = await media.gcStats();
+  if (stats.data) {
+    const rates: number[] = [stats.data.reuseRate, stats.data.delivery.degradedRate, stats.data.platformQuotaErrorRate];
+    console.log(rates);
+  }
   const quota = await media.quota({ usage: 'markdown' });
   if (quota.code === ResultCode.Ok) console.log(quota.data.remaining);
 }

@@ -1,3 +1,4 @@
+import { trackMediaTask } from './media-event.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 
 /** Internal dependency boundary. Production execution keeps its existing defaults. */
@@ -71,6 +72,7 @@ export function scopedSet<T>(): Set<T> {
 
 /** Observe detached framework work without changing production rejection semantics. */
 export function trackRuntimeTask<T>(task: T, reportError = true): T {
+  trackMediaTask(task);
   const execution = runtimeExecution.getStore();
 
   if (execution && task && typeof (task as any).then === 'function') {

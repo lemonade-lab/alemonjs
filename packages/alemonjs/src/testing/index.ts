@@ -1,3 +1,4 @@
+import { runMediaEvent } from '../common/media-event.js';
 import { withAppContext } from '../application/runtime/app-context.js';
 import { runtimeScope, runtimeExecution, type RuntimeScope, type RuntimeExecution } from '../common/runtime-scope.js';
 import { getConfig, type ConfigValue } from '../common/config.js';
@@ -262,7 +263,7 @@ export function createTestApp(options: TestAppOptions = {}) {
 
         try {
           return await Promise.race([
-            event ? withProcessorTrace(event.name, event, work) : work(),
+            event ? runMediaEvent(() => withProcessorTrace(event.name, event, work)) : work(),
             new Promise<never>((_resolve, reject) => {
               timer = setTimeout(() => reject(new Error(`Test execution timed out after ${timeoutMs}ms`)), timeoutMs);
             })

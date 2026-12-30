@@ -35,7 +35,8 @@
     "test:conversation": "yarn workspace alemonjs build && node packages/alemonjs/tests/conversation.contract.mjs",
     "test:testing": "yarn workspace alemonjs build && yarn test:testing:types && node --import tsx --test packages/alemonjs/tests/testing.test.mjs packages-cl/create-alemonjs/template/alemonjs/test/hello.test.ts",
     "test:testing:types": "node node_modules/typescript/bin/tsc --noEmit --strict --skipLibCheck --module ESNext --moduleResolution Bundler --target ES2022 packages/alemonjs/tests/testing.types.ts",
-    "test:media": "yarn workspace alemonjs build && yarn test:media:types && node --test packages/alemonjs/tests/media-model.test.mjs packages/alemonjs/tests/media-gc.test.mjs packages/alemonjs/tests/media-matrix.test.mjs && yarn workspace @alemonjs/qq-bot test:materials",
+    "test:media:stress": "yarn workspace alemonjs build && node packages/alemonjs/tests/media-gc.stress.mjs && node packages/alemonjs/tests/media-send.stress.mjs && node packages/alemonjs/tests/media-consistency.stress.mjs",
+    "test:media": "yarn workspace alemonjs build && yarn test:media:types && node --test packages/alemonjs/tests/media-model.test.mjs packages/alemonjs/tests/media-event.test.mjs packages/alemonjs/tests/media-gc.test.mjs packages/alemonjs/tests/media-matrix.test.mjs packages/alemonjs/tests/media-storage.test.mjs && yarn workspace @alemonjs/qq-bot test:materials",
     "test:media:types": "node node_modules/typescript/bin/tsc --noEmit --strict --skipLibCheck --module ESNext --moduleResolution Bundler --target ES2022 packages/alemonjs/tests/media-model.types.ts"
   },
   "devDependencies": {

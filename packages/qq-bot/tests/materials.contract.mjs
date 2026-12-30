@@ -40,7 +40,7 @@ const server = createServer(async (req, res) => {
     return res.end(png);
   }
   if (url.pathname === '/v2/media-images/prepare') {
-    if (mode === 'quota') return json({ code: 40035007, message: 'quota full' }, 400);
+    if (mode === 'quota' || mode === 'quota-controls') return json({ code: 40035007, message: 'quota full' }, 400);
     assert.equal(body.file_size, png.length);
     assert.equal(body.md5, md5);
     assert.equal(body.sha1, createHash('sha1').update(png).digest('hex'));
@@ -74,6 +74,7 @@ const server = createServer(async (req, res) => {
     if (mode === 'disconnect') return req.socket.destroy();
     if (mode === 'timeout') return;
     if (mode === 'denied') return json({ code: 304057, message: 'keyboard requires markdown' }, 400);
+    if (mode === 'quota-controls' && body.keyboard) return json({ code: 999, message: 'send failed' }, 500);
     if (mode === 'no-md-buttons' && body.msg_type === 2 && body.keyboard) return json({ code: 4000, message: 'msg_type 2 does not support keyboard' }, 400);
     if (mode === 'ambiguous') return json({ code: 4000, message: 'invalid keyboard' }, 400);
     if (mode === 'server-code') return json({ code: 50000001, message: 'keyboard requires markdown' }, 503);
@@ -100,6 +101,9 @@ const adapter = await app.runHandler(
   app.events.groupMessage()
 );
 for (const action of [
+  'media.resource.stats',
+  'media.resource.releaseScope',
+  'media.resource.renewScope',
   'media.resource.upload',
   'media.resource.resolve',
   'media.resource.list',
@@ -204,6 +208,8 @@ try {
   const estimate = await run(e => useMessage(e)[0].inspect(localMessage));
   assert.equal(estimate.estimated.quotaCost, 1);
   assert.equal(records.length, start);
+  const statsBefore = (await run(e => useMedia(e)[0].gcStats())).data;
+  assert.equal(records.length, start);
   mode = 'quota';
   const full = await run(e => useMessage(e)[0].send(localMessage.value));
   assert.equal(full[0].media.reason, 'MEDIA_QUOTA_EXCEEDED');
@@ -215,19 +221,33 @@ try {
   const degraded = await run(e => useMessage(e)[0].send({ format: localMessage, strategy: 'fallback' }));
   assert.equal(degraded[0].code, ResultCode.Ok);
   assert.equal(degraded[0].delivery.degraded, true);
+  const requestCount = records.length;
+  const statsAfter = (await run(e => useMedia(e)[0].gcStats())).data;
+  assert.equal(records.length, requestCount, 'stats must not call QQ');
+  assert.equal(statsAfter.delivery.attempts - statsBefore.delivery.attempts, 2);
+  assert.equal(statsAfter.delivery.failed - statsBefore.delivery.failed, 1);
+  assert.equal(statsAfter.delivery.degraded - statsBefore.delivery.degraded, 1);
+  assert(statsAfter.platformQuotaErrors > statsBefore.platformQuotaErrors);
+  assert.equal(statsAfter.activeScopes, 0);
+  assert(!JSON.stringify(statsAfter).includes('qqbot-media://'));
   assert.equal(degraded[0].delivery.actual, 'message');
   assert.equal(records.at(-1).body.msg_type, 7);
   assert.equal(records.at(-1).body.content, '说明');
   assert.equal(records.slice(start).filter(x => x.path.endsWith('/messages')).length, 1);
-  mode = 'expired';
-  const invalid = await run(e => useMessage(e)[0].send(bubble.value));
-  assert.equal(invalid[0].media.reason, 'MEDIA_EXPIRED');
-  assert.equal(invalid[0].media.failure.code, 40035009);
   mode = 'send-fail';
   const sentCount = records.length;
   const rejected = await run(e => useMessage(e)[0].send({ format: bubble, strategy: 'fallback' }));
   assert.equal(rejected[0].media.stage, 'send');
   assert.equal(records.length, sentCount + 1);
+  mode = 'expired';
+  const invalid = await run(e => useMessage(e)[0].send(bubble.value));
+  assert.equal(invalid[0].media.reason, 'MEDIA_EXPIRED');
+  assert.equal(invalid[0].media.failure.code, 40035009);
+  const afterExpiry = records.length;
+  const [staleHit] = await run(e => useMessage(e)[0].send(bubble.value));
+  assert.equal(staleHit.media.stage, 'prepare');
+  assert.equal(staleHit.media.reason, 'MEDIA_EXPIRED');
+  assert.equal(records.length, afterExpiry, 'known expired references never reach dispatch');
   mode = '';
   prepared = records.filter(row => row.path.endsWith('/prepare')).length;
   const managed = await app.runHandler(async () => {
@@ -531,6 +551,17 @@ try {
   );
   assert.equal(separated[0].content, '登录说明\n第二行');
   assert.equal(separated[1].keyboard.content.rows[0].buttons[0].action.data, '/query');
+  mode = 'quota-controls';
+  const rejectedStart = records.length;
+  const receipts = await run(e => useMessage(e)[0].send({ format: auto }));
+  assert.deepEqual(
+    receipts.map(r => r.code),
+    [ResultCode.Ok, ResultCode.Fail]
+  );
+  assert.deepEqual(
+    attempts(rejectedStart).map(r => r.msg_type),
+    [7, 2]
+  );
   mode = 'restrict';
   await matrix(true);
   mode = '';

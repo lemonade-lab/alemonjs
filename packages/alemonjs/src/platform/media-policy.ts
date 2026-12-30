@@ -1,3 +1,4 @@
+import { mediaCapacity } from './media-capacity.js';
 import type { MediaCapability } from '../types/media-resource.js';
 
 /** Only active resource counts govern remote pressure. Byte and message limits are unrelated. */
@@ -7,7 +8,12 @@ export function mediaGCPolicy(capability?: MediaCapability) {
   const safe = capability?.upload === true && capability.delete === true && capability.unlimitedItems !== true;
   const remote = !safe || max === 0 || (max !== undefined && !known) ? 'off' : known ? 'pressure' : 'adaptive';
 
-  return { remote, maxItems: known ? max : undefined, expiration: capability?.expiration } as const;
+  return {
+    remote,
+    ...(remote === 'pressure' && { capacity: mediaCapacity(max) }),
+    maxItems: known ? max : undefined,
+    expiration: capability?.expiration
+  } as const;
 }
 
 /** Ephemeral receipts never go to disk. One unreferenced timer per cache, even for long TTLs. */
@@ -70,13 +76,11 @@ export class MediaReceiptCache<R extends { expiresAt?: number }> {
   }
 }
 
-// Active slots only. Keep the small/unknown-capacity behavior for adapters
-// that cannot provide a complete inventory.
-export function mediaWatermark(limit: number, used: number, demand: number, emergency = false) {
+// Watermarks refer to the platform limit. Admission separately enforces
+// the safety margin, including uploads currently in flight.
+export function mediaWatermark(limit: number, used: number, emergency = false) {
   const ratio = used / limit;
-  const target = emergency || ratio >= 0.95 ? 0.55 : ratio >= 0.85 ? 0.6 : ratio >= 0.75 ? 0.65 : 1;
-  const reserve = Math.min(Math.ceil(limit * 0.4), Math.max(1, demand));
-  const goal = Math.max(0, Math.min(Math.floor(limit * target), limit - reserve));
-
+  const target = emergency || ratio >= 0.8 ? 0.3 : ratio >= 0.7 ? 0.35 : ratio >= 0.6 ? 0.4 : ratio >= 0.5 ? 0.45 : 1;
+  const goal = Math.floor(limit * target);
   return { goal, deficit: Math.max(0, used - goal), batch: Math.max(1, Math.min(10, Math.ceil(limit / 10))) };
 }
