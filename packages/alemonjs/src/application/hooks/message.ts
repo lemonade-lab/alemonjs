@@ -1,4 +1,4 @@
-import { keyboardRecovery, inspectMessageMedia, prepareMessageMedia, MediaPreparationError, needsMediaPreparation } from '../media.js';
+import { sendDeferredControls, keyboardRecovery, inspectMessageMedia, prepareMessageMedia, MediaPreparationError, needsMediaPreparation } from '../media.js';
 import type { DeliveryStrategy, MediaSendResult, MediaResource } from '../../types/media-resource.js';
 import { translate } from '../../common/i18n.js';
 import { runtimeScope, trackRuntimeTask } from '../../common/runtime-scope.js';
@@ -68,7 +68,7 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
       let prepared =
         needsMediaPreparation(val, valueEvent.Platform) || options?.strategy !== undefined
           ? await prepareMessageMedia(val, valueEvent, options?.target ?? resolveActionTarget(valueEvent), options?.strategy)
-          : { format: val, resources: [], delivery: undefined };
+          : { format: val, resources: [], delivery: undefined, controls: undefined };
 
       resources = prepared.resources;
       const { strategy: _strategy, ...deliveryOptions } = options ?? {};
@@ -93,6 +93,7 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
         resources = retry.resources;
         result = await submit(retry.format);
       }
+      await sendDeferredControls(prepared.controls, result, submit);
       const results: MediaSendResult[] = (Array.isArray(result) ? result : [result]).map(item =>
         prepared.delivery
           ? {

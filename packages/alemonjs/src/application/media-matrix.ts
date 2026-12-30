@@ -134,7 +134,11 @@ export function effectiveCapabilities(context: ActionContext, target?: ActionTar
   const rules: Rules = structuredClone({ ...defaults, ...reported?.combinations });
   if (defaults?.buttonGroup) rules.buttonGroup = { ...defaults.buttonGroup, ...reported?.combinations?.buttonGroup };
   if (platform === 'qq-bot' && defaults) {
-    for (const body of ['text', ...media] as Body[]) rules[body] = { ...rules[body], ...defaults[body] };
+    // Keep conservative defaults for older adapters, but honor explicit native keyboard support.
+    for (const body of ['text', ...media] as Body[]) {
+      const native = (body === 'text' || body === 'image') && reported?.combinations?.[body]?.buttonGroup === true;
+      rules[body] = { ...rules[body], ...defaults[body], ...(native && { buttonGroup: true }) };
+    }
   }
   if (scope)
     for (const body of ['text', 'markdown', ...media] as Body[]) {

@@ -279,6 +279,40 @@ test('a definitive Markdown rejection is learned without replay or poisoning nat
   });
 });
 
+test('QQ group and C2C respect reported native image and text keyboards without Markdown materials', async t => {
+  const sent = [];
+  const run = setup(
+    t,
+    {
+      usages: { message: { available: true } },
+      combinations: { text: { buttonGroup: true }, image: { buttonGroup: true } }
+    },
+    p => {
+      sent.push(p.format.map(item => item.type));
+      return ok({ id: '1' });
+    }
+  );
+  for (const privateChat of [false, true]) {
+    await run(
+      'qq-bot',
+      async message => {
+        for (const format of [mixed(), Format.create().addText('菜单').addButtonGroup(keys())]) {
+          const [receipt] = await message.send({ format });
+          assert.equal(receipt.code, ResultCode.Ok);
+        }
+      },
+      'native-qq',
+      privateChat
+    );
+  }
+  assert.deepEqual(sent, [
+    ['Image', 'BT.group'],
+    ['Text', 'BT.group'],
+    ['Image', 'BT.group'],
+    ['Text', 'BT.group']
+  ]);
+});
+
 test('QQ Markdown promotion retains detected and explicit image dimensions', async t => {
   const png = Buffer.from('89504e470d0a1a0a0000000d49484452000003e8000007390806000000', 'hex');
   const input = Format.create().addImage(png);

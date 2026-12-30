@@ -5,7 +5,7 @@ export const platform = 'qq-bot';
 export const platformFullName = '@alemonjs/qq-bot';
 
 export type MediaGCConfig = {
-  /** Allow reclamation of untracked historical Markdown images at capacity. Defaults to false. */
+  /** Reclaim verified historical Markdown images under pressure. Set false to exempt remote-only entries. */
   takeoverHistory?: boolean;
   /** Remote image IDs which the GC must never remove. */
   protectedIds?: string[];

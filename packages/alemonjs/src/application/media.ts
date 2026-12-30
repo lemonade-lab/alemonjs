@@ -1,5 +1,5 @@
 import { effectiveCapabilities, learnKeyboardLimit } from './media-matrix.js';
-import { needsPlan, planMedia } from './media-plan.js';
+import { needsPlan, planMedia, recoverImage } from './media-plan.js';
 import type { DeliveryStrategy, MediaErrorCode, MessageInspection, MediaCapabilities } from '../types/media-resource.js';
 import { cloneDeep } from 'lodash-es';
 import type { MediaImage, MediaImageSource, MediaResource, MediaSourceInput } from '../types/media-resource.js';
@@ -194,24 +194,27 @@ export const prepareMessageMedia = async (format: DataEnums[], context: ActionCo
     let decision = planMedia(snapshot, strategy ?? 'auto', caps);
     if (decision.error) throw new MediaPreparationError(decision.error.message, resources, undefined, decision.error.code);
     let prepared: DataEnums[];
+    let controls: DataEnums[] | undefined;
     try {
       prepared = await walk(decision.format);
     } catch (error) {
       // Only known preparation failures are safe to retry. No message has been sent yet.
       if (
         !(error instanceof MediaPreparationError) ||
-        strategy !== 'fallback' ||
+        (strategy !== 'fallback' && (strategy === 'strict' || context.Platform !== 'qq-bot' || error.reason !== 'MEDIA_QUOTA_EXCEEDED')) ||
         decision.inspection.plan.degraded ||
         !['MEDIA_QUOTA_EXCEEDED', 'MEDIA_TOO_LARGE', 'MEDIA_USAGE_UNSUPPORTED'].includes(error.reason)
       )
         throw error;
-      decision = planMedia(snapshot, strategy, caps, error.reason);
+      const recovery = recoverImage(snapshot, caps, error.reason, context.Platform === 'qq-bot');
+      decision = recovery.decision;
+      controls = recovery.controls;
       if (decision.error || !decision.inspection.plan.degraded) throw error;
       prepared = await walk(decision.format);
     }
     const delivery = decision.inspection.plan;
     if (resources.length) Object.assign(delivery, { reused, uploaded });
-    return { format: prepared, resources, delivery };
+    return { format: prepared, resources, delivery, controls };
   } catch (error) {
     if (error instanceof MediaPreparationError) {
       throw error;
@@ -252,5 +255,16 @@ export async function keyboardRecovery(
   const learned = learnKeyboardLimit(prepared.format, context, target);
   if (prepared.delivery.actual !== 'message' || strategy === 'strict' || (learned && learned !== 'image' && learned !== 'text')) return;
   const replacement = await prepareMessageMedia(prepared.format, context, target, 'auto');
-  if (replacement.delivery.actual === 'markdown' && replacement.delivery.converted && !replacement.delivery.degraded) return replacement;
+  if (replacement.controls || (replacement.delivery.actual === 'markdown' && replacement.delivery.converted && !replacement.delivery.degraded))
+    return replacement;
+}
+
+export async function sendDeferredControls(
+  controls: DataEnums[] | undefined,
+  results: readonly { code: number }[],
+  submit: (items: DataEnums[]) => Promise<unknown>
+) {
+  if (!controls?.length || results.length !== 1 || results[0].code !== ResultCode.Ok) return;
+  // Never turn a successful image receipt into a failed send or replay its caption.
+  await submit([{ type: 'Markdown', value: [{ type: 'MD.content', value: '快捷操作' }] }, ...controls]).catch(() => {});
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test, { after } from 'node:test';
-import { Router, Format, useMessage, shutdownLogger } from 'alemonjs';
+import { Router, Format, ResultCode, useMessage, shutdownLogger } from 'alemonjs';
 import { createTestApp } from 'alemonjs/testing';
 import { normalizeAppsConfig } from '../lib/common/apps-config.js';
 after(() => shutdownLogger());
@@ -47,6 +47,9 @@ test('forced prefix overrides local DSL and res rules', async t => {
 test('send pipeline converts nested Format and MD buttons without mutating reused values', async t => {
   const app = createTestApp({ config: { apps: { main: { command }, other: { command: { ...command, prefix: '/其他', space: false } } } } });
   t.after(() => app.dispose());
+  app.actions.on('media.resource.capabilities', () => [
+    { code: ResultCode.Ok, message: 'ok', data: { usages: {}, combinations: { markdown: { buttonGroup: true } } } }
+  ]);
   const md = Format.createMarkdown()
     .addButton('签到', { data: '#签到' })
     .addButton('外部', { data: '/背包 2', commandTarget: 'other' })

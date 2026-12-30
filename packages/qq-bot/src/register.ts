@@ -1373,8 +1373,8 @@ export const register = (
           result = {
             ...(open && {
               combinations: {
-                text: { buttonGroup: false },
-                image: file,
+                text: { buttonGroup: !markdownToText && nativeKeyboard(client, target?.scope, 'text') },
+                image: { ...file, buttonGroup: !markdownToText && nativeKeyboard(client, target?.scope, 'image') },
                 video: file,
                 audio: file,
                 attachment: file,

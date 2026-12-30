@@ -1,6 +1,6 @@
 import type { MediaGCConfig } from './config.js';
 import * as framework from 'alemonjs';
-import { qqErrorCode } from './sdk/instance.js';
+import { qqErrorCode, responseStatus } from './sdk/instance.js';
 import axios from 'axios';
 import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
@@ -50,6 +50,7 @@ export class QQImageMaterials {
   constructor(private readonly client: QQBotAPI, private readonly botId: string, directory?: string, policy: MediaGCConfig = {}) {
     // Legacy cores still use the in-memory cache below.
     if (!botId || !framework.MediaGC) return;
+    const lastWarning = new Map<string, number>();
     this.gc = new framework.MediaGC<MediaResource>({
       namespace: ['qq-bot', botId, 'markdown', 'image'],
       directory,
@@ -68,7 +69,11 @@ export class QQImageMaterials {
       validUntil: (r, now) => Math.min(now + (r.expiration?.windowSeconds ?? 90 * 86400) * 1000, r.expiration?.expiresAt ?? Infinity),
       isQuota: error => materialReason(error) === 'MEDIA_QUOTA_EXCEEDED',
       reconcile: {
-        takeoverHistory: policy.takeoverHistory === true,
+        takeoverHistory: policy.takeoverHistory !== false,
+        observeUndated: r => r.id.startsWith(botId + '_') && !r.createdAt && !r.expiration?.expiresAt,
+        rateLimited: error => responseStatus(error) === 429,
+        unavailable: error =>
+          responseStatus(error) >= 500 || ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN'].includes((error as NodeJS.ErrnoException)?.code),
         protectedIds: policy.protectedIds,
         emergencyGraceMs: 5000,
         lastUsedAt: r => {
@@ -97,7 +102,15 @@ export class QQImageMaterials {
         return all;
       },
       remove: r => this.#remove(r),
-      onError: () => framework.logger.warn('[qq-bot] 素材回收或索引更新失败，稍后重试')
+      onCollection: stats => {
+        if (stats.mode === 'emergency' || stats.freed < stats.attempted) framework.logger.info('[qq-bot][MediaGC]', stats);
+      },
+      onError: (error, stage = 'unknown') => {
+        const code = qqErrorCode(error) || responseStatus(error) || String((error as NodeJS.ErrnoException)?.code ?? 'unknown').slice(0, 32);
+        if (Date.now() - (lastWarning.get(stage) ?? -Infinity) < 10000) return;
+        lastWarning.set(stage, Date.now());
+        framework.logger.warn('[qq-bot][MediaGC]', { stage, code });
+      }
     });
   }
 
@@ -259,7 +272,7 @@ export class QQImageMaterials {
 
   async list(cursor?: string): Promise<MediaResourcePage> {
     const raw = await this.client.groupService({ method: 'GET', url: '/v2/media-images', params: { cursor } });
-    if (!Array.isArray(raw.images) && !(raw.images == null && raw.total === 0)) throw new Error('Invalid material inventory');
+    if (!Array.isArray(raw.images) && !((raw.images === null || raw.images === undefined) && raw.total === 0)) throw new Error('Invalid material inventory');
 
     this.gc?.observe(raw.total);
     return { Items: (raw.images ?? []).map(item => this.#resource(item)), NextCursor: raw.next_cursor || undefined, Total: raw.total };
@@ -298,7 +311,7 @@ export class QQImageMaterials {
       }
     };
     items.forEach(visit);
-    if (refs.size) return this.gc.hold(refs);
+    if (refs.size) return await this.gc.hold(refs);
   }
 
   async delete(resource: MediaResource) {

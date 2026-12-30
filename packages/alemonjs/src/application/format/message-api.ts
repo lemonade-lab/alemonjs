@@ -1,5 +1,5 @@
 import { translate } from '../../common/i18n.js';
-import { keyboardRecovery, needsMediaPreparation, prepareMessageMedia } from '../media.js';
+import { sendDeferredControls, keyboardRecovery, needsMediaPreparation, prepareMessageMedia } from '../media.js';
 import { type ActionTarget, DataEnums, OnDataFormatFunc } from '../../types/index.js';
 import { ResultCode } from '../../common/variable.js';
 import { sendAction } from '../runtime/cbp/processor/actions.js';
@@ -32,7 +32,9 @@ async function sendDirect(
   const prepared = await prepareMessageMedia(items, context, target);
   const results = await submit(prepared.format);
   const retry = await keyboardRecovery(results, prepared, context, target);
-  return retry ? submit(retry.format) : results;
+  const final = retry ? await submit(retry.format) : results;
+  await sendDeferredControls((retry ?? prepared).controls, final, submit);
+  return final;
 }
 
 /**

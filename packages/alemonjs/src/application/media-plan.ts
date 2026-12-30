@@ -344,3 +344,23 @@ export function planMedia(
   if (inspection.supported === null) warnings.push({ code: 'MEDIA_CAPABILITY_UNKNOWN', message: '平台未声明能力，实际限制以发送结果为准' });
   return { format, inspection };
 }
+
+// Only a single recoverable image with a lossless caption may be split.
+// The original keyboard is submitted only after the image receipt succeeds.
+export function recoverImage(items: DataEnums[], caps: MediaCapabilities | undefined, reason: MediaErrorCode, allowSplit: boolean) {
+  const controls = items.filter(isGroup);
+  if (allowSplit && controls.length && caps?.combinations?.image?.buttonGroup === false && caps?.usages?.message?.available) {
+    const body = items.filter(i => !isGroup(i));
+    const plain = body.filter(isImage);
+    const native =
+      plain.length === 1 &&
+      body.every(i => i.type === 'Text' || i === plain[0]) &&
+      !(plain[0].type === 'Image' && plain[0].media?.kind === 'media-resource' && plain[0].media.usage === 'markdown');
+    const decision = native ? planMedia(body, 'strict', caps) : planMedia(body, 'fallback', caps, reason);
+    if (!decision.error && decision.inspection.plan.actual === 'message') {
+      decision.inspection.plan.degraded = true;
+      return { decision, controls };
+    }
+  }
+  return { decision: planMedia(items, 'fallback', caps, reason), controls: undefined };
+}

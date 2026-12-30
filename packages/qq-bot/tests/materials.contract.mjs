@@ -317,7 +317,7 @@ try {
             const hasMd = pair.some(k => ['markdown', 'raw'].includes(k));
             const buttons = pair.filter(k => k === 'buttons').length;
             const labels = buttons && files.some(k => !k.startsWith('image'));
-            const requireMd = hasMd || (buttons > 0 && !labels);
+            const requireMd = hasMd || (markdownOnly && buttons > 0 && !labels);
             const invalid = files.length > 1 || (requireMd && files.some(k => !k.startsWith('image')));
             const offset = records.length;
             const check = await message.inspect(format);
@@ -362,11 +362,9 @@ try {
     .addMarkdown(Format.createMarkdown().addImage(Media.image({ filePath: path, name: 'no-space.png' })))
     .addButtonGroup(keys());
   const [fallback] = await run(e => useMessage(e)[0].send({ format: withKeys, strategy: 'fallback' }));
-  assert.equal(fallback.media.reason, 'MEDIA_QUOTA_EXCEEDED');
-  assert.deepEqual(
-    records.slice(-2).map(r => r.path),
-    ['/v2/media-images/prepare', '/v2/media-images']
-  );
+  assert.equal(fallback.code, ResultCode.Ok);
+  assert.equal(records.at(-1).body.msg_type, 7);
+  assert.equal(records.at(-1).body.keyboard.content.rows[0].buttons[0].action.data, '/query');
   mode = '';
   const legacyGroup = { ...parts.buttons.value[0], type: 'ButtonGroup' };
   const overflow = Array(6).fill(legacyGroup);
@@ -397,7 +395,7 @@ try {
     const failed = await submit('group', imageKeys);
     assert.equal(failed.code, ResultCode.Fail, uncertain);
     assert.equal(attempts(start).length, 1, uncertain);
-    assert.equal(attempts(start)[0].msg_type, 2, uncertain);
+    assert.equal(attempts(start)[0].msg_type, 7, uncertain);
   }
   mode = 'restrict';
   const initial = records.length;
@@ -407,11 +405,12 @@ try {
   const pair = attempts(initial);
   assert.deepEqual(
     pair.map(b => b.msg_type),
-    [2]
+    [7, 2]
   );
   assert.equal(pair[0].msg_id, 'original');
   assert.equal(pair[0].keyboard.content.rows[0].buttons[0].action.data, '/query');
-  assert.match(pair[0].markdown.content, /菜单.*qqbot-media/s);
+  assert.match(pair[1].markdown.content, /菜单.*qqbot-media/s);
+  assert.match(pair[1].markdown.content, /#1px #1px/);
   const predicted = await run(e => useMessage(e)[0].inspect(imageKeys));
   assert.equal(predicted.plan.actual, 'markdown');
   assert.equal(predicted.estimated.quotaCost, 1);
@@ -419,14 +418,18 @@ try {
   const textKeys = Format.create().addText('文字').addButtonGroup(keys());
   const denied = await submit('group', textKeys, { strategy: 'strict' });
   assert.equal(denied.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
-  assert.equal(records.length, cold, 'strict rejects before transport');
+  assert.deepEqual(
+    attempts(cold).map(b => b.msg_type),
+    [0],
+    'strict tries native text only'
+  );
   mode = 'reject-both';
   const twice = records.length;
   const failedAgain = await submit('c2c', textKeys);
   assert.equal(failedAgain.code, ResultCode.Fail);
   assert.deepEqual(
     attempts(twice).map(b => b.msg_type),
-    [2]
+    [0, 2]
   );
   mode = 'restrict';
   const proactive = records.length;
@@ -438,7 +441,7 @@ try {
   assert(!records.slice(proactive).some(row => row.path.endsWith('/prepare')));
   assert.deepEqual(
     attempts(proactive).map(b => b.msg_type),
-    [2]
+    [7, 2]
   );
   for (const scope of ['group', 'c2c'])
     for (const kind of ['audio', 'video', 'attachment']) {
@@ -488,13 +491,32 @@ try {
   assert.equal(records.length, beforeToken);
   mode = 'quota';
   const [noSpace] = await run(e => useMessage(e)[0].send({ format: withKeys, strategy: 'fallback' }));
-  assert.equal(noSpace.media.reason, 'MEDIA_QUOTA_EXCEEDED');
-  assert.equal(records.length, beforeToken + 2);
+  assert.equal(noSpace.code, ResultCode.Ok);
+  assert.equal(noSpace.delivery.degraded, true);
+  assert.equal(records[beforeToken].path, '/v2/media-images/prepare');
+  assert.equal(records.slice(beforeToken).filter(r => r.path === '/v2/groups/g/files').length, 1);
+  const quotaMessages = attempts(beforeToken);
   assert.deepEqual(
-    records.slice(-2).map(r => r.path),
-    ['/v2/media-images/prepare', '/v2/media-images']
+    quotaMessages.map(b => b.msg_type),
+    [7, 2]
   );
-  mode = '';
+  assert.equal(quotaMessages[0].media.file_info, 'native-file');
+  assert.equal(quotaMessages[1].keyboard.content.rows[0].buttons[0].action.data, '/query');
+  const autoStart = records.length;
+  const auto = Format.create()
+    .addImage(Media.image({ filePath: path, name: 'no-space.png' }))
+    .addText('登录说明\n第二行')
+    .addButtonGroup(keys());
+  const [quotaAuto] = await run(e => useMessage(e)[0].send({ format: auto }));
+  assert.equal(quotaAuto.code, ResultCode.Ok);
+  assert.equal(quotaAuto.delivery.degraded, true);
+  const separated = attempts(autoStart);
+  assert.deepEqual(
+    separated.map(b => b.msg_type),
+    [7, 2]
+  );
+  assert.equal(separated[0].content, '登录说明\n第二行');
+  assert.equal(separated[1].keyboard.content.rows[0].buttons[0].action.data, '/query');
   mode = 'restrict';
   await matrix(true);
   mode = '';

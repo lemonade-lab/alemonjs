@@ -559,3 +559,144 @@ test('without a verified inventory, a quota signal can free a known temporary ha
   assert.equal(gc.policy.remote, 'adaptive');
   assert.equal(gc.policy.maxItems, undefined);
 });
+
+const managed = {
+  capability: { ...storage, maxItems: 100 },
+  reconcile: { takeoverHistory: true, lastUsedAt: r => r.last }
+};
+
+test('a confirmed lower quota releases one batch, retries once and expires the learned ceiling', async t => {
+  const { gc, remote, deleted, upload, tick } = pool(t, managed);
+  for (let i = 0; i < 64; i++) (await upload()).last = 100;
+  let calls = 0;
+  await gc.resolve('new', async () => {
+    calls++;
+    if (remote.size >= 64) throw Error('full');
+    return upload();
+  });
+  assert.equal(calls, 2);
+  assert.equal(deleted.length, 10);
+  assert.equal(gc.policy.maxItems, 64);
+  tick(600001);
+  assert.equal(gc.policy.maxItems, 100);
+});
+
+test('undated history needs a stable observation window and protection survives a batch', async t => {
+  const { gc, deleted, upload, tick } = pool(t, { ...managed, reconcile: { ...managed.reconcile, observeUndated: () => true, protectedIds: ['file-1'] } });
+  for (let i = 0; i < 100; i++) await upload();
+  assert.equal(await gc.collect('emergency'), 0);
+  tick(999);
+  assert.equal(await gc.collect('emergency'), 0);
+  tick(1);
+  assert.equal(await gc.collect('emergency'), 10);
+  assert(!deleted.includes('file-1'));
+});
+
+test('an unreachable list permits only a known temporary victim, never history or a manual entry', async t => {
+  let offline = false;
+  const { gc, remote, upload, tick, deleted } = pool(t, {
+    ...managed,
+    reconcile: { ...managed.reconcile, unavailable: e => e.message === 'offline' },
+    inventory: async () => {
+      if (offline) throw Error('offline');
+      return [...remote.values()];
+    }
+  });
+  (await upload()).last = 1;
+  await gc.resolve('manual', upload, true);
+  const temp = await gc.resolve('temp', upload);
+  tick(5000);
+  offline = true;
+  await gc.resolve('new', async () => {
+    if (remote.size === 3) throw Error('full');
+    return upload();
+  });
+  assert.deepEqual(deleted, [temp.id]);
+});
+
+test('simultaneous quota errors share one rescue and do not learn a capacity from failed retries', async t => {
+  const metrics = [];
+  const { gc, deleted, upload } = pool(t, { ...managed, onCollection: s => metrics.push(s) });
+  for (let i = 0; i < 64; i++) (await upload()).last = 1;
+  let calls = 0;
+  const fail = async () => {
+    calls++;
+    throw Error('full');
+  };
+  const results = await Promise.allSettled(Array.from({ length: 8 }, (_, i) => gc.resolve('request' + i, fail)));
+  assert.equal(results.filter(r => r.status === 'rejected').length, 8);
+  assert.equal(calls, 16);
+  assert.equal(metrics.filter(s => s.mode === 'emergency').length, 1);
+  assert.equal(deleted.length, 10);
+  assert.equal(gc.policy.maxItems, 100);
+});
+
+test('a second Node process sharing the index skips a live send, even after its grace period', async t => {
+  const { gc, remote, directory, upload } = pool(t, managed);
+  for (let i = 0; i < 100; i++) (await upload()).last = i + 1;
+  const release = await gc.hold(['ref-file-1']);
+  try {
+    execFileSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+      import {MediaGC,shutdownLogger} from 'alemonjs';
+      import assert from 'node:assert/strict';
+      const data=JSON.parse(process.argv[2]);
+      const deleted=[];
+      const pool=new MediaGC({
+        directory:process.argv[1],namespace:['demo','bot','files'],now:()=>2000000,
+        capability:{upload:true,delete:true,list:true,maxItems:100},
+        reconcile:{takeoverHistory:true,lastUsedAt:r=>r.last},
+        owns:r=>r.account==='bot', validUntil:()=>6000000,isQuota:()=>false,
+        inventory:async()=>data,remove:async r=>{deleted.push(r.id)}
+      });
+      assert.equal(await pool.collect('emergency'),10);
+      assert(!deleted.includes('file-1'));
+      pool.close();
+      await shutdownLogger();
+    `,
+        directory,
+        JSON.stringify([...remote.values()])
+      ],
+      { cwd: new URL('..', import.meta.url), timeout: 15000 }
+    );
+  } finally {
+    await release();
+  }
+});
+
+test('a stale inventory after successful deletes blocks another destructive batch', async t => {
+  let deletes = 0;
+  const { gc, upload } = pool(t, {
+    ...managed,
+    remove: async () => {
+      deletes++;
+    }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = 1;
+  assert.equal(await gc.collect('emergency'), 10);
+  assert.equal(await gc.collect('emergency'), 0);
+  assert.equal(deletes, 10);
+});
+
+test('429 stops a batch and prevents repeated deletion until its cooldown expires', async t => {
+  let calls = 0;
+  const { gc, upload, tick } = pool(t, {
+    ...managed,
+    reconcile: { ...managed.reconcile, rateLimited: () => true },
+    remove: async () => {
+      calls++;
+      throw Error('rate limited');
+    }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = 1;
+  await gc.collect('emergency');
+  await gc.collect('emergency');
+  assert.equal(calls, 1);
+  tick(30001);
+  await gc.collect('emergency');
+  assert.equal(calls, 2);
+});
