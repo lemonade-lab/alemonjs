@@ -17,6 +17,10 @@ const { createMarkdownText } = await import('../lib/format.js');
 
 const requests = [];
 const server = createServer(async (req, res) => {
+  if (req.method === 'GET' && req.url.split('?')[0] === '/v2/media-images') {
+    res.writeHead(200, { 'content-type': 'application/json', connection: 'close' });
+    return res.end(JSON.stringify({ images: [], total: 0 }));
+  }
   let json = '';
   for await (const chunk of req) json += chunk;
   const body = JSON.parse(json);

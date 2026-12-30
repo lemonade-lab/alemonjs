@@ -317,7 +317,7 @@ try {
             const hasMd = pair.some(k => ['markdown', 'raw'].includes(k));
             const buttons = pair.filter(k => k === 'buttons').length;
             const labels = buttons && files.some(k => !k.startsWith('image'));
-            const requireMd = hasMd || (markdownOnly && buttons > 0 && !labels);
+            const requireMd = hasMd || (buttons > 0 && !labels);
             const invalid = files.length > 1 || (requireMd && files.some(k => !k.startsWith('image')));
             const offset = records.length;
             const check = await message.inspect(format);
@@ -363,7 +363,10 @@ try {
     .addButtonGroup(keys());
   const [fallback] = await run(e => useMessage(e)[0].send({ format: withKeys, strategy: 'fallback' }));
   assert.equal(fallback.code, ResultCode.Ok);
-  assert.equal(records.at(-1).body.msg_type, 7);
+  assert.equal(fallback.delivery.degraded, true);
+  assert.equal(records.at(-2).body.msg_type, 7);
+  assert.equal(records.at(-2).body.keyboard, undefined);
+  assert.equal(records.at(-1).body.msg_type, 2);
   assert.equal(records.at(-1).body.keyboard.content.rows[0].buttons[0].action.data, '/query');
   mode = '';
   const legacyGroup = { ...parts.buttons.value[0], type: 'ButtonGroup' };
@@ -389,13 +392,28 @@ try {
       .filter(row => row.path.endsWith('/messages'))
       .map(row => row.body);
   const imageKeys = Format.create().addText('菜单').addImage(png).addButtonGroup(keys());
+  // The mock accepts native requests too. A 200 response alone does not prove the keyboard was rendered.
+  for (const scope of ['group', 'c2c']) {
+    for (const format of [Format.create().addText('菜单').addButtonGroup(keys()), Format.create().addImage(png).addButtonGroup(keys()), imageKeys]) {
+      const before = records.length;
+      const sent = await submit(scope, format);
+      assert.equal(sent.code, ResultCode.Ok);
+      const requests = attempts(before);
+      assert.equal(requests.length, 1);
+      const [body] = requests;
+      assert.equal(body.msg_type, 2);
+      assert.equal(body.keyboard.content.rows[0].buttons[0].action.data, '/query');
+      if (format.value.some(i => i.type === 'Image')) assert.match(body.markdown.content, /qqbot-media/);
+      if (format.value.some(i => i.type === 'Text')) assert.match(body.markdown.content, /菜单/);
+    }
+  }
   for (const uncertain of ['ambiguous', 'denied', 'unavailable', 'server-code', 'disconnect', 'timeout', 'accepted-id']) {
     mode = uncertain;
     const start = records.length;
     const failed = await submit('group', imageKeys);
     assert.equal(failed.code, ResultCode.Fail, uncertain);
     assert.equal(attempts(start).length, 1, uncertain);
-    assert.equal(attempts(start)[0].msg_type, 7, uncertain);
+    assert.equal(attempts(start)[0].msg_type, 2, uncertain);
   }
   mode = 'restrict';
   const initial = records.length;
@@ -405,12 +423,12 @@ try {
   const pair = attempts(initial);
   assert.deepEqual(
     pair.map(b => b.msg_type),
-    [7, 2]
+    [2]
   );
   assert.equal(pair[0].msg_id, 'original');
   assert.equal(pair[0].keyboard.content.rows[0].buttons[0].action.data, '/query');
-  assert.match(pair[1].markdown.content, /菜单.*qqbot-media/s);
-  assert.match(pair[1].markdown.content, /#1px #1px/);
+  assert.match(pair[0].markdown.content, /菜单.*qqbot-media/s);
+  assert.match(pair[0].markdown.content, /#1px #1px/);
   const predicted = await run(e => useMessage(e)[0].inspect(imageKeys));
   assert.equal(predicted.plan.actual, 'markdown');
   assert.equal(predicted.estimated.quotaCost, 1);
@@ -418,18 +436,14 @@ try {
   const textKeys = Format.create().addText('文字').addButtonGroup(keys());
   const denied = await submit('group', textKeys, { strategy: 'strict' });
   assert.equal(denied.media.reason, 'MESSAGE_COMBINATION_UNSUPPORTED');
-  assert.deepEqual(
-    attempts(cold).map(b => b.msg_type),
-    [0],
-    'strict tries native text only'
-  );
+  assert.equal(records.length, cold, 'strict rejects before transport');
   mode = 'reject-both';
   const twice = records.length;
   const failedAgain = await submit('c2c', textKeys);
   assert.equal(failedAgain.code, ResultCode.Fail);
   assert.deepEqual(
     attempts(twice).map(b => b.msg_type),
-    [0, 2]
+    [2]
   );
   mode = 'restrict';
   const proactive = records.length;
@@ -441,7 +455,7 @@ try {
   assert(!records.slice(proactive).some(row => row.path.endsWith('/prepare')));
   assert.deepEqual(
     attempts(proactive).map(b => b.msg_type),
-    [7, 2]
+    [2]
   );
   for (const scope of ['group', 'c2c'])
     for (const kind of ['audio', 'video', 'attachment']) {

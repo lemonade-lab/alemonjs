@@ -1373,8 +1373,9 @@ export const register = (
           result = {
             ...(open && {
               combinations: {
-                text: { buttonGroup: !markdownToText && nativeKeyboard(client, target?.scope, 'text') },
-                image: { ...file, buttonGroup: !markdownToText && nativeKeyboard(client, target?.scope, 'image') },
+                // QQ may acknowledge a native message but omit its keyboard. Promote before the first send.
+                text: { buttonGroup: false },
+                image: file,
                 video: file,
                 audio: file,
                 attachment: file,
