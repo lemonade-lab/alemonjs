@@ -1,7 +1,9 @@
 import * as fs from 'node:fs';
-import { randomUUID } from 'node:crypto';
-import { lstat, mkdir, open, link, readdir, rename, unlink, rm, rmdir } from 'node:fs/promises';
+import { createHash, randomUUID } from 'node:crypto';
+import { opendir, lstat, mkdir, open, link, readdir, rename, unlink, rm, rmdir } from 'node:fs/promises';
 import { dirname, join, resolve, sep } from 'node:path';
+import { dataMethods } from './file-data.js';
+import { treeMethods } from './file-tree.js';
 import * as framework from 'alemonjs';
 import { getDbConfig, storeBinding, type StoreOptions } from './config.js';
 import {
@@ -22,6 +24,19 @@ type DirectoryOptions = { recursive?: boolean; exclusive?: boolean; mode?: numbe
 // lifetime of a stream (a pipeline can read and write under the same root).
 const queues = new Map<string, Promise<void>>();
 const staging = new Set<string>();
+const inPlace = new Map<string, number>();
+function identityKey(info: fs.Stats) {
+  return info.dev + ':' + info.ino;
+}
+function normalized(path: string) {
+  return path.normalize('NFC').toLowerCase();
+}
+function staged(path: string) {
+  return staging.size > 0 && [...staging].some(item => normalized(item) === normalized(path));
+}
+function busy(info: fs.Stats | undefined) {
+  return info && inPlace.has(identityKey(info));
+}
 function serialized<T>(root: string, operation: () => Promise<T>): Promise<T> {
   const key = root.normalize('NFC').toLowerCase();
   const result = (queues.get(key) ?? Promise.resolve()).then(operation);
@@ -34,6 +49,7 @@ function serialized<T>(root: string, operation: () => Promise<T>): Promise<T> {
 }
 
 const messages = {
+  VERSION_CONFLICT: '文件版本已变化',
   EEXIST: '目标已存在',
   EISDIR: '不能向目录写入文件',
   ESTALE: '存储路径已变化',
@@ -100,6 +116,11 @@ export function createFileStore(input?: string | StoreOptions) {
 
   const run = <T>(operation: () => Promise<T>) => serialized(root, operation);
 
+  function keyFor(path: string) {
+    if (typeof path !== 'string') throw new TypeError('无效的存储路径');
+    return normalized(join(root, ...namespace, ...path.split('/').map(segment)));
+  }
+
   async function locate(path: string, parents: boolean | 'namespace' = false, listRoot = false) {
     if (typeof path !== 'string') throw new TypeError('无效的存储路径');
     const parts = [...namespace, ...(listRoot ? [] : path.split('/').map(segment))];
@@ -116,7 +137,7 @@ export function createFileStore(input?: string | StoreOptions) {
       if (info) ancestors.push([target, info]);
       const parent = target;
       target = join(parent, part);
-      if (staging.size && [...staging].some(item => item.normalize('NFC').toLowerCase() === target.normalize('NFC').toLowerCase())) throw failure('EBUSY');
+      if (staged(target)) throw failure('EBUSY');
       info = await inspect(target);
       const createParent = parents === 'namespace' ? index < namespace.length : parents && (listRoot || index < parts.length - 1);
       if (createParent && !info) {
@@ -156,11 +177,27 @@ export function createFileStore(input?: string | StoreOptions) {
     });
   }
 
+  // Called inside the same root queue as publication. Never enqueue a nested read.
+  async function verifyVersion(current: Awaited<ReturnType<typeof locate>>, expected: string) {
+    const { target, info, verify } = current;
+    if (!info || !info.isFile() || busy(info)) throw failure('VERSION_CONFLICT');
+    const handle = await checkedOpen(target, info, O_RDONLY, verify);
+    try {
+      const digest = createHash('sha256');
+      for await (const part of handle.createReadStream({ autoClose: false })) digest.update(part);
+      if ('"' + digest.digest('hex') + '"' !== expected || !same(info, await inspect(target))) throw failure('VERSION_CONFLICT');
+    } finally {
+      await handle.close();
+    }
+  }
+
   function begin(path: string, plan: ReturnType<typeof writePlan>, checkCommit: () => void, signal?: AbortSignal): Promise<WriteSession> {
     return run(async () => {
-      const { target, info, verify } = await locate(path, true);
-      const { atomic, exclusive, bits, mode, cleanupOnError } = plan;
-      if (exclusive && info) throw failure('EEXIST');
+      const { atomic, exclusive, bits, mode, cleanupOnError, ifMatch, ifNoneMatch } = plan;
+      const { target, info, verify } = await locate(path, !ifMatch);
+      if (ifMatch && (!info || !info.isFile() || busy(info))) throw failure('VERSION_CONFLICT');
+      const conflict = () => failure(ifNoneMatch ? 'VERSION_CONFLICT' : 'EEXIST');
+      if (exclusive && info) throw conflict();
       if (info?.isDirectory()) throw failure('EISDIR');
 
       const file = atomic ? join(dirname(target), '.alemonjs-' + randomUUID() + '.tmp') : target;
@@ -173,8 +210,18 @@ export function createFileStore(input?: string | StoreOptions) {
       const handle = atomic
         ? await checkedOpen(file, undefined, O_CREAT | O_EXCL | O_WRONLY, verify, info ? info.mode & 0o777 : mode)
         : await checkedOpen(file, info, bits, verify, mode);
+      let active: string;
       if (atomic) staging.add(file);
-      async function finish(success: boolean) {
+      else {
+        try {
+          active = identityKey(await handle.stat());
+        } catch (error) {
+          await handle.close();
+          throw error;
+        }
+        inPlace.set(active, (inPlace.get(active) ?? 0) + 1);
+      }
+      async function commit(success: boolean) {
         if (!atomic && !(exclusive && cleanupOnError && !success)) return handle.close();
         await run(async () => {
           let identity: fs.Stats | undefined;
@@ -193,13 +240,19 @@ export function createFileStore(input?: string | StoreOptions) {
             }
             if (!success) return;
             const current = await locate(path);
-            if (exclusive && current.info) throw failure('EEXIST');
+            if (exclusive && current.info) throw conflict();
+            if (ifMatch) await verifyVersion(current, ifMatch);
             await handle.close();
             await verify();
             checkCommit();
             if (exclusive) {
               // A rename would silently overwrite a concurrent winner.
-              await link(file, target);
+              try {
+                await link(file, target);
+              } catch (error) {
+                if (ifNoneMatch && (error as NodeJS.ErrnoException).code === 'EEXIST') throw conflict();
+                throw error;
+              }
             } else {
               await rename(file, target);
               remove = false;
@@ -221,6 +274,17 @@ export function createFileStore(input?: string | StoreOptions) {
             }
           }
         });
+      }
+      async function finish(success: boolean) {
+        try {
+          await commit(success);
+        } finally {
+          if (active) {
+            const n = inPlace.get(active) - 1;
+            if (n) inPlace.set(active, n);
+            else inPlace.delete(active);
+          }
+        }
       }
       return { handle, finish };
     });
@@ -253,7 +317,7 @@ export function createFileStore(input?: string | StoreOptions) {
     await session.finish(true);
   }
 
-  return {
+  const store = {
     readFile: read,
     writeFile: write,
     createReadStream(path: string, options: ReadStreamOptions = {}) {
@@ -309,12 +373,6 @@ export function createFileStore(input?: string | StoreOptions) {
         await handle.close();
       }
     },
-    async readdir(path?: string) {
-      return run(async () => {
-        const { target } = await locate(path ?? '', path === undefined, path === undefined);
-        return (await readdir(target)).filter(entry => !staging.has(join(target, entry)));
-      });
-    },
     async exists(path: string) {
       return run(async () => !!(await locate(path)).info);
     },
@@ -338,6 +396,31 @@ export function createFileStore(input?: string | StoreOptions) {
       await run(async () => unlink((await locate(path)).target));
     }
   };
+
+  const tree = treeMethods(store, keyFor, {
+    list: (path?: string) =>
+      run(async () => {
+        const { target } = await locate(path ?? '', path === undefined, path === undefined);
+        return (await readdir(target)).filter(entry => !staged(join(target, entry)));
+      }),
+    open: (path?: string) =>
+      run(async () => {
+        const { target, info, verify } = await locate(path ?? '', path === undefined, path === undefined);
+        const dir = await opendir(target);
+        // Dir buffers names. Recheck the parent and child before exposing each one.
+        function inspectEntry(name: string) {
+          return run(async () => {
+            await verify();
+            if (!same(info, await inspect(target))) throw failure('ESTALE');
+            const child = join(target, name);
+            if (staged(child)) return undefined;
+            return inspect(child);
+          });
+        }
+        return { dir, inspectEntry };
+      })
+  });
+  return { ...store, ...dataMethods(keyFor, read, write), ...tree };
 }
 
 export type FileStore = ReturnType<typeof createFileStore>;

@@ -55,9 +55,10 @@ export const getPgsqlConfig = () => {
  */
 export const getRedisConfig = () => {
   const value = getConfigValue() || {};
-  const dbValue = getDbConfig();
-
-  return dbValue?.redis || value?.redis || {};
+  for (const section of [value.db, value[name], value]) {
+    if (section?.redis !== undefined) return section.redis;
+  }
+  return {};
 };
 
 /**
@@ -115,4 +116,16 @@ export function storeBinding(input?: string | StoreOptions) {
   if (!isBlock(input) || !Object.hasOwn(input, 'instance') || Object.keys(input).some(k => k !== 'name' && k !== 'instance'))
     throw new Error('无效的插件名称或实例选项');
   return { name: input.name, instance: instanceConfig(input.instance) };
+}
+
+// Resolve a complete section at a time. Explicit invalid blocks never fall through.
+export function defaultStoreSection(key: 'kv' | 'cache' | 'sqlite') {
+  const value = getConfigValue() || {};
+  for (const source of ['db', name]) {
+    const db = value[source];
+    if (db === undefined) continue;
+    if (!isBlock(db)) throw new TypeError(source + ' 配置无效');
+    if (db[key] !== undefined) return db[key];
+  }
+  return key === 'sqlite' ? value.sqlite : undefined;
 }

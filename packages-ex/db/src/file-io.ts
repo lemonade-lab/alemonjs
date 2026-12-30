@@ -16,6 +16,8 @@ const writeFlags = {
 
 type Flag = keyof typeof writeFlags;
 type WriteSettings = {
+  ifMatch?: string;
+  ifNoneMatch?: '*';
   flag?: Flag;
   flags?: Flag;
   mode?: number;
@@ -41,13 +43,29 @@ function range({ start, end, highWaterMark }: ReadStreamOptions) {
 }
 
 export function writePlan(options: WriteStreamOptions, stream = false) {
-  checkOptions(options, ['flag', 'flags', 'atomic', 'cleanupOnError', 'mode', 'encoding', ...(stream ? ['start', 'highWaterMark'] : ['signal'])]);
+  checkOptions(options, [
+    'ifMatch',
+    'ifNoneMatch',
+    'flag',
+    'flags',
+    'atomic',
+    'cleanupOnError',
+    'mode',
+    'encoding',
+    ...(stream ? ['start', 'highWaterMark'] : ['signal'])
+  ]);
   const { flag, flags, mode = 0o600, encoding, start, highWaterMark } = options;
   if (flag !== undefined && flags !== undefined && flag !== flags) throw new TypeError('flag 和 flags 冲突');
   const key = flag === undefined ? (flags === undefined ? 'w' : flags) : flag;
   if (typeof key !== 'string' || !Object.hasOwn(writeFlags, key)) throw new TypeError('无效的文件写入标志');
+  const { ifMatch, ifNoneMatch } = options;
+  const conditional = 'ifMatch' in options || 'ifNoneMatch' in options;
+  if ('ifMatch' in options && ('ifNoneMatch' in options || typeof ifMatch !== 'string' || !/^"[0-9a-f]{64}"$/.test(ifMatch)))
+    throw new TypeError('无效的 ifMatch 或条件冲突');
+  if ('ifNoneMatch' in options && ifNoneMatch !== '*') throw new TypeError('ifNoneMatch 必须是 *');
+  if (conditional && (options.atomic === false || !['w', 'w+'].includes(key))) throw new TypeError('条件写入仅支持原子覆盖模式');
   const bits = writeFlags[key];
-  const exclusive = !!(bits & O_EXCL);
+  const exclusive = !!(bits & O_EXCL) || ifNoneMatch === '*';
   const { atomic = !!(bits & O_TRUNC), cleanupOnError = exclusive } = options;
   if (typeof atomic !== 'boolean' || typeof cleanupOnError !== 'boolean') throw new TypeError('无效的写入保护选项');
   if (atomic && !exclusive && !(bits & O_TRUNC)) throw new TypeError('追加和原地更新不支持 atomic');
@@ -55,7 +73,7 @@ export function writePlan(options: WriteStreamOptions, stream = false) {
   if (start !== undefined && bits & O_APPEND) throw new TypeError('追加模式不能指定 start');
   if (encoding !== undefined && !Buffer.isEncoding(encoding)) throw new TypeError('无效的编码');
   range({ start, highWaterMark });
-  return { bits, mode, exclusive, atomic, cleanupOnError, encoding, start, highWaterMark, key };
+  return { bits, mode, exclusive, atomic, cleanupOnError, encoding, start, highWaterMark, key, ifMatch, ifNoneMatch };
 }
 
 export type WriteSession = {

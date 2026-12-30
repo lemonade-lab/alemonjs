@@ -1,6 +1,6 @@
 import { mkdirSync } from 'fs';
 import { dirname, join } from 'path';
-import module from 'module';
+import { driverPath, loadDriver } from './driver.js';
 import { Options, Sequelize } from 'sequelize';
 import { registry } from '../registry';
 import { instanceConfig, isBlock, SqlDialect, getDialect, getMysqlConfig, getPgsqlConfig, getSqliteConfig } from '../../config';
@@ -57,9 +57,6 @@ type DialectResolution = {
   warning?: string;
 };
 
-const require = module.createRequire(import.meta.url);
-const appRequire = module.createRequire(join(process.cwd(), 'package.json'));
-
 const DIALECT_DRIVER_MAP: Record<SqlDialect, string> = {
   pgsql: 'pg',
   mysql: 'mysql2',
@@ -85,16 +82,6 @@ const normalizeDialect = (dialect?: string): SqlDialect | null => {
   return null;
 };
 
-function driverPath(driver: string) {
-  for (const loader of [appRequire, require]) {
-    try {
-      return loader.resolve(driver);
-    } catch {
-      continue;
-    }
-  }
-  return undefined;
-}
 const isDriverInstalled = (driver: string) => !!driverPath(driver);
 
 const warnDialectFallback = (message: string) => {
@@ -342,7 +329,7 @@ function createNamed(name: string) {
   const dialectModule = driverPath(driver);
   if (!dialectModule) throw new Error(source + ' 缺少驱动 ' + driver);
   try {
-    const options: Options = { logging: false, dialectModule: require(dialectModule), dialect: dialect === 'pgsql' ? 'postgres' : dialect };
+    const options: Options = { logging: false, dialectModule: loadDriver(driver), dialect: dialect === 'pgsql' ? 'postgres' : dialect };
     if (dialect === 'sqlite') {
       if (db.storage !== ':memory:') mkdirSync(dirname(db.storage), { recursive: true });
       return new Sequelize({ ...options, storage: db.storage });

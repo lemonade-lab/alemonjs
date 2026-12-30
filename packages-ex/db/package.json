@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/db",
-  "version": "0.0.25",
+  "version": "0.0.28",
   "description": "数据库连接",
   "author": "lemonade",
   "license": "MIT",
@@ -22,7 +22,61 @@
         "name": "instances",
         "type": "object",
         "required": false,
-        "description": "具名数据库实例，按名称配置独立的 SQL、Redis、filesDir 和 S3"
+        "description": "具名数据库实例，按名称配置独立的 SQL、Redis、KV、Cache、filesDir 和 S3"
+      },
+      {
+        "name": "kv",
+        "type": "object",
+        "required": false,
+        "description": "插件键值存储",
+        "config": [
+          {
+            "name": "driver",
+            "type": "string",
+            "required": false,
+            "default": "sqlite",
+            "description": "存储后端，可选 sqlite 或 redis"
+          },
+          {
+            "name": "storage",
+            "type": "string",
+            "required": false,
+            "description": "独立 SQLite 文件路径，省略时复用当前实例 sqlite.storage"
+          },
+          {
+            "name": "ttl",
+            "type": "number",
+            "required": false,
+            "description": "默认过期秒数，省略时不过期"
+          }
+        ]
+      },
+      {
+        "name": "cache",
+        "type": "object",
+        "required": false,
+        "description": "插件缓存",
+        "config": [
+          {
+            "name": "driver",
+            "type": "string",
+            "required": false,
+            "default": "redis",
+            "description": "存储后端，可选 sqlite 或 redis"
+          },
+          {
+            "name": "storage",
+            "type": "string",
+            "required": false,
+            "description": "独立 SQLite 文件路径，省略时复用当前实例 sqlite.storage"
+          },
+          {
+            "name": "ttl",
+            "type": "number",
+            "required": false,
+            "description": "默认过期秒数，省略时为 300 秒"
+          }
+        ]
       },
       {
         "name": "redis",
@@ -50,6 +104,13 @@
             "description": "Redis 端口"
           },
           {
+            "name": "username",
+            "type": "string",
+            "required": false,
+            "default": "",
+            "description": "Redis ACL 用户名"
+          },
+          {
             "name": "password",
             "type": "string",
             "required": false,
@@ -68,6 +129,84 @@
               }
             ],
             "description": "Redis 数据库索引"
+          },
+          {
+            "name": "connectTimeout",
+            "type": "number",
+            "required": false,
+            "default": 3000,
+            "description": "连接及等待就绪超时（毫秒）"
+          },
+          {
+            "name": "commandTimeout",
+            "type": "number",
+            "required": false,
+            "default": 3000,
+            "description": "单次命令超时（毫秒）"
+          },
+          {
+            "name": "maxRetriesPerRequest",
+            "type": "number",
+            "required": false,
+            "default": 3,
+            "description": "单次请求允许的重试次数"
+          },
+          {
+            "name": "enableOfflineQueue",
+            "type": "boolean",
+            "required": false,
+            "default": true,
+            "description": "原生客户端离线时允许排队"
+          },
+          {
+            "name": "autoResendUnfulfilledCommands",
+            "type": "boolean",
+            "required": false,
+            "default": false,
+            "description": "断线后重新发送未确认命令，可能重复写入"
+          },
+          {
+            "name": "persistence",
+            "type": "object",
+            "description": "Redis 服务端持久化管理，影响整台服务器",
+            "required": false,
+            "config": [
+              {
+                "name": "enabled",
+                "type": "boolean",
+                "required": false,
+                "default": false,
+                "description": "明确授权在连接就绪时执行 CONFIG SET"
+              },
+              {
+                "name": "rdb",
+                "type": "boolean",
+                "required": false,
+                "default": true,
+                "description": "启用 RDB 定期保存"
+              },
+              {
+                "name": "aof",
+                "type": "boolean",
+                "required": false,
+                "default": true,
+                "description": "启用 AOF"
+              },
+              {
+                "name": "aofFsync",
+                "type": "string",
+                "required": false,
+                "default": "everysec",
+                "description": "AOF 同步策略 always、everysec 或 no"
+              },
+              {
+                "name": "saveOnClose",
+                "type": "boolean",
+                "required": false,
+                "default": false,
+                "description": "关闭前请求整台 Redis 后台保存一次"
+              }
+            ]
           }
         ]
       },

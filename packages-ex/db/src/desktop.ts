@@ -2,6 +2,7 @@ import { readFileSync } from 'fs';
 import { dirname, join } from 'path';
 import { fileURLToPath } from 'url';
 import { getConfig, getConfigValue } from 'alemonjs';
+import { getRedisConfig } from './config.js';
 import { type Context } from '@alemonjs/process';
 // 当前目录
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -58,20 +59,26 @@ export const activate = (context: Context) => {
         if (!value.db) {
           value.db = {};
         }
+        const port = Number(db.port ?? 6379);
+        const index = Number(db.db ?? 0);
+        if (!Number.isInteger(port) || port < 1 || port > 65535 || !Number.isSafeInteger(index) || index < 0) {
+          context.notification('Redis 端口或数据库索引无效');
+          return;
+        }
         value.db.redis = {
+          ...getRedisConfig(),
           host: db.host ?? '127.0.0.1',
-          port: db.port ?? 6379,
+          port,
           password: db.password ?? '',
-          db: db.db ?? 0
+          db: index
         };
         config.saveValue(value);
         context.notification('Redis 配置保存成功～');
       } else if (data.type === 'redis.init') {
-        const config = getConfigValue() ?? {};
-
+        const { host = '127.0.0.1', port = 6379, password = '', db = 0 } = getRedisConfig();
         webView.postMessage({
           type: 'redis.init',
-          data: config.db?.redis ?? config.redis ?? {}
+          data: { host, port, password, db }
         });
       } else if (data.type === 'mysql.form.save') {
         const db = data.data;

@@ -292,7 +292,7 @@ test('Redis initializes once per name, selects isolated DBs and closes only the 
   assert.equal(await checkRedisHealth(), false);
   assert.deepEqual(
     commands.filter(([, op]) => op === 'save'),
-    [[3, 'save']]
+    []
   );
 });
 

@@ -1,153 +1,155 @@
-/**
- * 获得ioredis时，自动链接
- * @module ioredis
- */
-import redisClient, { Redis as RedisClient, RedisOptions } from 'ioredis';
-import { registry } from './registry';
+import { Redis, type RedisOptions } from 'ioredis';
+import { isDeepStrictEqual } from 'node:util';
+import { releaseUpdates } from './kv/queue.js';
+import { registry, settleClosures } from './registry';
 import { instanceConfig, isBlock, getRedisConfig } from '../config';
 
-type Config = {
-  host?: string;
-  port?: number;
-  password?: string;
-  db?: number;
+export type RedisConfig = Pick<
+  RedisOptions,
+  | 'host'
+  | 'port'
+  | 'db'
+  | 'username'
+  | 'password'
+  | 'connectTimeout'
+  | 'commandTimeout'
+  | 'maxRetriesPerRequest'
+  | 'enableOfflineQueue'
+  | 'autoResendUnfulfilledCommands'
+> & {
+  persistence?: { enabled?: boolean; rdb?: boolean; aof?: boolean; aofFsync?: 'always' | 'everysec' | 'no'; saveOnClose?: boolean };
 };
 
-/**
- * 获得ioredis客户端
- * @returns
- */
-function namedRedis(name: string) {
-  const { config, source } = instanceConfig(name);
-  const value = config.redis;
-  if (
-    !isBlock(value) ||
-    (value.host === undefined && value.db === undefined) ||
-    (value.host !== undefined && (typeof value.host !== 'string' || !value.host.trim())) ||
-    (value.port !== undefined && (!Number.isInteger(value.port) || value.port < 1 || value.port > 65535)) ||
-    (value.db !== undefined && (!Number.isSafeInteger(value.db) || value.db < 0)) ||
-    (value.password !== undefined && typeof value.password !== 'string') ||
-    (value.username !== undefined && typeof value.username !== 'string')
-  )
-    throw new Error(source + '.redis 连接配置无效');
-  return value;
+function settings(options: RedisOptions, name?: string) {
+  const instance = name === undefined ? undefined : instanceConfig(name);
+  const source = instance ? instance.source + '.redis' : 'db.redis';
+  const value: RedisConfig = instance ? instance.config.redis : getRedisConfig();
+  const invalid = (field: string): never => {
+    throw new TypeError(source + ' 连接配置无效 ' + field);
+  };
+  if (!isBlock(value) || (instance && value.host === undefined && value.db === undefined)) invalid('host/db');
+  const {
+    persistence = {},
+    host = '127.0.0.1',
+    port = 6379,
+    username,
+    password = '',
+    db = 0,
+    connectTimeout = 3000,
+    commandTimeout = 3000,
+    maxRetriesPerRequest = 3,
+    enableOfflineQueue = true,
+    autoResendUnfulfilledCommands = false
+  } = value;
+  const config: RedisOptions = {
+    host,
+    port,
+    username,
+    password,
+    db,
+    connectTimeout,
+    commandTimeout,
+    maxRetriesPerRequest,
+    enableOfflineQueue,
+    autoResendUnfulfilledCommands,
+    ...Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined))
+  };
+  if (typeof config.host !== 'string' || !config.host.trim()) invalid('host');
+  if ((config.username !== undefined && typeof config.username !== 'string') || typeof config.password !== 'string') invalid('credentials');
+  for (const field of ['port', 'db', 'connectTimeout', 'commandTimeout', 'maxRetriesPerRequest'] as const) {
+    const n = config[field];
+    if (field === 'maxRetriesPerRequest' && n === null) continue;
+    // Earlier desktop forms persisted the port and DB as decimal strings.
+    const number = typeof n === 'string' && /^\d+$/.test(n) ? Number(n) : n;
+    const min = field === 'db' || field === 'maxRetriesPerRequest' ? 0 : 1;
+    if (!Number.isSafeInteger(number) || number < min || number > (field === 'port' ? 65535 : 2147483647)) invalid(field);
+    config[field] = number;
+  }
+  for (const field of ['enableOfflineQueue', 'autoResendUnfulfilledCommands'] as const) if (typeof config[field] !== 'boolean') invalid(field);
+  if (!isBlock(persistence)) invalid('persistence');
+  const { enabled = false, rdb = true, aof = true, aofFsync = 'everysec', saveOnClose = false } = persistence;
+  if (![enabled, rdb, aof, saveOnClose].every(x => typeof x === 'boolean') || !['always', 'everysec', 'no'].includes(aofFsync)) invalid('persistence');
+  return { config, sourceConfig: { ...value, persistence: { ...persistence } }, persistence: { enabled, rdb, aof, aofFsync, saveOnClose } };
 }
 
-function createClient(config: Config & RedisOptions, name?: string): RedisClient {
-  const redis = name === undefined ? getRedisConfig() : namedRedis(name);
-  const { host, port, password, db, ...options } = config;
-  const baseConfig = {
-    host: '127.0.0.1',
-    port: 6379,
-    password: '',
-    db: 0
+const selectedDB = new WeakMap<Redis, number>();
+
+const waiting = new WeakMap<Redis, { promise: Promise<Redis>; cancel: () => void }>();
+
+export class RedisStoreError extends Error {
+  constructor(readonly code: 'UNAVAILABLE' | 'READY_TIMEOUT' | 'CLOSED' | 'COMMAND_TIMEOUT' | 'COMMAND_FAILED' | 'WRITE_UNCERTAIN' | 'INVALID_RESPONSE') {
+    super('Redis ' + code);
+    this.name = 'RedisStoreError';
+  }
+}
+
+const managedClients = new WeakSet<Redis>();
+// Both connections inherit the first caller's effective options. Server-wide
+// persistence settings and shutdown BGSAVE must run only once per instance.
+type RedisBinding = ReturnType<typeof settings> & { configuredBy?: Redis; saving?: boolean };
+const bindings = new WeakMap<Redis, RedisBinding>();
+function owner(client: Redis) {
+  return managedClients.has(client) ? stores : clients;
+}
+
+function createClient(options: RedisOptions, name?: string, managed = false) {
+  const sibling = managed ? clients.peek(name) : stores.peek(name);
+  const binding: RedisBinding = (sibling && bindings.get(sibling)) ?? settings(sibling?.options ?? options, name);
+  const { config, persistence } = binding;
+  // Store writes may be non-idempotent. Never replay them after a disconnect.
+  const client = new Redis(managed ? { ...config, enableOfflineQueue: false, autoResendUnfulfilledCommands: false } : config);
+  if (managed) managedClients.add(client);
+  bindings.set(client, binding);
+  const retire = () => {
+    if (binding.configuredBy === client) binding.configuredBy = undefined;
+    owner(client).discard(name, client);
+    releaseUpdates(client);
   };
+  selectedDB.set(client, config.db);
 
-  const connectConfig = {
-    host: host ?? redis?.host ?? baseConfig.host,
-    port: port ?? redis?.port ?? baseConfig.port,
-    password: password ?? redis?.password ?? baseConfig.password,
-    db: db ?? redis?.db ?? baseConfig.db
-  };
-
-  const client = new redisClient({
-    username: redis?.username,
-    host: connectConfig.host,
-    port: connectConfig.port,
-    password: connectConfig.password,
-    db: connectConfig.db,
-    maxRetriesPerRequest: name === undefined ? null : 3,
-    ...options
-  });
-
-  const persistenceBaseConfig = {
-    enabled: name === undefined,
-    rdb: true,
-    aof: true,
-    aofFsync: 'everysec' as const
-  };
-
-  // 从配置中获取持久化设置
-  const persistenceConfig = {
-    enabled: name === undefined ? redis?.persistence?.enabled ?? persistenceBaseConfig.enabled : redis?.persistence?.enabled === true,
-    rdb: redis?.persistence?.rdb ?? persistenceBaseConfig.rdb,
-    aof: redis?.persistence?.aof ?? persistenceBaseConfig.aof,
-    aofFsync: redis?.persistence?.aofFsync ?? persistenceBaseConfig.aofFsync
-  };
-
-  // 添加事件监听来配置持久化
+  let generation = 0;
   client
-    .once('end', () => clients.discard(name, client))
-    .on('connect', () => {
-      logger.debug('Redis client connected');
+    .once('end', retire)
+    .on('close', () => {
+      generation++;
     })
-    .on('ready', async () => {
-      logger.debug('Redis client ready');
-      try {
-        await applyPersistenceConfig(client, persistenceConfig);
-      } catch (error) {
-        logger.warn('Failed to apply persistence configuration:', error);
-      }
-    })
+    .on('select', db => selectedDB.set(client, Number(db)))
     .on('error', err => {
+      // ioredis reports SELECT rejection as an error event but can still emit ready.
+      // Retire this generation before commands can reach the wrong logical DB.
+      if ((err as { command?: { name?: string } }).command?.name?.toLowerCase() === 'select') {
+        retire();
+        waiting.get(client)?.cancel();
+        client.disconnect();
+        logger.error('Redis SELECT 失败，已关闭该连接');
+        return;
+      }
       logger.error('Redis client error:', (err as NodeJS.ErrnoException).code ?? 'REDIS_ERROR');
     })
-    .on('close', () => {
-      logger.debug('Redis client connection closed');
-    })
-    .on('reconnecting', () => {
-      logger.debug('Redis client reconnecting');
+    .on('ready', async () => {
+      if (!persistence.enabled || (binding.configuredBy !== client && binding.configuredBy?.status === 'ready')) return;
+      binding.configuredBy = client;
+      const epoch = ++generation;
+      const changes = [
+        ['save', persistence.rdb ? '900 1 300 10 60 10000' : ''],
+        ['appendonly', persistence.aof ? 'yes' : 'no']
+      ];
+      if (persistence.aof) changes.push(['appendfsync', persistence.aofFsync]);
+      try {
+        for (const [key, value] of changes) {
+          if (epoch !== generation || owner(client).peek(name) !== client || client.status !== 'ready') return;
+          await client.call('CONFIG', 'SET', key, value);
+        }
+      } catch {
+        logger.warn('Redis 服务端持久化设置失败，请检查 CONFIG 权限和服务端配置');
+      }
     });
-
   return client;
 }
 
-/**
- * 应用持久化配置到 Redis 服务器
- */
-async function applyPersistenceConfig(
-  client: RedisClient,
-  persistence: {
-    enabled: boolean;
-    rdb: boolean;
-    aof: boolean;
-    aofFsync: string;
-  }
-): Promise<void> {
-  if (!persistence.enabled) {
-    logger.info('Redis persistence is disabled');
-
-    return;
-  }
-
-  try {
-    // 使用大写命令
-    if (persistence.rdb) {
-      // 设置 RDB 保存条件
-      await client.call('CONFIG', 'SET', 'save', '900 1 300 10 60 10000');
-      logger.debug('RDB persistence configured');
-    } else {
-      await client.call('CONFIG', 'SET', 'save', '');
-      logger.debug('RDB persistence disabled');
-    }
-
-    // 配置 AOF 持久化
-    if (persistence.aof) {
-      await client.call('CONFIG', 'SET', 'appendonly', 'yes');
-      await client.call('CONFIG', 'SET', 'appendfsync', persistence.aofFsync);
-      logger.debug(`AOF persistence configured with fsync: ${persistence.aofFsync}`);
-    } else {
-      await client.call('CONFIG', 'SET', 'appendonly', 'no');
-      logger.debug('AOF persistence disabled');
-    }
-
-    logger.debug('Redis persistence configuration applied successfully');
-  } catch (error) {
-    logger.warn('Failed to apply persistence configuration:', error);
-  }
-}
-
-async function disposeRedis(client: RedisClient) {
+async function disposeRedis(client: Redis) {
+  releaseUpdates(client);
+  waiting.get(client)?.cancel();
   if (client.status !== 'ready') {
     client.disconnect();
     return;
@@ -155,15 +157,16 @@ async function disposeRedis(client: RedisClient) {
   let timer: ReturnType<typeof setTimeout>;
   try {
     const shutdown = async () => {
-      // SAVE affects the entire Redis server. Preserve legacy behavior only for the default client.
-      if (global.ioRedis === client) {
+      const binding = bindings.get(client);
+      if (binding?.persistence.saveOnClose && !binding.saving) {
+        binding.saving = true;
         try {
-          await client.save();
+          await client.bgsave();
         } catch {
-          logger.warn('Failed to save Redis data before closing');
+          logger.warn('Redis 关闭前 BGSAVE 失败');
         }
       }
-      await client.quit();
+      if (client.status === 'ready') await client.quit();
     };
     await Promise.race([
       shutdown(),
@@ -177,7 +180,7 @@ async function disposeRedis(client: RedisClient) {
   }
 }
 
-const clients = registry<RedisClient>(
+const clients = registry<Redis>(
   () => global.ioRedis,
   client => {
     global.ioRedis = client;
@@ -185,34 +188,101 @@ const clients = registry<RedisClient>(
   disposeRedis
 );
 
-export function getIoRedis(config: string | (Config & RedisOptions) = {}): RedisClient {
+// KV and Cache share a private connection per instance. A raw MULTI,
+// SELECT, subscription or pipeline cannot alter its protocol state.
+let mainStore: Redis | null = null;
+const stores = registry<Redis>(
+  () => mainStore,
+  client => {
+    mainStore = client;
+  },
+  disposeRedis
+);
+export function getStoreRedis(name?: string) {
+  const previous = stores.peek(name) ?? clients.peek(name);
+  const binding = previous && bindings.get(previous);
+  if (binding && !isDeepStrictEqual(binding.sourceConfig, settings(binding.config, name).sourceConfig)) throw new Error('Redis 配置已变更，请先关闭实例');
+  return stores.get(name, () => createClient({}, name, true));
+}
+
+export function getIoRedis(config: string | RedisOptions = {}): Redis {
   if (typeof config === 'string') return clients.get(config, () => createClient({}, config));
   if (!isBlock(config) || 'instance' in config) throw new Error('请直接传入 Redis 实例名称');
   return clients.get(undefined, () => createClient(config));
 }
 
-export async function closeRedis(name?: string) {
-  await clients.close(name);
+export function getRedisStatus(name?: string) {
+  return (clients.peek(name) ?? stores.peek(name))?.status ?? 'uninitialized';
 }
-export const closeAllRedis = clients.closeAll;
+
+// Share one bounded readiness wait, including during a reconnect. Do not put
+// scoped commands in ioredis' offline queue before the connection is ready.
+export function readyClient(client: Redis, name?: string): Promise<Redis> {
+  if (owner(client).peek(name) !== client || client.status === 'end') return Promise.reject(new RedisStoreError('CLOSED'));
+  if (client.status === 'ready') return Promise.resolve(client);
+  const existing = waiting.get(client);
+  if (existing) return existing.promise;
+  let cancel: () => void;
+  const promise = new Promise<Redis>((resolve, reject) => {
+    function finish(error?: RedisStoreError) {
+      clearTimeout(timer);
+      client.off('ready', ready);
+      client.off('end', ended);
+      waiting.delete(client);
+      if (error) reject(error);
+      else resolve(client);
+    }
+    const ready = () => finish(owner(client).peek(name) === client ? undefined : new RedisStoreError('CLOSED'));
+    const ended = () => finish(new RedisStoreError('UNAVAILABLE'));
+    const timer = setTimeout(() => finish(new RedisStoreError('READY_TIMEOUT')), client.options.connectTimeout);
+    cancel = () => finish(new RedisStoreError('CLOSED'));
+    client.once('ready', ready).once('end', ended);
+  });
+  waiting.set(client, { promise, cancel });
+  if (client.status === 'wait')
+    void client.connect().catch(() => {
+      /* ioredis may still be reconnecting */
+    });
+  return promise;
+}
+
+export function assertReady(client: Redis, name?: string) {
+  if (owner(client).peek(name) !== client) throw new RedisStoreError('CLOSED');
+  if (client.status !== 'ready' || (selectedDB.has(client) && selectedDB.get(client) !== client.options.db)) throw new RedisStoreError('UNAVAILABLE');
+}
+
+export async function waitForRedis(name?: string) {
+  const client = await readyClient(getIoRedis(name), name);
+  assertReady(client, name);
+  return client;
+}
+
+export async function closeRedis(name?: string) {
+  const failures = (await Promise.allSettled([clients.close(name), stores.close(name)])).filter(result => result.status === 'rejected');
+  if (failures.length === 1) throw failures[0].reason;
+  if (failures.length)
+    throw new AggregateError(
+      failures.map(f => f.reason),
+      'Redis 连接关闭失败'
+    );
+}
+export const closeAllRedis = () => settleClosures([clients.closeAll(), stores.closeAll()]);
 
 export async function checkRedisHealth(name?: string) {
-  const client = clients.peek(name);
-  if (!client || (name !== undefined && client.status !== 'ready')) return false;
+  const client = clients.peek(name) ?? stores.peek(name);
+  if (!client || client.status !== 'ready') return false;
   try {
-    return (await client.ping()) === 'PONG';
+    assertReady(client, name);
+    return (await client.ping()) === 'PONG' && owner(client).peek(name) === client;
   } catch {
     return false;
   }
 }
 
 export async function manualSave(name?: string) {
-  const client = clients.peek(name);
+  const client = clients.peek(name) ?? stores.peek(name);
   if (!client) throw new Error('Redis client not initialized');
-  try {
-    await client.bgsave();
-  } catch {
-    if (clients.peek(name) !== client) throw new Error('Redis client closed');
-    await client.save();
-  }
+  await readyClient(client, name);
+  assertReady(client, name);
+  await client.bgsave();
 }

@@ -1,6 +1,6 @@
 # [https://alemonjs.com/](https://alemonjs.com/)
 
-提供 Redis、Sequelize、本地文件和 S3 兼容对象存储。插件需要长期保存文件时，见[持久桶与临时桶](#持久桶与临时桶)。
+提供 KV、Cache、Redis、Sequelize、本地文件和 S3 兼容对象存储。插件需要长期保存文件时，见[持久桶与临时桶](#持久桶与临时桶)。
 
 当前 SQL 方言支持：
 
@@ -119,9 +119,9 @@ const previews = createTemporaryBucketStore({ instance: 'assets', name: '@demo/g
 | 操作 | 作用 |
 | --- | --- |
 | `closeSequelize('game')` / `closeRedis('cache')` | 仅关闭指定类型的具名连接 |
-| `closeInstance('game')` | 关闭同名 SQL 和 Redis，省略参数只关闭默认实例 |
+| `closeInstance('game')` | 关闭同名 SQL、Redis 和 KV / Cache 的 SQLite 连接，省略参数只关闭默认实例 |
 | `closeAllSequelize()` / `closeAllRedis()` | 按类型关闭默认和全部具名连接 |
-| `closeAllInstances()` | 关闭全部 SQL 和 Redis，适合应用停机时调用 |
+| `closeAllInstances()` | 关闭全部 SQL、Redis 和 KV / Cache 的 SQLite 连接，适合应用停机时调用 |
 
 关闭前先停止接收相关业务请求，等待正在使用连接的任务完成。并发关闭同一连接只释放一次，关闭期间获取目标实例会抛错。批量关闭会等待所有目标完成，失败时抛出 `AggregateError`。关闭完成后可重新获取实例并读取新配置。请用以上 API 管理共享连接，避免插件单独调用底层连接的 `close()` 或 `quit()`。文件和桶实例没有长期持有的数据库连接，修改配置后重新创建即可。
 
@@ -228,13 +228,161 @@ export const sequelize = getSequelize({
 2. 尝试使用 `sqlite`
 3. 若 `sqlite3` 也未安装，则提示无法使用 SQL 能力
 
-## Redis 说明
+## KV Store 和 Cache Store（0.0.28）
 
-Redis 仍然内置使用 `ioredis`，不需要额外安装驱动。
+KV 适合插件设置、用户状态等小型 JSON 数据，默认使用 SQLite，写入时默认不过期。Cache 适合验证码、去重和限流，默认使用 Redis，默认有效期 300 秒。两者接口一致，按存储类型、实例和插件隔离，即使共用同一个文件或 Redis 逻辑库也不会互相覆盖。数据能否跨重启保留取决于所选后端、持久化和淘汰策略。
+
+```yaml
+db:
+  sqlite:
+    storage: ./data/default.sqlite
+  redis:
+    host: 127.0.0.1
+    port: 6379
+    db: 0
+  kv:
+    driver: sqlite
+  cache:
+    driver: redis
+    ttl: 300
+  instances:
+    game:
+      sqlite:
+        storage: ./data/game.sqlite
+      kv:
+        driver: sqlite
+      cache:
+        driver: sqlite
+        ttl: 60
+```
+
+- `driver` 支持 `sqlite` 和 `redis`，与 SQL 的 `dialect` 独立。使用 SQLite 需安装 `sqlite3`，可执行 `yarn add sqlite3 -W`。优先使用 `kv.storage` 或 `cache.storage`，其次使用当前实例的 `sqlite.storage`。默认实例未指定路径时使用 `./data/alemonjs-kv.sqlite`。相对路径从进程工作目录解析。`:memory:` 仅在当前连接存活期间有效。
+- 默认实例分别查找 `db.kv`、`db.cache` 和 `db.sqlite`。缺少某项时才读取 `'@alemonjs/db'` 下对应的完整配置块，SQLite 还兼容顶层 `sqlite`。不同来源的同名配置块不会逐字段合并，显式错误会报错。
+- 同一实例的 KV 和 Cache 共用一条专用 Redis 连接。首次初始化决定连接参数，包括先调用 `getIoRedis(options)` 传入的键前缀。直接使用原生客户端或 RedisStore 时会额外使用一条连接。原生连接的选库和事务状态不会影响 KV 或 Cache。专用连接禁用离线排队及未确认命令重发。`closeRedis(name)` 会同时关闭两条连接。
+- Redis 建议使用 6.0 及以上版本，保留过期时间依赖 `SET KEEPTTL`。账号需允许 `EVAL`、`GET`、`SET`、`PTTL` 和 `DEL`。请勿用原始命令更改内部键。
+- 具名实例只读取自己的后端配置。缺少配置、驱动或连接失败时直接报错，不自动换库。连接存活期间不能切换 Store 驱动、SQLite 路径、Redis 配置或默认 TTL。修改配置后先 `await closeInstance('game')` 再重新创建 Store。关闭默认实例用 `closeInstance()`，关闭全部用 `closeAllInstances()`，旧句柄随之失效。
+
+```ts
+import { createKVStore, createCacheStore } from '@alemonjs/db';
+
+const kv = createKVStore('my-plugin');
+const cache = createCacheStore({ instance: 'game', name: 'my-plugin' });
+// 插件上下文中可省略插件名，如 createKVStore() 或 createCacheStore({ instance: 'game' })
+await kv.set('settings', { enabled: true });
+const settings = await kv.get<{ enabled: boolean }>('settings');
+const first = await cache.setIfAbsent('event:42', true, { ttl: 30 });
+const hits = await cache.increment('user:42', { ttl: 60 });
+await kv.increment('balance', -2);
+await kv.update<number>('visits', n => (n ?? 0) + 1);
+
+const old = await kv.getWithVersion<{ enabled: boolean }>('settings');
+if (old) {
+  const saved = await kv.set('settings', { enabled: false }, { ifMatch: old.version });
+  if (!saved) console.warn('数据已变化，请重新读取');
+}
+```
+
+| 方法 | 行为 |
+| --- | --- |
+| `get<T>(key)`、`has(key)`、`delete(key)` | 缺失或过期返回 `null`、`false`、`false`。存储 JSON 的 `null` 时可用 `has` 或 `getWithVersion` 区分 |
+| `set(key, value, options?)` | 默认覆盖并重设为默认 TTL。`nx: true` 或 `ifNoneMatch: '*'` 仅在缺失时写，`xx: true` 仅在存在时写，`ifMatch` 校验版本。条件未满足返回 `false`，原值和过期时间不变 |
+| `ttl(key)`、`expire(key, seconds)` | 剩余秒数向上取整，仍有效时至少为 1，永久为 -1，缺失或过期为 -2。修改过期时间会更新版本，缺失时返回 `false` |
+| `increment(key, delta?, { ttl }?)` | 原子加减并返回新值，默认加 1。缺失时从 0 开始并设置 TTL，已有键保留原到期时间。仅接受安全整数，类型错误或溢出不修改原值 |
+| `update<T>(key, change, options?)` | 回调接收当前值或 `null`，可异步返回新值。默认保留已有 TTL，显式传入 `ttl` 可重设。成功返回新值 |
+
+TTL 统一使用 1 至 2147483647 的整数秒，可在 `kv.ttl`、`cache.ttl` 或单次写入中设置。SQLite 在读时判断过期，写事务中每次回收最多 64 条过期记录。Redis 由服务端管理过期。
+
+写入值支持 `null`、布尔值、字符串、有限数字、连续数组和仅含可枚举字符串数据属性的普通对象。嵌套的 `Date`、`Map`、`Set`、`Promise`、`Buffer`、稀疏数组、访问器和循环引用等会触发 `INVALID_DATA`，不会覆盖原值或重置 TTL。日期可显式转换为 ISO 字符串或时间戳。异步更新回调仍受支持，校验的是回调完成后的值。
+
+同一进程同一连接上的同键 `update` 排队执行，回调不能嵌套调用 KV 或 Cache 的 `update`。回调执行期间不持有数据库锁。写回时原子检查版本，已存在的值被改写、删除或过期时抛出 `KVStoreError`，错误码为 `VERSION_CONFLICT`。原先缺失的键只检查提交时是否仍缺失。回调失败原样抛出，不自动重试。多键操作没有事务保证。关闭实例时，排队中的更新立即以 `CLOSED` 失败。框架不会强制中断已开始的业务回调，关闭后该回调无法再提交结果。
+
+SQLite 使用写事务保证跨进程计数和条件写入，存储错误返回 `STORAGE_ERROR`。Redis 连接和命令错误沿用下节的 `RedisStoreError`，读取命令收到异常响应时返回 `INVALID_RESPONSE`。遇到 `WRITE_UNCERTAIN` 时先核对状态，避免重复计数。
+
+## Redis（0.0.27）
+
+内置 ioredis，无需额外安装驱动。`getIoRedis()`、`getIoRedis(options)` 和 `getIoRedis('cache')` 继续返回原生客户端。插件可以使用 `createRedisStore()` 自动隔离键名。
+
+### 配置与升级
+
+```yaml
+db:
+  redis:
+    host: 127.0.0.1
+    port: 6379
+    db: 0
+    connectTimeout: 3000
+    commandTimeout: 3000
+    maxRetriesPerRequest: 3
+    enableOfflineQueue: true
+    autoResendUnfulfilledCommands: false
+    persistence:
+      enabled: false
+      saveOnClose: false
+  instances:
+    cache:
+      redis:
+        host: 127.0.0.1
+        db: 1
+        connectTimeout: 1500
+        commandTimeout: 2000
+        maxRetriesPerRequest: 2
+        enableOfflineQueue: false
+```
+
+默认连接依次选择 `db.redis`、`'@alemonjs/db'.redis`、顶层 `redis`。配置块整项选择，显式无效配置会报错。具名连接只读自己的 `redis` 配置。可按需填写 `username` 和 `password`。桌面表单保存基础字段时保留已有高级选项。
+
+| 选项 | 默认值 | 含义 |
+| --- | --- | --- |
+| `connectTimeout` | 3000 | 连接超时和共享等待就绪的上限，单位毫秒 |
+| `commandTimeout` | 3000 | 每个命令的超时，单位毫秒。阻塞式命令或慢操作需要另行调大 |
+| `maxRetriesPerRequest` | 3 | ioredis 请求重试上限，0 表示首次断线即清空待处理请求，显式 null 沿用无限重试策略 |
+| `enableOfflineQueue` | true | 原生客户端未就绪时允许排队。需要快速拒绝时可设 false，首次使用前先等待就绪 |
+| `autoResendUnfulfilledCommands` | false | 重连时是否重发已发送但尚未确认的命令，开启后非幂等写入可能重复发生 |
+
+**从 0.0.26 升级**时请检查默认实例的超时及持久化策略。默认请求由无限重试改为有限重试，默认不再调整整台 Redis 的 RDB/AOF 配置，也不再在关闭前执行阻塞式 SAVE。升级不会撤销服务端已有设置。建议由部署者管理 Redis 持久化。
+
+- 只有 `persistence.enabled: true` 才会在每次连接就绪时尝试执行 CONFIG SET。此时 `rdb`、`aof` 默认为 true，`aofFsync` 默认为 `everysec`，也可选 `always` 或 `no`。没有权限时记录警告，连接就绪不代表配置已生效。
+- `persistence.saveOnClose: true` 是独立选项，在关闭就绪连接前请求一次 BGSAVE。`manualSave(name?)` 也只请求 BGSAVE，失败时抛错。返回成功仅表示已发起后台保存。上述管理操作均会影响整个 Redis 服务，包括其他逻辑库。
+
+### 插件命名空间
+
+```ts
+import { createRedisStore } from '@alemonjs/db';
+
+const store = createRedisStore(); // 在插件上下文中自动绑定当前插件
+const cache = createRedisStore({ instance: 'cache', name: '@demo/game' });
+const acquired = await cache.set('refresh:42', '1', { nx: true, ttl: 60 });
+if (acquired) await cache.incr('refresh-count');
+for await (const key of cache.scanIterator({ prefix: 'refresh:', count: 100 })) {
+  console.log(key, await cache.ttl(key));
+}
+```
+
+字符串参数表示插件名，例如 `createRedisStore('demo')`。默认插件键前缀为 `alemonjs:db:demo:`，具名实例前缀为 `alemonjs:db:~cache:demo:`。`store.prefix` 可查看这部分前缀。若默认原生客户端还有 `keyPrefix`，它会再加在最前面。旧的原生键不会自动改名或迁移。命名空间用于组织数据，同一进程内仍需信任持有原生客户端的插件。
+
+| 接口 | 行为 |
+| --- | --- |
+| `get(key)` / `getBuffer(key)` | 返回字符串或 Buffer，缺失返回 null |
+| `set(key, value, options?)` | 写入字符串或 Buffer。正整数 `ttl` 单位为秒，`nx` 仅首次写入，`xx` 仅更新已存在的键，二者互斥。条件与过期时间由同一条命令执行，条件未满足返回 false |
+| `del(...keys)` / `exists(key)` | 返回删除数量或存在性 |
+| `expire(key, seconds)` / `ttl(key)` | 设置正整数秒的过期时间，或读取剩余秒数。-1 表示无过期时间，-2 表示不存在 |
+| `incr(key, by?)` | 整数原子增减，步长默认为 1 |
+| `scan({ prefix, count, cursor }?)` | 返回 `{ keys, cursor }`，前缀按字面匹配，键名已去除命名空间。游标为字符串，返回 '0' 才结束 |
+| `scanIterator({ prefix, count }?)` | 自动翻页，遇到循环游标报错。count 默认 100，允许 1 到 1000，仅为扫描提示。迭代可能返回重复键，遍历期间不保证数据快照 |
+
+### 连接与异常
+
+`waitForRedis(name?)` 初始化并等待就绪，返回原生客户端。RedisStore 自动共享首次连接和重连等待，等待超时的操作不会延后提交。`getRedisStatus(name?)` 和 `checkRedisHealth(name?)` 不创建连接，未初始化时分别返回 `uninitialized` 和 false。健康检查仅向已就绪连接发送 PING。
+
+同一实例的插件共用客户端，不要在共享连接上执行 SELECT 或切换为订阅模式。选库被拒绝时会关闭错误连接。临时断线后由 ioredis 重连。主动关闭或连接终止后旧 Store 不会切换到新连接，请重新创建 Store。
+
+RedisStore 抛出的 `RedisStoreError` 可按 `code` 处理。`READY_TIMEOUT` 表示等待就绪超时，`CLOSED`、`UNAVAILABLE` 表示连接已关闭或暂不可用，`COMMAND_TIMEOUT` 表示读命令超时，`COMMAND_FAILED` 表示服务端拒绝，`INVALID_RESPONSE` 表示响应异常。`WRITE_UNCERTAIN` 表示写入可能已经生效，请核对结果后再决定如何处理。原生客户端仍使用 ioredis 的错误和排队语义，超时不会自动撤销已经排队或发送的命令。
+
+Redis 故障时不会自动切换逻辑库、其他实例或本地文件。使用 `REDIS_SERVER=/path/to/redis-server yarn workspace @alemonjs/db test` 可额外运行真实 Redis 集成测试，测试会启动独立的本地临时进程。
 
 ## 插件文件存储
 
-在插件的 `register` 或消息处理函数中调用 `createFileStore()`，默认使用框架 `getCurrentAppName()` 返回的应用名。目录在创建时绑定，之后跨上下文使用也不会改变。流方法直接返回 Node.js 原生流，其他文件操作返回 Promise。首次写入自动创建父目录，无需连接 SQL 或 Redis。
+在插件的 `register` 或消息处理函数中调用 `createFileStore()`，默认使用框架 `getCurrentAppName()` 返回的应用名。目录在创建时绑定，之后跨上下文使用也不会改变。流方法直接返回 Node.js 原生流，`walk()` 和 `opendir()` 返回异步迭代器，其他文件操作返回 Promise。首次写入自动创建父目录，无需连接 SQL 或 Redis。
 
 ```ts
 import { createFileStore } from '@alemonjs/db';
@@ -305,6 +453,84 @@ await pipeline(source, files.createWriteStream('downloads/archive.zip', { flags:
 同一份 DB 模块中，共享根目录的实例会协调路径检查、打开、删除、重命名和提交。递归删除或移动含活动临时文件的目录会报 `EBUSY`。`rm()` 在调用时固定删除选项。路径拒绝未配对的 Unicode 代理字符。在大小写不敏感的文件系统上，插件目录名必须与磁盘实际大小写一致。
 
 请将 `filesDir` 放在受信任的目录中。FileStore 在打开和提交时复核目录及文件身份，但无法阻止其他进程直接替换目录。若外部移动目录、强制结束进程或移除写权限，可能留下需要人工确认的临时文件。
+
+### FileStore 配置与 JSON 读写（0.0.26）
+
+无需新增配置或依赖。默认实例继续使用 `db.filesDir`，具名实例必须在自身配置中指定目录。以下示例可合并到已有的 `db` 下。
+
+```yaml
+db:
+  filesDir: ./data/files
+  instances:
+    game:
+      filesDir: ./data/game-files
+```
+
+```ts
+import { createFileStore } from '@alemonjs/db';
+
+type Player = { level: number };
+const files = createFileStore({ instance: 'game', name: '@demo/game' });
+const path = 'players/42.json';
+
+const player = await files.readJSON<Player>(path, { defaultValue: { level: 1 } });
+await files.writeJSON('exports/player.json', player, { space: 2 });
+```
+
+- `readJSON<T>()` 按 UTF-8 解码，只有文件缺失（`ENOENT`）且提供了 `defaultValue` 时才返回默认值，不会自动创建文件。JSON 中的 `false`、`0`、空字符串和 `null` 均原样返回。泛型用于标注类型，业务字段仍需插件自行校验。
+- 非法 UTF-8 或 JSON 抛出 `INVALID_JSON`，错误信息不包含文件内容。权限、路径和其他 I/O 错误会向调用方传递。
+- `writeJSON()` 按 `JSON.stringify` 规则序列化并原子替换文件。缩进 `space` 默认为 2，可设 0 到 10。循环引用、不能序列化的顶层值等错误会中止写入。支持 `mode`、`signal` 和下文的写入条件。
+
+### 并发更新与条件写入
+
+```ts
+// 新玩家从 1 级开始计算。多个指令同时升级时，依次读取上一次的结果。
+const next = await files.updateJSON<Player>(
+  path,
+  current => ({ level: (current?.level ?? 1) + 1 }),
+  { defaultValue: { level: 1 } }
+);
+
+const count = await files.update('views.txt', current =>
+  String(Number(current?.toString() ?? '0') + 1)
+);
+```
+
+`update()` 的回调接收 Buffer 或 `null`，返回字符串或 Uint8Array，方法最终返回写入的 Buffer。`updateJSON<T>()` 接收解析后的值，文件不存在时使用 `defaultValue` 的副本，省略时传入 `null`，最终返回回调产生的值。回调可以异步执行，不能在回调内嵌套发起其他更新。回调只执行一次。解析、回调、序列化失败或提交前取消均不会写入更新结果。
+
+同一进程同一份 DB 模块中，指向同一文件的多个 FileStore 共享更新队列。不同文件的回调可以并行执行。普通写入不会等待业务回调，更新在提交时检查原内容，遇到冲突抛出 `VERSION_CONFLICT`。需要编辑后保存时，可以自己持有版本。
+
+```ts
+const { data, etag } = await files.readJSONWithETag<Player>(path);
+await files.writeJSON(path, { ...data, level: 10 }, { ifMatch: etag });
+
+// 只允许首次创建
+await files.writeFile('exports/initial.bin', bytes, { ifNoneMatch: '*' });
+```
+
+`readWithETag()` 和 `readJSONWithETag()` 从同一份文件内容返回 `{ data, etag }`。版本按原始字节计算，相同内容具有相同版本。JSON 排版发生变化也会改变版本。保存时原样传回版本字符串，无需自行计算。
+
+`writeFile()`、`writeJSON()` 和 `createWriteStream()` 均支持 `ifMatch` 或 `ifNoneMatch: '*'`，二者互斥。条件写入要求原子覆盖模式，不允许追加、偏移原地更新或关闭原子替换。仅首次创建依赖文件系统硬链接。普通 `wx` 遇到已存在文件仍返回 `EEXIST`。冲突后请重新加载数据再决定是否合并，避免直接重试有副作用的业务回调。
+
+版本检查与替换在模块内协调，其他进程直接修改同一文件时无法保证跨进程的原子比较与替换。多进程共享余额等关键数据应使用数据库事务。
+
+### 文件复制与目录遍历
+
+```ts
+await files.copyFile('players/42.json', 'backup/42.json', { exclusive: true });
+await files.cp('assets', 'backup/assets', { recursive: true });
+
+const names = await files.readdir('assets'); // 保持原有 string[] 返回值
+const entries = await files.readdir('assets', { withFileTypes: true });
+for await (const entry of files.walk('assets', { maxDepth: 2 })) {
+  if (entry.isFile()) console.log(entry.path);
+}
+```
+
+- `copyFile(from, to)` 使用流式复制，自动创建父目录，目标按文件原子替换。默认允许覆盖，`exclusive: true` 要求目标不存在。复制只传输文件内容，不复制链接和源文件权限。
+- `cp()` 复制目录时必须设置 `recursive: true`。支持空目录，默认合并到已有目录，保留目标中的其他文件。独占复制要求目标目录不存在。源与目标必须位于当前插件内，且路径不能相同或互相包含。目录复制中途失败时已提交的文件会保留，整棵目录没有事务回滚。
+- `readdir({ withFileTypes: true })` 返回插件根目录的 `FileEntry[]`。`opendir(path?)` 按项迭代直接子项，`walk(path?, options?)` 递归遍历，均可用 `for await`。条目提供 `name`、相对插件根目录的 `path`、`isFile()` 和 `isDirectory()`。遍历不保证顺序或目录快照一致性。
+- `maxDepth: 1` 只列直接子项，0 不返回条目，默认不限深度。遍历拒绝链接与特殊文件，隐藏当前模块正在写入的临时文件。复制、更新、`opendir` 和 `walk` 支持通过 `signal` 取消。
 
 ## 持久桶与临时桶
 
