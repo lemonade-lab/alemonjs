@@ -899,11 +899,20 @@ const shutdown = async (reason: string) => {
   process.exit(0);
 };
 
-['SIGINT', 'SIGTERM', 'SIGQUIT', 'disconnect'].forEach(sig => {
-  process?.on?.(sig, () => void shutdown(sig));
-});
+// 各插件可能加载不同副本，进程退出和共享日志只由首个副本负责。
+const shutdownHooks = Symbol.for('alemonjs.runtime.shutdownHooks');
+const runtimeProcess = process as NodeJS.Process & { [shutdownHooks]?: boolean };
 
-process?.once?.('beforeExit', code => {
-  logger.info?.(`[alemonjs][exit] 进程退出，code=${code}`);
-  void shutdownLogger();
-});
+if (!runtimeProcess?.[shutdownHooks]) {
+  ['SIGINT', 'SIGTERM', 'SIGQUIT', 'disconnect'].forEach(sig => {
+    runtimeProcess?.on?.(sig, () => void shutdown(sig));
+  });
+
+  runtimeProcess?.once?.('beforeExit', code => {
+    logger.info?.(`[alemonjs][exit] 进程退出，code=${code}`);
+    void shutdownLogger();
+  });
+  if (runtimeProcess) {
+    runtimeProcess[shutdownHooks] = true;
+  }
+}
