@@ -1,13 +1,26 @@
 import { lstat, mkdir, readFile, writeFile, appendFile, readdir, rename, unlink, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import * as framework from 'alemonjs';
-import { getDbConfig } from './config.js';
+import { getDbConfig, storeBinding, type StoreOptions } from './config.js';
 
 function segment(name: string) {
-  if (!name || Array.from(name).some(char => char.charCodeAt(0) < 32) || /[\\/:*?"<>|]/.test(name) || /[. ]$/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)) {
+  if (
+    !name ||
+    Array.from(name).some(char => char.charCodeAt(0) < 32) ||
+    /[\\/:*?"<>|]/.test(name) ||
+    /[. ]$/.test(name) ||
+    /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name)
+  ) {
     throw new Error('无效的存储路径');
   }
   return name;
+}
+
+export function pluginNamespace(name: string | undefined, factory: string) {
+  const plugin = name === undefined ? framework.getCurrentAppName?.() : name;
+  if (plugin === undefined) throw new Error(`无法获取当前插件名称，请在插件上下文中调用 ${factory}() 或显式传入插件名称`);
+  if (typeof plugin !== 'string' || !/^(@[\w.-]+\/)?[\w.-]+$/.test(plugin)) throw new Error('无效的插件名称');
+  return plugin.split('/').map(segment);
 }
 
 async function inspect(path: string) {
@@ -24,12 +37,14 @@ async function inspect(path: string) {
 }
 
 /** Bind the store once to the current application, or pass a name outside plugin context. */
-export function createFileStore(name?: string) {
-  const plugin = name === undefined ? framework.getCurrentAppName?.() : name;
-  if (plugin === undefined) throw new Error('无法获取当前插件名称，请在插件上下文中调用 createFileStore() 或显式传入插件名称');
-  if (typeof plugin !== 'string' || !/^(@[\w.-]+\/)?[\w.-]+$/.test(plugin)) throw new Error('无效的插件名称');
-  const namespace = plugin.split('/').map(segment);
-  const root = resolve(getDbConfig().filesDir || 'data/files');
+export function createFileStore(input?: string | StoreOptions) {
+  const { name, instance } = storeBinding(input);
+  const namespace = pluginNamespace(name, 'createFileStore');
+  const dir = instance ? instance.config.filesDir : getDbConfig().filesDir || 'data/files';
+  if (typeof dir !== 'string' || !dir.trim()) throw new Error('请配置实例的 filesDir');
+  const root = resolve(dir);
+  // Encoded names also isolate case variants on case-insensitive filesystems.
+  if (instance) namespace.unshift('~instances', Buffer.from(instance.key).toString('hex'));
 
   async function locate(path: string, parents = false, listRoot = false) {
     const parts = [...namespace, ...(listRoot ? [] : path.split('/').map(segment))];

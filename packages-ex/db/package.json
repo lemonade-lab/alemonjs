@@ -1,13 +1,14 @@
 {
   "name": "@alemonjs/db",
-  "version": "0.0.23",
+  "version": "0.0.24",
   "description": "数据库连接",
   "author": "lemonade",
   "license": "MIT",
   "type": "module",
   "main": "lib/index.js",
   "scripts": {
-    "build": "lvy build"
+    "build": "lvy build",
+    "test": "node --test tests/*.test.mjs"
   },
   "types": "lib",
   "exports": {
@@ -17,6 +18,12 @@
   },
   "alemonjs": {
     "config": [
+      {
+        "name": "instances",
+        "type": "object",
+        "required": false,
+        "description": "具名数据库实例，按名称配置独立的 SQL、Redis、filesDir 和 S3"
+      },
       {
         "name": "redis",
         "type": "object",
@@ -178,6 +185,106 @@
             "description": "SQLite 数据库文件存储路径"
           }
         ]
+      },
+      {
+        "name": "s3",
+        "type": "object",
+        "required": false,
+        "description": "插件对象存储",
+        "config": [
+          {
+            "name": "persistent",
+            "type": "object",
+            "required": false,
+            "description": "持久存储，使用时必须独立配置",
+            "config": [
+              {
+                "name": "endpoint",
+                "type": "string",
+                "required": false,
+                "description": "S3 API 地址，不含桶名"
+              },
+              {
+                "name": "bucket",
+                "type": "string",
+                "required": false,
+                "description": "存储桶名称"
+              },
+              {
+                "name": "region",
+                "type": "string",
+                "required": false,
+                "description": "签名区域，默认 auto"
+              },
+              {
+                "name": "accessKeyId",
+                "type": "string",
+                "required": false,
+                "description": "访问密钥 ID",
+                "secret": true
+              },
+              {
+                "name": "secretAccessKey",
+                "type": "string",
+                "required": false,
+                "description": "访问密钥",
+                "secret": true
+              },
+              {
+                "name": "publicUrl",
+                "type": "string",
+                "required": false,
+                "description": "可选的公开访问根地址"
+              }
+            ]
+          },
+          {
+            "name": "temporary",
+            "type": "object",
+            "required": false,
+            "description": "临时存储，省略时复用 media.storage",
+            "config": [
+              {
+                "name": "endpoint",
+                "type": "string",
+                "required": false,
+                "description": "S3 API 地址，不含桶名"
+              },
+              {
+                "name": "bucket",
+                "type": "string",
+                "required": false,
+                "description": "存储桶名称"
+              },
+              {
+                "name": "region",
+                "type": "string",
+                "required": false,
+                "description": "签名区域，默认 auto"
+              },
+              {
+                "name": "accessKeyId",
+                "type": "string",
+                "required": false,
+                "description": "访问密钥 ID",
+                "secret": true
+              },
+              {
+                "name": "secretAccessKey",
+                "type": "string",
+                "required": false,
+                "description": "访问密钥",
+                "secret": true
+              },
+              {
+                "name": "publicUrl",
+                "type": "string",
+                "required": false,
+                "description": "可选的公开访问根地址"
+              }
+            ]
+          }
+        ]
       }
     ],
     "config-source": {
@@ -205,7 +312,9 @@
   "dependencies": {
     "ioredis": "^5.4.1",
     "sequelize": "^6.33.0",
-    "dayjs": "^1.11.13"
+    "dayjs": "^1.11.13",
+    "fast-xml-parser": "5.11.2",
+    "s3mini": "1.0.3"
   },
   "devDependencies": {
     "@rollup/plugin-typescript": "^11.1.6",
