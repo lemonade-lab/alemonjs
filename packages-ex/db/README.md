@@ -234,7 +234,7 @@ Redis 仍然内置使用 `ioredis`，不需要额外安装驱动。
 
 ## 插件文件存储
 
-在插件的 `register` 或消息处理函数中调用 `createFileStore()`，默认使用框架 `getCurrentAppName()` 返回的应用名。目录在创建时绑定，之后跨上下文使用也不会改变。文件操作返回 Promise，首次写入自动创建父目录，无需连接 SQL 或 Redis。
+在插件的 `register` 或消息处理函数中调用 `createFileStore()`，默认使用框架 `getCurrentAppName()` 返回的应用名。目录在创建时绑定，之后跨上下文使用也不会改变。流方法直接返回 Node.js 原生流，其他文件操作返回 Promise。首次写入自动创建父目录，无需连接 SQL 或 Redis。
 
 ```ts
 import { createFileStore } from '@alemonjs/db';
@@ -250,6 +250,61 @@ const player = JSON.parse(await files.readFile('players/42.json', 'utf8'));
 独立脚本或没有插件上下文时，请使用 `createFileStore('@demo/game')`。显式名称优先，无法自动获取名称时无参调用会抛错。若已有数据使用自定义名称，请继续传入原名称以沿用原目录。
 
 路径使用以插件目录为起点的相对路径，层级用 `/` 分隔。拒绝绝对路径、上级目录和链接。请勿直接使用玩家输入指定插件名。目录划分用于统一存放文件，同进程插件仍需相互信任。
+
+### 目录、独占创建与时间戳
+
+```ts
+const files = createFileStore();
+await files.mkdir('jobs/42', { exclusive: true });
+await files.mkdir('jobs/42/chunks', { recursive: false });
+await files.writeFile('jobs/42/state.json', '{}', { flag: 'wx', encoding: 'utf8' });
+const now = new Date();
+await files.utimes('jobs/42/state.json', now, now);
+await files.rmdir('jobs/42/chunks');
+await files.rm('jobs/42', { recursive: true, force: true });
+```
+
+- `mkdir(path)` 默认递归创建目录，已存在的目录可以复用。`recursive: false` 只创建末级目录，缺少业务父目录会报 `ENOENT`。插件自身的根目录仍会自动初始化。`exclusive: true` 保留自动补齐父目录的能力，要求目标目录首次创建。两种方式在目标目录已存在时均报 `EEXIST`。
+- `writeFile(path, data, options?)` 接受编码字符串或包含 `encoding`、`mode`、`flag`、`signal`、`atomic`、`cleanupOnError` 的选项。默认覆盖写入，`a` 追加，`wx` 和 `ax` 独占创建，目标已存在时返回 `EEXIST`。还支持 `r+`、`w+`、`wx+`、`a+`、`ax+`。新文件默认权限为 `0o600`，新目录为 `0o700`，实际权限受系统 umask 影响。
+- 文件和目录的独占创建由文件系统执行，无需预先调用 `exists()`。独占仅约束创建动作，后续普通写入仍可覆盖文件。
+- `utimes(path, atime, mtime)` 依次修改访问时间和修改时间，可传 Date、Unix 秒数或相应数字字符串。
+- `rmdir(path)` 仅删除空目录，传 `{ recursive: true }` 可删除整棵目录树。`rm(path)` 默认删除文件，支持 `recursive`、`force`、`maxRetries` 和 `retryDelay`。`force: true` 忽略目标不存在的错误。两种方法均禁止删除插件根目录。递归清理时子目录内的符号链接只删除链接本身。
+
+### 流式读写
+
+```ts
+import { pipeline } from 'node:stream/promises';
+
+const files = createFileStore();
+await pipeline(
+  files.createReadStream('video.bin', { start: 0, end: 1023 }),
+  files.createWriteStream('chunks/first.bin', { flags: 'wx' })
+);
+```
+
+`start` 和 `end` 是从 0 开始的字节偏移，包含结束位置。上例最多复制 1024 字节。两个流均支持 `encoding` 和正整数 `highWaterMark`。偏移必须是非负安全整数，结束位置不能小于开始位置。追加模式不能指定 `start`。局部覆盖已有文件时使用 `{ flags: 'r+', start: 128 }`。
+
+### 写入与失败处理
+
+`writeFile()` 和 `createWriteStream()` 都接受 `flag` 或 `flags`。两个值冲突、未知选项或非法范围会在打开文件前报错。流的参数校验错误会同步抛出，打开、传输和提交错误通过流的 `error` 传递。建议在同一个 `try` 块内创建流并等待 `pipeline()`。
+
+| 写入方式 | 目标文件何时可见 | 出错时的行为 |
+| --- | --- | --- |
+| 默认覆盖 `w`、`w+` | 同目录临时文件写完后原子替换，流在替换成功后才发出 `finish` | 提交前失败或取消会保留旧内容，并清理临时文件 |
+| 独占 `wx`、`ax` 及其 `+` 形式 | 打开时立即占用文件名，其他读取者可能看见部分内容 | 默认清理本次创建的文件，若需断点续传可设 `cleanupOnError: false` |
+| 独占加 `atomic: true` | 写完后通过同目录硬链接提交，要求文件系统支持硬链接 | 并发提交只有一个成功，其他调用收到 `EEXIST`，请以最终结果判断成功 |
+| 追加、`r+` 或覆盖时显式设 `atomic: false` | 原地写入，覆盖时打开即截断 | 已写入的内容无法自动回滚，普通追加和 `r+` 不支持原子替换 |
+
+```ts
+// 只在完整下载后公开新文件，已有文件不覆盖
+await pipeline(source, files.createWriteStream('downloads/archive.zip', { flags: 'wx', atomic: true }));
+```
+
+原子替换需要父目录写权限，会改变文件身份。需要保留原文件身份或原地修改时可显式使用 `atomic: false`。原子替换不保证断电持久性，也不为多次读改写提供事务。
+
+同一份 DB 模块中，共享根目录的实例会协调路径检查、打开、删除、重命名和提交。递归删除或移动含活动临时文件的目录会报 `EBUSY`。`rm()` 在调用时固定删除选项。路径拒绝未配对的 Unicode 代理字符。在大小写不敏感的文件系统上，插件目录名必须与磁盘实际大小写一致。
+
+请将 `filesDir` 放在受信任的目录中。FileStore 在打开和提交时复核目录及文件身份，但无法阻止其他进程直接替换目录。若外部移动目录、强制结束进程或移除写权限，可能留下需要人工确认的临时文件。
 
 ## 持久桶与临时桶
 
