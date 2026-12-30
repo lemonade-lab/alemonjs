@@ -44,6 +44,18 @@ export const markdownStorage = {
 } as const;
 const supported: Record<string, string[]> = { 'image/png': ['.png'], 'image/jpeg': ['.jpg', '.jpeg'], 'image/gif': ['.gif'], 'image/webp': ['.webp'] };
 
+// QQ may encode int64/uint64 fields as decimal strings. Reject coercions
+// such as null, empty strings, exponents and unsafe integers before GC.
+function unsignedInteger(value: unknown): number | undefined {
+  const n = typeof value === 'string' && /^[0-9]+$/.test(value) ? Number(value) : value;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+}
+
+function positiveSeconds(value: unknown): number | undefined {
+  const seconds = unsignedInteger(value);
+  return seconds && Number.isSafeInteger(seconds * 1000) ? seconds : undefined;
+}
+
 /** Bot-scoped Markdown image materials. No access token is forwarded to COS. */
 export class QQImageMaterials {
   #cache = new Map<string, { resource: MediaResource; until: number }>();
@@ -131,6 +143,10 @@ export class QQImageMaterials {
       throw new Error('QQ returned an invalid Markdown image resource');
     }
 
+    const created = positiveSeconds(raw.created_at);
+    const expires = positiveSeconds(raw.expires_at);
+    const ttl = positiveSeconds(raw.ttl);
+
     return {
       kind: 'media-resource',
       type: 'image',
@@ -139,13 +155,11 @@ export class QQImageMaterials {
       usage: 'markdown',
       reference: raw.url,
       name: raw.file_name,
-      ...(Number.isSafeInteger(raw.created_at) && raw.created_at > 0 && { createdAt: raw.created_at * 1000 }),
+      ...(created && { createdAt: created * 1000 }),
       expiration: {
         mode: 'sliding',
-        ...(Number.isSafeInteger(raw.ttl) && raw.ttl > 0 && { windowSeconds: raw.ttl }),
-        ...(Number.isSafeInteger(raw.expires_at) &&
-          raw.expires_at > 0 &&
-          (!Number.isSafeInteger(raw.created_at) || raw.expires_at > raw.created_at) && { expiresAt: raw.expires_at * 1000 })
+        ...(ttl && { windowSeconds: ttl }),
+        ...(expires && (!created || expires > created) && { expiresAt: expires * 1000 })
       }
     };
   }
@@ -286,10 +300,13 @@ export class QQImageMaterials {
 
   async list(cursor?: string): Promise<MediaResourcePage> {
     const raw = await this.client.groupService({ method: 'GET', url: '/v2/media-images', params: { cursor } });
-    if (!Array.isArray(raw.images) && !((raw.images === null || raw.images === undefined) && raw.total === 0)) throw new Error('Invalid material inventory');
+    const total = unsignedInteger(raw?.total);
+    if (total === undefined || (!Array.isArray(raw.images) && !(raw.images == null && total === 0))) throw new Error('Invalid material inventory');
+    const items = (raw.images ?? []).map(item => this.#resource(item));
+    if (items.length > total) throw new Error('Inconsistent material inventory');
 
-    this.gc?.observe(raw.total);
-    return { Items: (raw.images ?? []).map(item => this.#resource(item)), NextCursor: raw.next_cursor || undefined, Total: raw.total };
+    this.gc?.observe(total);
+    return { Items: items, NextCursor: raw.next_cursor || undefined, Total: total };
   }
 
   // A rejected reference may have been deleted outside this process. Forget only

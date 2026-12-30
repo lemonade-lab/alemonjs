@@ -23,6 +23,7 @@ let origin,
   full = 0,
   reads = 0,
   race = false,
+  wireInteger = Number,
   brokenPage = false,
   failDelete = false;
 let blocked;
@@ -80,7 +81,7 @@ const server = createServer(async (req, res) => {
     const start = Number(url.searchParams.get('cursor') ?? 0);
     return json({
       images: [...live.values()].slice(start, start + 40),
-      total: live.size + (brokenPage && start === 40 ? 1 : 0),
+      total: wireInteger(live.size + (brokenPage && start === 40 ? 1 : 0)),
       next_cursor: start + 40 < live.size ? String(start + 40) : ''
     });
   }
@@ -254,14 +255,16 @@ try {
   failDelete = false;
   live.clear();
   removed.length = 0;
+  // QQ serializes int64/uint64 as decimal strings on every inventory page.
+  wireInteger = String;
   const seconds = Math.floor(now / 1000);
   for (let i = 100; i > 0; i--) {
     const key = 'app_' + i;
     live.set(key, {
       image_id: key,
       url: 'qqbot-media://image/v1/old' + i,
-      created_at: seconds - 7200,
-      expires_at: seconds + 7776000 - 3600 + i,
+      created_at: String(seconds - 7200),
+      expires_at: String(seconds + 7776000 - 3600 + i),
       preview_url: 'https://secret.invalid/temporary'
     });
   }

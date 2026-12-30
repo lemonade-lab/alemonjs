@@ -60,7 +60,7 @@ const server = createServer(async (req, res) => {
   if (url.pathname === '/v2/media-images/complete') {
     assert.equal(body.md5, md5);
     if (mode === 'complete-fail') return json({ code: 40035006, message: 'completion failed' }, 500);
-    const item = { image_id: `image-${count}`, url: `qqbot-media://image/v1/token-${count}`, ttl: 7776000, preview_url: 'https://temporary.invalid/private' };
+    const item = { image_id: `image-${count}`, url: `qqbot-media://image/v1/token-${count}`, ttl: '7776000', preview_url: 'https://temporary.invalid/private' };
     images.set(item.image_id, item);
     return json(item);
   }
@@ -131,6 +131,24 @@ try {
   assert.equal(resource.usage, 'markdown');
   assert.equal(resource.owner.botId, 'app');
   assert.equal(resource.expiration.mode, 'sliding');
+  assert.equal(resource.expiration.windowSeconds, 7776000);
+  const inventory = raw => new QQImageMaterials({ groupService: async () => raw }, '').list();
+  for (const total of [0, '0']) {
+    const empty = await inventory({ total, images: null });
+    assert.equal(empty.Total, 0);
+    assert.deepEqual(empty.Items, []);
+  }
+  for (const total of [null, undefined, false, [], '', ' ', '1.2', '1e2', '0x10', '-1', '42x', '9007199254740992', -1, 0.5]) {
+    await assert.rejects(inventory({ total, images: [] }), /inventory/);
+  }
+  const sample = { image_id: 'app_1', url: 'qqbot-media://image/v1/sample' };
+  const page = await inventory({ total: '1', images: [{ ...sample, created_at: '1800000000', expires_at: '1807776000' }] });
+  assert.equal(page.Total, 1);
+  assert.equal(page.Items[0].createdAt, 1800000000000);
+  assert.equal(page.Items[0].expiration.expiresAt, 1807776000000);
+  const invalidDates = await inventory({ total: 1, images: [{ ...sample, created_at: '9007199254740991', expires_at: '1.5', ttl: '-1' }] });
+  assert.equal(invalidDates.Items[0].createdAt, undefined);
+  assert.deepEqual(invalidDates.Items[0].expiration, { mode: 'sliding' });
   assert.equal(resource.expiration.expiresAt, undefined, 'Do not invent a fixed expiry for a sliding resource');
   assert(!JSON.stringify(resource).includes('temporary.invalid'));
   assert(records.some(row => row.path.endsWith('/messages') && row.body.markdown.content.includes(resource.reference)));
