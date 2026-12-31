@@ -160,6 +160,8 @@ export default async function (event, next, { Format, useMessage }) {
 
 ## 配置分文件与迁移
 
+主文件不存在时，读取配置或保存空对象 `{}` 不会创建文件。首次写入配置项时才创建主文件，`false` 和 `0` 都是有效值。已有文件仍可保存为空。只更新已有分文件时，无需创建主文件。
+
 主文件 `alemon.config.yaml` 保留通用设置。将插件配置节移到同目录的 `alemon.config.one.yaml`，保留顶层插件名。例如：
 
 ```yaml

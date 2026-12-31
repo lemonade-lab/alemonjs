@@ -1,4 +1,4 @@
-import { guildCapabilities, memberMuteState } from './guild-management';
+import { guildCapabilities, guildMemberProfile, memberMuteState } from './guild-management';
 import { useMember } from './member';
 import { translate } from '../../common/i18n.js';
 import type { ActionContext, MessagingActionMap } from '../../types';
@@ -64,6 +64,44 @@ export const useGuild = (event?: ActionContext) => {
   const guild = {
     announcements: { list: (params: MessagingActionMap['guild.announcements.list'][0] = {}) => call('guild.announcements.list', params) },
     botInfo: (params: MessagingActionMap['guild.bot.info'][0] = {}) => call('guild.bot.info', params),
+    /** Read-only role and explicit grants. A route being registered is not a permission grant. */
+    async botAccess() {
+      const { Platform, BotId, GuildId } = valueEvent;
+      const unknown = { verified: false, role: 'unknown', permissions: [] as { permission: string; authorized: boolean }[] };
+      const target = resolveActionTarget(valueEvent);
+      if (
+        !Platform ||
+        !BotId ||
+        !GuildId ||
+        valueEvent.IsPrivate ||
+        (event?.BotId && event.BotId !== BotId) ||
+        (target && (target.scope === 'group' ? target.targetId !== GuildId : target.scope !== 'channel'))
+      )
+        return unknown;
+      if (Platform === 'qq-bot') {
+        if (target?.scope !== 'group') return unknown;
+        const result = await call('guild.bot.info', { guildId: GuildId });
+        if (result.code !== ResultCode.Ok || !result.data?.userId) return unknown;
+        const { role, adminPermissions } = result.data;
+        const permissions = Array.isArray(adminPermissions)
+          ? adminPermissions
+              .filter(p => typeof p?.permission === 'string' && typeof p.authorized === 'boolean')
+              .map(({ permission, authorized }) => ({ permission, authorized }))
+          : [];
+        return { verified: true, role: String(role || 'unknown'), permissions };
+      }
+      if (!['onebot', 'icqq', 'milky', 'telegram'].includes(Platform)) return unknown;
+      const userId = Platform === 'onebot' && guildCapabilities(Platform).v12 ? BotId.slice(BotId.indexOf(':') + 1) : BotId;
+      if (!userId) return unknown;
+      const result = await useMember(valueEvent)[0].info({ userId, guildId: GuildId });
+      if (result.code !== ResultCode.Ok) return unknown;
+      try {
+        const { role } = guildMemberProfile(Platform, result.data, GuildId, userId, true);
+        return { ...unknown, verified: true, role };
+      } catch {
+        return unknown;
+      }
+    },
     async capabilities() {
       const features = guildCapabilities(valueEvent.Platform ?? '');
       if (!features.v12 && valueEvent.Platform !== 'telegram') return features;

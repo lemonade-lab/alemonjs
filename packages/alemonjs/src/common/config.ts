@@ -7,7 +7,7 @@ import type { ConversationOptions } from '../application/conversation.js';
 import type { RateLimitOptions } from '../application/rate-limit.js';
 import type { TypingOptions } from '../application/typing.js';
 import { readConfigFiles, writeConfigFiles, isFragment } from './config-files.js';
-import { readFileSync, existsSync, watch, writeFileSync, mkdirSync, FSWatcher } from 'fs';
+import { readFileSync, existsSync, watch, FSWatcher } from 'fs';
 import { basename, dirname, isAbsolute, join } from 'path';
 import YAML from 'yaml';
 import type { Package } from '../types/index.js';
@@ -60,7 +60,6 @@ class ConfigCore<T extends ConfigValue = ConfigValue> {
   #debounceDelay = 100;
   #argvProxy: { [key: string]: string | null | undefined } | null = null;
   #resolvedDir: string | null = null;
-  #initValue: T = {} as T;
   #package: Package | null = null;
 
   constructor(dir: string, memoryValue?: T) {
@@ -139,7 +138,7 @@ class ConfigCore<T extends ConfigValue = ConfigValue> {
       return;
     }
 
-    if (!existsSync(this.#resolvedDir)) {
+    if (!existsSync(dirname(this.#resolvedDir))) {
       return;
     }
 
@@ -156,16 +155,12 @@ class ConfigCore<T extends ConfigValue = ConfigValue> {
         this.#notifyListeners();
       }
     });
+    if (!existsSync(this.#resolvedDir)) this.#watcher.unref();
   }
 
   #init() {
     if (!this.#resolvedDir) {
       return;
-    }
-
-    if (!existsSync(this.#resolvedDir)) {
-      mkdirSync(dirname(this.#resolvedDir), { recursive: true });
-      writeFileSync(this.#resolvedDir, YAML.stringify(this.#initValue), { flag: 'wx', mode: 0o600 });
     }
 
     this.#applyValue(this.#readConfig(true));
@@ -210,7 +205,7 @@ class ConfigCore<T extends ConfigValue = ConfigValue> {
    * 外部绕过 saveValue 直接改写文件（如保留注释的增量写入）后调用，同步内存值
    */
   reload() {
-    if (!this.#resolvedDir || !existsSync(this.#resolvedDir)) {
+    if (!this.#resolvedDir) {
       return;
     }
 
@@ -226,9 +221,6 @@ class ConfigCore<T extends ConfigValue = ConfigValue> {
       return;
     }
 
-    if (!existsSync(this.#resolvedDir)) {
-      this.#init();
-    }
     const snapshot = readConfigFiles(this.#resolvedDir);
     const next = YAML.parse(YAML.stringify(value));
 

@@ -5,7 +5,7 @@ import { ResultCode } from '../../../common/variable.js';
 import { runtimeScope } from '../../../common/runtime-scope.js';
 import type { EventsEnum } from '../../../types/index.js';
 
-type Bot = { Platform: string; BotId: string; seen: number; state: string; canRouteByBotId?: boolean; reconnects?: number };
+type Bot = { Platform: string; BotId: string; seen: number; state: string; canRouteByBotId?: boolean; reconnects?: number; heartbeatRttMs?: number };
 const instances = new Map<string, string>();
 const bots = new Map<string, Bot>();
 function remember(Platform: string, BotId: string, state?: string, reconnects?: number, canRouteByBotId = false) {
@@ -76,6 +76,9 @@ async function discoverOnce() {
           !duplicate && b.canRouteByBotId === true
         );
         if (key) {
+          if (!duplicate && (b.state ?? r.data.state) === 'ready' && Number.isFinite(b.heartbeatRttMs) && b.heartbeatRttMs >= 0) {
+            bots.get(key)!.heartbeatRttMs = b.heartbeatRttMs;
+          }
           reportAccount(key, { ...b, state: duplicate ? 'offline' : b.state ?? r.data.state });
           reported.add(key);
         }
@@ -96,6 +99,7 @@ async function discoverOnce() {
     if (rosterPlatforms.has(bot.Platform) && !reported.has(key)) {
       reportAccount(key, { state: 'offline' });
       bot.state = 'offline';
+      delete bot.heartbeatRttMs;
       bot.canRouteByBotId = false;
     }
   }

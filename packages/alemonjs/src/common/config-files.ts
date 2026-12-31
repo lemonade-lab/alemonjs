@@ -1,5 +1,5 @@
 import { writeAtomicFileSync } from '../file-storage.js';
-import { openSync, closeSync, readdirSync, readFileSync, realpathSync, statSync, rmSync, writeFileSync } from 'node:fs';
+import { openSync, closeSync, mkdirSync, existsSync, readdirSync, readFileSync, realpathSync, statSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import YAML from 'yaml';
@@ -26,15 +26,21 @@ export function isFragment(path: string, name: string) {
 export function readConfigFiles(path: string) {
   const dir = dirname(path);
   const extra =
-    basename(path) === 'alemon.config.yaml'
+    basename(path) === 'alemon.config.yaml' && existsSync(dir)
       ? readdirSync(dir, { withFileTypes: true })
           .filter(e => e.isFile() && isFragment(path, e.name))
           .map(e => e.name)
           .sort()
       : [];
   const files = [path, ...extra.map(name => join(dir, name))].map(file => {
-    const raw = readFileSync(file, 'utf8');
-    const doc: YAML.Document = YAML.parseDocument(raw, { prettyErrors: false });
+    // A missing main file is a virtual empty document. Fragments still participate.
+    let raw: string | undefined;
+    try {
+      raw = readFileSync(file, 'utf8');
+    } catch (error) {
+      if (file !== path || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    }
+    const doc: YAML.Document = YAML.parseDocument(raw ?? '', { prettyErrors: false });
 
     if (doc.errors.length) {
       throw new Error(basename(file) + ' YAML 解析失败');
@@ -129,7 +135,9 @@ function commitFiles(snapshot: Snapshot, writes: Map<string, string | null>) {
     for (const [file, text] of writes) {
       const raw = previous.get(file);
 
-      if (raw === undefined && text !== null) {
+      if (raw === undefined) {
+        if (text === null || !Object.keys(YAML.parse(text) ?? {}).length) continue;
+        mkdirSync(dirname(file), { recursive: true });
         const fd = openSync(file, 'wx', 0o600);
 
         undo.push(() => rmSync(file));

@@ -67,24 +67,24 @@ await unloadAppPackage('@example/business');
 对于消息路由，应用没有提供 `register` 时，框架继续在 `onCreated` 之后自动扫描入口文件所在目录。已有 `register` 的应用只加载显式注册的内容，即使返回空值也不会自动扫描。消息注册不会关闭 HTTP API 的默认发现。需要同时使用两种路由时，可以直接从框架子路径导入工具。
 
 ```ts
-import { defineChildren } from 'alemonjs'
-import { createFileRouter } from 'alemonjs/router'
+import { defineChildren } from 'alemonjs';
+import { createFileRouter } from 'alemonjs/router';
 
 export default defineChildren({
   register() {
-    return createFileRouter(import.meta.url)
+    return createFileRouter(import.meta.url);
   }
-})
+});
 ```
 
 传入入口文件 URL 或文件路径（例如 `__filename`）。扫描的是运行中的入口所在目录，构建时需保留相对目录结构。工具不会在扫描时执行处理器。
 
-| 递归扫描范围 | 用途 |
-| --- | --- |
-| `apps/**/res.*` | 兼容早期响应器 |
-| `response/**/res.*` | 响应器 |
-| `response/**/mw.*` | 当前目录和子目录的中间件，每层只执行一次 |
-| `middleware/**/mw.*` | 应用中间件 |
+| 递归扫描范围         | 用途                                     |
+| -------------------- | ---------------------------------------- |
+| `apps/**/res.*`      | 兼容早期响应器                           |
+| `response/**/res.*`  | 响应器                                   |
+| `response/**/mw.*`   | 当前目录和子目录的中间件，每层只执行一次 |
+| `middleware/**/mw.*` | 应用中间件                               |
 
 文件名支持 `res.js`、`mw.auth.ts` 等形式，扩展名为 `js`、`jsx`、`ts` 或 `tsx`，运行环境需支持对应格式。响应器和目录中间件仍按模块的 `default.select`、`default.current` 和具名导出 `regular` 匹配。
 
@@ -95,18 +95,18 @@ export default defineChildren({
 需要筛选文件或混合注册时，可在 `register()` 中使用以下写法。每个阶段先运行显式路由，调用 `next()` 放行后才继续文件链。每次注册时重新发现文件，热重载才能纳入新增的文件。
 
 ```ts
-import { defineChildren, defineRouter } from 'alemonjs'
-import { createFileRouterFromFiles, discoverFiles } from 'alemonjs/router'
+import { defineChildren, defineRouter } from 'alemonjs';
+import { createFileRouterFromFiles, discoverFiles } from 'alemonjs/router';
 
 export default defineChildren({
   register() {
-    const files = discoverFiles(import.meta.url).filter(file => file.kind !== 'middleware')
+    const files = discoverFiles(import.meta.url).filter(file => file.kind !== 'middleware');
     return {
       ...createFileRouterFromFiles(files),
       responseRouter: defineRouter([]) // 在这里添加显式路由
-    }
+    };
   }
-})
+});
 ```
 
 ### 自定义扫描目录与文件名
@@ -114,27 +114,27 @@ export default defineChildren({
 `createFileRouter(entry, options)` 与 `discoverFiles(entry, options)` 接受相同的 `FileRouterOptions`。例如把处理器放在 `features/account/action.login.js`，同级的 `guard.auth.js` 控制该目录及子目录，`guards/guard.js` 作为应用中间件。
 
 ```ts
-import { defineChildren } from 'alemonjs'
-import { createFileRouter, type FileRouterOptions } from 'alemonjs/router'
+import { defineChildren } from 'alemonjs';
+import { createFileRouter, type FileRouterOptions } from 'alemonjs/router';
 
 const options = {
   response: ['features', 'commands'],
   middleware: 'guards',
   responsePattern: /^action(?:\..+)?\.js$/,
   middlewarePattern: /^guard(?:\..+)?\.js$/
-} satisfies FileRouterOptions
+} satisfies FileRouterOptions;
 
 export default defineChildren({
   register: () => createFileRouter(import.meta.url, options)
-})
+});
 ```
 
-| 选项 | 默认值 | 行为 |
-| --- | --- | --- |
-| `response` | `['apps', 'response']` | 一个或多个响应目录。旧版 `apps` 默认只收响应器，其他响应目录也收局部中间件 |
-| `middleware` | `['middleware']` | 一个或多个应用中间件目录 |
-| `responsePattern` | 现有 `res.*` 规则 | 匹配含扩展名的文件名 |
-| `middlewarePattern` | 现有 `mw.*` 规则 | 同时用于局部和应用中间件 |
+| 选项                | 默认值                 | 行为                                                                       |
+| ------------------- | ---------------------- | -------------------------------------------------------------------------- |
+| `response`          | `['apps', 'response']` | 一个或多个响应目录。旧版 `apps` 默认只收响应器，其他响应目录也收局部中间件 |
+| `middleware`        | `['middleware']`       | 一个或多个应用中间件目录                                                   |
+| `responsePattern`   | 现有 `res.*` 规则      | 匹配含扩展名的文件名                                                       |
+| `middlewarePattern` | 现有 `mw.*` 规则       | 同时用于局部和应用中间件                                                   |
 
 - 每个选项单独覆盖默认值。传 `[]` 关闭对应扫描，目录相对于入口文件解析。`.` 表示递归扫描入口所在目录，建议优先指定业务子目录。
 - 同一路径只扫描一次，嵌套目录按最具体的配置归类，按配置顺序生成文件清单。目录同时列入两类时，中间件按应用级处理。文件同时命中两个规则时优先作为响应器。
@@ -164,15 +164,15 @@ export default defineChildren({
 如需手动注册，可以在同一入口同时启用消息路由和 API 文件路由。
 
 ```ts
-import { defineChildren } from 'alemonjs'
-import { createApiRouter, createFileRouter } from 'alemonjs/router'
+import { defineChildren } from 'alemonjs';
+import { createApiRouter, createFileRouter } from 'alemonjs/router';
 
 export default defineChildren({
   register: () => ({
     ...createFileRouter(import.meta.url),
     ...createApiRouter(import.meta.url)
   })
-})
+});
 ```
 
 已有 `register()` 时只需在返回值中展开 `...createApiRouter(import.meta.url)`。参数可以是入口文件路径、文件 URL 字符串或 URL 对象。手动注册仍由框架处理鉴权、热重载和 `onHttpError`。
@@ -203,7 +203,7 @@ export default defineChildren({
 框架 HTTP 层默认在每次请求时通过 Node.js 解析模块，兼容按请求改变模块 URL 的加载钩子。若已确认同一次挂载期间相同路径始终解析到同一 URL，可显式启用模块复用。
 
 ```ts
-createApiRouter(import.meta.url, { moduleCache: true })
+createApiRouter(import.meta.url, { moduleCache: true });
 ```
 
 启用后，每个应用挂载最多复用 128 个成功加载的原生模块对象。每次请求仍校验文件和中间件，软链接走原有导入流程。热重载会切换缓存。动态解析场景请保留默认设置或显式传入 `moduleCache: false`。该选项独立于候选路径缓存，不改变第三方加载函数的参数和调用方式。
@@ -354,3 +354,25 @@ apps:
 路由控制流：res 中参数 next 与 useEvent() 返回的 next 共用放行状态，保留布尔参数且重复调用只放行一次。DSL 中参数 next 推进内部处理链；Hook next 在未改写消息时保留外层放行语义，改写后推进重新派发。最后一个 importer 改写 MessageText 并调用 next 时，框架等待下游完成后重新解析当前消息，并遵循 redispatch.maxDepth；强制前缀仍需满足，不使用旧 \_\_route 绕过校验。
 
 直接 match/dispatch、挂载派发与自动重新派发共用目标分组的事件、平台、routeText 和参数匹配。重新派发使用剩余次数：入口 maxDepth 设置初始预算（默认 3），每次跳转减 1；后续分组只可收紧剩余预算，不能增加。maxDepth: 0 允许当前处理器执行但禁止继续跳转，maxDepth: 5 允许最多五次跳转，不再被默认值 3 截断。
+
+## 群管理和运行监控 Hook
+
+```ts
+import { useGuild, useMember, useMessage, type ActionContext } from 'alemonjs';
+
+async function inspectGroup(event: ActionContext, userId: string) {
+  const [guild] = useGuild(event);
+  const capabilities = await guild.capabilities();
+  const bot = await guild.botAccess();
+  const member = await useMember(event)[0].profile({ userId });
+  const reference = useMessage(event)[0].replyReference();
+  return { capabilities, bot, member, reference };
+}
+```
+
+- 传入原事件或含 Platform、BotId、GuildId 和目标范围的上下文。capabilities 表示适配器能力。botAccess 只读取机器人身份和平台明确返回的授权项，verified 表示读到了匹配的身份，不能直接作为处置许可。QQ 普通群需要 group 目标。平台没返回的授权项保持未知。
+- profile 的 joinedAt 为加入时间，0 表示未知。mutedUntil 为平台上报的绝对截止时间，单位毫秒。0 表示明确无截止禁言，null 表示未知。useGuildDirectory(event)[0].members({ includeDetails: true }) 同时提供 joinedAt 和 protected。名单可能不完整，应检查 partial。
+- replyReference() 读取当前事件的 ReplyId 和可选 ReplyUserId，返回 { messageId, userId } 或 null。调用方应核对当前群、作者及双方权限。查询失败时不要调用无参数 delete()，它会删除触发消息。Discord 与 Telegram 需要配套适配器，跨频道转发不作为回复。QQ 的引用索引不能直接用作撤回消息 ID。
+- useRuntimeStatus() 返回版本、进程资源、当前分钟处理异常、应用和调度器汇总。cpu 以单核百分比计，rss、heap 单位字节，uptime 单位秒。loopP99 单位毫秒，首个采样周期前为 null。schedules 只统计框架调度器任务，不含插件内部队列。
+- await useConnection({})[0].accounts() 返回账号状态。heartbeatRttMs 仅在在线且有网关心跳实测数据时提供，当前由 QQ WebSocket 适配器提供。缺省时不要以零值或读取缓存耗时替代。
+- 发言计数、分时排行和隐私设置由插件按平台、机器人、群、成员和统计时区维护。可使用事件的 Timestamp、MessageId 和 IsBot，消息正文不需要写入统计库。

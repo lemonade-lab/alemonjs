@@ -9,6 +9,8 @@ export type ConnectionBotStatus = {
   transport?: string | null;
   reconnectAttempts?: number;
   heartbeatAcknowledged?: boolean;
+  /** Last measured gateway heartbeat round trip, never the time to read cached connection state. */
+  heartbeatRttMs?: number;
   resumed?: boolean;
   lastError?: string;
 };

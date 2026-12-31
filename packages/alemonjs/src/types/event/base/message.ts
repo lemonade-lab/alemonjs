@@ -7,6 +7,8 @@ export type Message = {
    * 当消息是回复时，携带 ReplyId
    */
   ReplyId?: string;
+  /** Original author, only if supplied by an in-conversation reply. */
+  ReplyUserId?: string;
 };
 
 export type MessageText = {

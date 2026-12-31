@@ -4,6 +4,8 @@ import type { PaginationParams, PaginatedResult } from './standard';
 
 /** Hooks accept either an event or an explicit context for scheduled/proactive work. */
 export type ActionContext = {
+  ReplyId?: string;
+  ReplyUserId?: string;
   Platform?: string;
   BotId?: string;
   GuildId?: string;

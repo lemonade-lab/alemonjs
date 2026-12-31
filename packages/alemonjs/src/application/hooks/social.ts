@@ -10,7 +10,22 @@ import type { ActionContext } from '../../types';
 const basic = ['onebot', 'milky', 'icqq', 'douyin', 'wechat'];
 const servers = ['discord', 'kook', 'qq-bot'];
 const followers = ['wechat-official', 'line'];
-const paged = ['qq-bot', 'discord', 'kook', 'line', 'twitch', 'irc', 'slack', 'mattermost', 'zulip', 'matrix', 'google-chat', 'feishu', 'heybox', 'wechat-official'];
+const paged = [
+  'qq-bot',
+  'discord',
+  'kook',
+  'line',
+  'twitch',
+  'irc',
+  'slack',
+  'mattermost',
+  'zulip',
+  'matrix',
+  'google-chat',
+  'feishu',
+  'heybox',
+  'wechat-official'
+];
 const workspace = ['slack', 'mattermost', 'zulip'];
 const privateOnly = ['instagram', 'messenger', 'wechat-official', 'wechat-kf', 'whatsapp', 'wechat-clawbot'];
 const both = [
@@ -93,7 +108,7 @@ export function socialConversation(e: Record<string, any>): SocialDestination | 
   const privateChat = e.name === 'private.message.create';
   if ((!privateChat && e.name !== 'message.create') || !valid(platform) || !valid(e.BotId)) return;
   const target = e.Target;
-  if (target && (target.BotId && target.BotId !== e.BotId || !valid(target.targetId))) return;
+  if (target && ((target.BotId && target.BotId !== e.BotId) || !valid(target.targetId))) return;
   const space = String(e.SpaceId ?? '');
   const open = String(e.OpenId ?? '');
   const guildId = e.GuildId;
@@ -108,7 +123,7 @@ export function socialConversation(e: Record<string, any>): SocialDestination | 
       if (target?.scope === 'direct') return;
       if (platform === 'zulip' && Array.isArray(e.value?.display_recipient) && e.value.display_recipient.length > 2) return;
       const id = platform === 'irc' ? open || e.UserId : e.UserId;
-      if (platform === 'qq-bot' && (open !== 'C2C:' + id && (!target || open) || target && target.targetId !== id)) return;
+      if (platform === 'qq-bot' && ((open !== 'C2C:' + id && (!target || open)) || (target && target.targetId !== id))) return;
       to = { scope: 'user', id };
     }
   } else {
@@ -116,13 +131,13 @@ export function socialConversation(e: Record<string, any>): SocialDestination | 
     const id = e.ChannelId || target?.targetId;
     if (platform === 'qq-bot') {
       const scope = space.startsWith('GROUP:') ? 'group' : space.startsWith('GUILD:') ? 'channel' : target?.scope;
-      if (!scope || target && target.scope !== scope) return;
+      if (!scope || (target && target.scope !== scope)) return;
       const address = id || (scope === 'group' ? guildId : undefined);
       if (space && space !== (scope === 'group' ? 'GROUP:' : 'GUILD:') + address) return;
       if (target && target.targetId !== address) return;
       to = { scope, id: address, ...(scope === 'channel' && guildId ? { guildId } : {}) };
     } else if (['discord', 'kook', 'heybox'].includes(platform)) {
-      if (!id || target && target.targetId !== id) return;
+      if (!id || (target && target.targetId !== id)) return;
       to = { scope: 'channel', id, ...(guildId ? { guildId } : {}) };
     } else if (platform === 'zulip') {
       const stream = e.value?.display_recipient;
@@ -147,8 +162,18 @@ function incomplete(raw: unknown, kind: 'friends' | 'groups' | 'members', rows: 
   if (count !== rows.length) return true;
   let page: any = raw;
   for (let i = 0; i < 5 && page && !Array.isArray(page); i++) {
-    if (page.partial || page.Partial || page.HasMore || page.has_more || page.hasMore || page.NextCursor ||
-        page.next_cursor || page.next || Number(page.Total ?? page.total) > count) return true;
+    if (
+      page.partial ||
+      page.Partial ||
+      page.HasMore ||
+      page.has_more ||
+      page.hasMore ||
+      page.NextCursor ||
+      page.next_cursor ||
+      page.next ||
+      Number(page.Total ?? page.total) > count
+    )
+      return true;
     page = page.Items ?? page.items ?? page[kind] ?? page.openid ?? page.data;
   }
   return false;
@@ -207,7 +232,7 @@ export function useSocial(input?: ActionContext) {
       options.check?.();
       const r = await hook.list({ guildId, ...(caps.paged || Platform === 'qq-bot' ? { pagination: { After: after, Limit: limit } } : {}) });
       if (r.code !== ResultCode.Ok) throw Error('成员查询失败');
-      const batch = contactRows(r.data, 'members');
+      const batch = contactRows(r.data, 'members', guildId);
       rows.push(...batch);
       const meta = r.data as any;
       reportedTotal = Math.max(reportedTotal, Number(meta?.Total ?? meta?.total) || 0);

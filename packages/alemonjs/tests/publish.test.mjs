@@ -581,3 +581,25 @@ for (const [ref, pattern] of [
     if (ref !== 'refs/heads/release') assert.equal(f.remoteGit('rev-parse', 'release'), base);
   });
 }
+
+test('CLI --no-tag advances the artifact version without creating or following tags', t => {
+  const f = fixture(t, 'main');
+  f.git('push', 'origin', 'main');
+  f.git('config', 'push.followTags', 'true');
+  f.git('tag', '-a', 'local-only', '-m', 'never publish');
+  f.succeed('1.2.3');
+  const old = f.remoteGit('rev-parse', 'v1.2.3');
+  const cli = new URL('../bin/alemonc.js', import.meta.url).pathname;
+  for (const version of ['1.2.4', '1.2.5']) {
+    const result = spawnSync(process.execPath, [cli, 'publish', '--ci', '--skip-build', '--no-tag', '--', 'patch'], {
+      cwd: f.cwd,
+      env: f.env,
+      encoding: 'utf8'
+    });
+    assert.equal(result.status, 0, result.stdout + result.stderr);
+    assert.equal(JSON.parse(f.remoteGit('show', 'release:package.json')).version, version);
+    assert.equal(f.remoteGit('tag'), 'v1.2.3');
+    assert.equal(f.remoteGit('rev-parse', 'v1.2.3'), old);
+    assert.equal(f.git('tag'), 'local-only');
+  }
+});

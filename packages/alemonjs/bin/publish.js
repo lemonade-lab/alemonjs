@@ -383,7 +383,7 @@ export async function publish(release, options = {}) {
   const releaseBranch = options.branch || (['main', 'master'].includes(sourceBranch) ? 'release' : `${sourceBranch.replaceAll('/', '-')}-release`);
   runCommand('git', ['check-ref-format', '--branch', releaseBranch]);
   if (releaseBranch === sourceBranch) throw new Error('发布目标分支不能与源码分支相同');
-  const shouldTag = releaseBranch === 'release' || releaseBranch.endsWith('-release');
+  const shouldTag = options.tag !== false && (releaseBranch === 'release' || releaseBranch.endsWith('-release'));
   console.log(`源码分支: ${sourceBranch}`);
   console.log(`源码 commit: ${sourceCommit}`);
   console.log('发布仅使用该 commit；未提交、暂存和未跟踪内容不会参与构建');
@@ -397,7 +397,23 @@ export async function publish(release, options = {}) {
       .find(line => line.endsWith('\t' + releaseRef))
       ?.split('\t')[0] || '';
   const expectedTip = releaseTip(remoteRefs);
-  const versions = getReleaseVersions(remoteRefs);
+  // 无标签发布不会产生新的版本标签，连续发布时还要考虑目标分支上的产物版本。
+  let previousVersion;
+  if (options.tag === false && expectedTip) {
+    runCommand('git', ['fetch', '--no-tags', '--no-write-fetch-head', 'origin', releaseRef]);
+    if (gitOutput(['ls-tree', '--name-only', expectedTip, '--', ':(top)package.json'])) {
+      previousVersion = JSON.parse(gitOutput(['show', expectedTip + ':package.json'])).version;
+    }
+  }
+  const releaseVersions = refs => {
+    const versions = getReleaseVersions(refs);
+    if (previousVersion && validVersion(previousVersion)) {
+      versions.push(previousVersion);
+      versions.sort((a, b) => compareVersions(b, a));
+    }
+    return versions;
+  };
+  const versions = releaseVersions(remoteRefs);
   const latestVersion = versions.find(version => SEMVER_RE.test(version));
   const targetVersion = resolveTargetVersion(versions, release, options.preid);
   const gitTagName = `v${targetVersion}`;
@@ -458,8 +474,8 @@ export async function publish(release, options = {}) {
       return;
     }
 
-    let base = sourceCommit;
-    if (expectedTip) {
+    let base = expectedTip || sourceCommit;
+    if (expectedTip && options.tag !== false) {
       runCommand('git', ['fetch', '--no-tags', 'origin', `refs/heads/${releaseBranch}`]);
       base = gitOutput(['rev-parse', 'FETCH_HEAD']);
       if (base !== expectedTip) throw new Error('发布分支已变化，请重新发布');
@@ -486,12 +502,12 @@ export async function publish(release, options = {}) {
     const latestRefs = gitOutput(['ls-remote', '--refs', 'origin']);
     if (ci) checkSourceTip(latestRefs, sourceBranch, sourceCommit);
     if (releaseTip(latestRefs) !== expectedTip) throw new Error('发布分支已变化，请重新发布');
-    if (resolveTargetVersion(getReleaseVersions(latestRefs), release, options.preid) !== targetVersion) {
+    if (resolveTargetVersion(releaseVersions(latestRefs), release, options.preid) !== targetVersion) {
       throw new Error('远端版本基线已变化，请重新发布');
     }
     // 只允许基于最初读取的提交快进。空 lease 表示目标必须尚未创建，标签不使用强推。
     if (expectedTip) gitOutput(['merge-base', '--is-ancestor', expectedTip, artifactCommit], artifactRoot);
-    runCommand('git', ['push', '--atomic', `--force-with-lease=${releaseRef}:${expectedTip}`, 'origin', ...refs], { cwd: artifactRoot });
+    runCommand('git', ['push', '--atomic', '--no-follow-tags', `--force-with-lease=${releaseRef}:${expectedTip}`, 'origin', ...refs], { cwd: artifactRoot });
     if (github) {
       reportRelease({
         name: String(pkg.name).replace(/[\r\n]/g, ''),

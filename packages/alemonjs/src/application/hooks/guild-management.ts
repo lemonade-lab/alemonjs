@@ -46,6 +46,16 @@ export function guildCapabilities(platform: string, config = platform === 'onebo
   };
 }
 
+// Only absolute deadlines. A missing field cannot establish that a member is unmuted.
+function muteDeadline(raw: any): number | null {
+  const value = raw.shut_up_timestamp ?? raw.shutup_time ?? raw.muted_until ?? raw.mute_end_time ?? raw.communication_disabled_until;
+  if (value == null) return raw.communication_disabled_until === null ? 0 : null;
+  if (typeof value !== 'number' && typeof value !== 'string') return null;
+  const n = typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) ? Date.parse(value) : /^\d+$/.test(String(value)) ? Number(value) : NaN;
+  const ms = n < 1e12 ? n * 1000 : n;
+  return Number.isSafeInteger(ms) && ms >= 0 && ms <= 8640000000000000 ? ms : null;
+}
+
 export function guildMemberProfile(platform: string, data: unknown, guildId: string, userId: string, requireIdentity = false) {
   const source = (data as any)?.data ?? data;
   const raw = source?.member ?? source;
@@ -91,6 +101,7 @@ export function guildMemberProfile(platform: string, data: unknown, guildId: str
     ),
     role: String(role ?? 'unknown').toLowerCase(),
     joinedAt: Number.isFinite(time) && time > 0 ? (time < 1e12 ? time * 1000 : time) : 0,
+    mutedUntil: muteDeadline(raw),
     isBot: !!(raw.IsBot || raw.is_bot || raw.bot || raw.user?.bot),
     isMaster: raw.IsMaster === true
   };

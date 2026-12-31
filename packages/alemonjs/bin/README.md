@@ -123,6 +123,7 @@ alemonc publish
 alemonc publish patch
 alemonc publish prepatch --preid beta
 alemonc publish v1.0.33-rc.0
+alemonc publish --no-tag
 alemonc publish --dry-run
 ```
 
@@ -130,9 +131,10 @@ alemonc publish --dry-run
 
 - `main` 和 `master` 默认发布到 `release`。其他分支将斜杠替换成连字符并追加 `-release`，例如 `feature/login` 对应 `feature-login-release`。
 - `--branch <branch>` 指定产物分支，不能与源码分支相同。目标为 `release` 或以 `-release` 结尾时一并推送版本标签，其他目标只推送分支。
+- 使用 `--no-tag` 时只更新产物分支，不推送任何标签。版本计算同时考虑该分支根目录 package.json 中的版本，连续发布可正常递增。
 - 从本地和远端的版本标签确定基线。默认递增最新正式版本的 patch，首次发布为 `0.0.1`。可指定版本（可带 v 前缀）或 `patch/minor/major/prepatch/preminor/premajor/prerelease`。预发布标识用 `--preid` 指定，默认 beta。
 - 按锁文件安装依赖。构建脚本优先使用 `alemonjs.build` 指定的名称，然后依次查找 `bundle`、`build`。`--skip-build` 仅使用提交中已有的文件。
-- 默认选择 lib、package.json、README.md。有 .npmignore 或非空 files 时使用 npm 的打包清单。保留源码中的 .gitignore 规则并添加 node_modules 和 __pycache__。
+- 默认选择 lib、package.json、README.md。有 .npmignore 或非空 files 时使用 npm 的打包清单。保留源码中的 .gitignore 规则并添加 node_modules 和 **pycache**。
 - 只修改产物中的版本和 gitHead，移除开发依赖、工作区配置和构建生命周期脚本。默认保留其他脚本。需要全部移除或检查额外文件时，可在项目 package.json 中声明以下配置。
 
 ```json

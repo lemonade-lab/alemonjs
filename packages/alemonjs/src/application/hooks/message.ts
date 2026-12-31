@@ -130,6 +130,13 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
   };
 
   const lightweight = {
+    /** A normalized reference, never an implicit fallback to the trigger message. */
+    replyReference() {
+      const ctx = valueEvent as ActionContext;
+      const valid = (id: unknown) => typeof id === 'string' && id.length <= 512 && /^[^\s\x00-\x1f\x7f]+$/.test(id) && !['0', 'undefined', 'null'].includes(id);
+      if (!valid(ctx.ReplyId) || ctx.ReplyId === ctx.MessageId) return null;
+      return { messageId: ctx.ReplyId!, userId: valid(ctx.ReplyUserId) ? ctx.ReplyUserId : undefined };
+    },
     /** Inspect a Format without uploading resources or sending messages. */
     inspect(format: Format | DataEnums[], options: Pick<MessageParams, 'strategy' | 'target'> = {}) {
       return inspectMessageMedia(
@@ -305,7 +312,7 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
       try {
         const results = await sendAction({
           action: 'message.get',
-          payload: { event: valueEvent, BotId: valueEvent.BotId, target: resolveActionTarget(valueEvent), MessageId: targetId }
+          payload: { event: valueEvent, BotId: valueEvent.BotId, ChannelId: valueEvent.ChannelId, target: resolveActionTarget(valueEvent), MessageId: targetId }
         });
         const result = results.find(item => item.code === ResultCode.Ok);
 

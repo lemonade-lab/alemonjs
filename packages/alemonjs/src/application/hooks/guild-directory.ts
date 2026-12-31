@@ -54,8 +54,7 @@ export function useGuildDirectory(input?: ActionContext) {
           const r = data?.data?.group ?? data?.group ?? data?.data ?? data;
           const guildScope = profile.channels || (platform === 'qq-bot' && event.Target?.scope === 'channel');
           const reported = r?.ChannelId ?? r?.GuildId ?? r?.guild_id ?? r?.group_id ?? r?.id;
-          if (result.code !== ResultCode.Ok || !r || idOf(reported ?? (guildScope ? undefined : groupId)) !== groupId)
-            throw Error('群资料不匹配');
+          if (result.code !== ResultCode.Ok || !r || idOf(reported ?? (guildScope ? undefined : groupId)) !== groupId) throw Error('群资料不匹配');
           const owner = r.GuildOwnerId ?? r.owner_id ?? r.master_id ?? r.ownerId;
           return {
             groupId,
@@ -103,7 +102,7 @@ export function useGuildDirectory(input?: ActionContext) {
             })
           };
         }),
-      members: (params: { keyword?: string; limit?: number } = {}) =>
+      members: (params: { keyword?: string; limit?: number; includeDetails?: boolean } = {}) =>
         read(async () => {
           const guildId = guild(),
             limit = params.limit ?? 100;
@@ -121,6 +120,7 @@ export function useGuildDirectory(input?: ActionContext) {
               const id = idOf(typeof u === 'string' ? u : u.UserId ?? u.userId ?? u.user_id ?? u.member_id ?? u.id ?? u.name);
               return {
                 id,
+                ...(params.includeDetails === true ? memberDetails(x) : {}),
                 name: String(x.nick || x.Nickname || u.UserName || u.displayName || u.display_name || u.username || u.first_name || u.nickname || u.name || id)
               };
             })
@@ -138,11 +138,21 @@ function memberDetails(item: any) {
     protected: !!(item?.IsBot || item?.IsMaster || item?.is_bot || item?.bot || item?.user?.bot)
   };
 }
-export function contactRows(raw: unknown, kind: 'friends' | 'groups' | 'members') {
+export function contactRows(raw: unknown, kind: 'friends' | 'groups' | 'members', guildId?: string) {
+  function checkScope(item: any) {
+    if (kind !== 'members' || !guildId) return;
+    for (const scope of [item?.group_id, item?.guild_id, item?.GuildId]) {
+      if (scope != null && idOf(scope) !== guildId) throw Error('成员列表群归属不符');
+    }
+  }
   let value: any = raw;
-  for (let n = 0; n < 5 && !Array.isArray(value); n++) value = value?.Items ?? value?.items ?? value?.[kind] ?? value?.openid ?? value?.data;
+  for (let n = 0; n < 5 && !Array.isArray(value); n++) {
+    checkScope(value);
+    value = value?.Items ?? value?.items ?? value?.[kind] ?? value?.openid ?? value?.data;
+  }
   if (!Array.isArray(value)) throw Error('列表格式异常');
   return value.map((item: any) => {
+    checkScope(item);
     const u = item?.user ?? item?.User ?? item;
     const group = kind === 'groups';
     const rawId = group

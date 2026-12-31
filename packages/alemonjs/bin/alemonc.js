@@ -69,12 +69,12 @@ program
   .option('--safe', '仅在本机启动修复控制台')
   .option('--guard', '启用独立心跳守护与安全启动保护')
   .action(async options => {
-    if(options.guard){
-      const {supervise}=await import('./guard.js');
-      return supervise({safe:!!options.safe});
+    if (options.guard) {
+      const { supervise } = await import('./guard.js');
+      return supervise({ safe: !!options.safe });
     }
-    if(options.safe){
-      process.env.ALEMON_SAFE_MODE='1';
+    if (options.safe) {
+      process.env.ALEMON_SAFE_MODE = '1';
       await import('../lib/index.js');
       return (await import('../lib/application/runtime/safe-server.js')).startSafe();
     }
@@ -117,6 +117,7 @@ program
 program
   .command('publish [release]')
   .option('--source-branch <branch>', '显式指定 CI 源码分支，HEAD 必须与 origin 上的该分支一致')
+  .option('--no-tag', '只更新产物分支，不创建或推送标签')
   .option('--ci', '校验远端源码分支并禁用 Git 交互，GitHub Actions 自动启用')
   .description('隔离构建当前 commit，目标分支符合 release 或 *-release 规则时打标签；支持版本号及 patch/minor/major/prepatch/preminor/premajor/prerelease')
   .option('--branch <branch>', '覆盖产物目标分支，默认主分支为 release，其他为源码分支名（/ 替换为 -）加 -release；目标符合 release 或 *-release 规则时打标签')

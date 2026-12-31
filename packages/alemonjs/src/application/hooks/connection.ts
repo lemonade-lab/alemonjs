@@ -27,17 +27,15 @@ export const useConnection = (context?: ActionContext) => {
     const sources = results.filter(r => r.code === ResultCode.Ok).map(r => r.data as any);
     const multiple = sources.filter(d => d?.Platform === 'onebot' && Array.isArray(d.bots)).length > 1;
     const milky = sources.filter(d => d?.selfId && d.apiBaseUrl).length > 1;
-    return sources.flatMap(connectionAccounts).map(a =>
-      (a.platform === 'onebot' && multiple) || (a.platform === 'milky' && milky)
-        ? { ...a, ready: false, canRouteByBotId: false }
-        : a
-    );
+    return sources
+      .flatMap(connectionAccounts)
+      .map(a => ((a.platform === 'onebot' && multiple) || (a.platform === 'milky' && milky) ? { ...a, ready: false, canRouteByBotId: false } : a));
   }
   return [{ accounts, getStatus, gateway: () => call('connection.gateway', {}) }] as const;
 };
 
 /** Normalize connection.status including the legacy single-account Milky response. */
-export function connectionAccounts(status: unknown): { platform: string; botId: string; ready: boolean; canRouteByBotId?: boolean }[] {
+export function connectionAccounts(status: unknown): { platform: string; botId: string; ready: boolean; canRouteByBotId?: boolean; heartbeatRttMs?: number }[] {
   const d = status as any;
   if (d?.selfId && d.apiBaseUrl) return [{ platform: 'milky', botId: String(d.selfId), ready: d.state == null || d.state === 'ready' }];
   if (!d?.Platform || !Array.isArray(d.bots)) return [];
@@ -47,6 +45,7 @@ export function connectionAccounts(status: unknown): { platform: string; botId: 
       platform: String(d.Platform),
       botId: String(b.BotId ?? b.id),
       ready: (b.state ?? d.state) === 'ready',
+      ...((b.state ?? d.state) === 'ready' && Number.isFinite(b.heartbeatRttMs) && b.heartbeatRttMs >= 0 ? { heartbeatRttMs: b.heartbeatRttMs } : {}),
       ...(b.canRouteByBotId === true ? { canRouteByBotId: true } : {})
     }));
 }

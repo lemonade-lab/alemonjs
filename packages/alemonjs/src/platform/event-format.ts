@@ -97,6 +97,7 @@ export class FormatEvent<T extends EventKeys = EventKeys> {
 
     if (params.ReplyId !== undefined) {
       assign.ReplyId = params.ReplyId;
+      if (params.ReplyUserId) assign.ReplyUserId = params.ReplyUserId;
     }
 
     Object.assign(this.#data, assign);
