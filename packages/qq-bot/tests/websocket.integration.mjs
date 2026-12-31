@@ -53,7 +53,9 @@ client.connect();
 let exitCode = 0;
 try {
   await waitFor(() => client.getConnectionStatus().state === 'ready' && client.getConnectionStatus().resumed, 'gateway resume');
+  await waitFor(() => Number.isFinite(client.getConnectionStatus().heartbeatRttMs), 'gateway heartbeat RTT');
   const status = client.getConnectionStatus();
+  assert.ok(status.heartbeatRttMs >= 0);
   assert.equal(sawResume, true);
   assert.equal(status.sessionId, 'session-fixture');
   assert.equal(status.sequence, 43);

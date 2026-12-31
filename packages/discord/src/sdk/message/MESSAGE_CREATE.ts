@@ -6,7 +6,8 @@ export type MESSAGE_CREATE_TYPE = {
   type: number;
   tts: boolean;
   timestamp: string;
-  referenced_message: null;
+  message_reference?: { type?: number; channel_id?: string; guild_id?: string; message_id?: string };
+  referenced_message?: { id: string; channel_id: string; author?: { id: string } } | null;
   pinned: boolean;
   nonce: string;
   mentions: {

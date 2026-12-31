@@ -27,6 +27,7 @@ export class QQBotClients extends QQBotAPI {
   #sequence: number | null = null;
 
   #heartbeatAcknowledged = true;
+  #heartbeatStart?: number;
 
   #heartbeatInterval = 30000;
 
@@ -85,6 +86,9 @@ export class QQBotClients extends QQBotAPI {
   }
 
   #clearHeartbeat() {
+    this.#heartbeatStart = undefined;
+    this.#heartbeatAcknowledged = true;
+    if (this.getConnectionStatus().heartbeatRttMs !== undefined) this.updateConnectionStatus({ heartbeatRttMs: undefined });
     if (this.#heartbeatTimer) {
       clearInterval(this.#heartbeatTimer);
       this.#heartbeatTimer = null;
@@ -108,6 +112,7 @@ export class QQBotClients extends QQBotAPI {
       }
 
       try {
+        this.#heartbeatStart = performance.now();
         this.#heartbeatAcknowledged = false;
         this.updateConnectionStatus({ heartbeatAcknowledged: false });
         ws.send(
@@ -469,7 +474,9 @@ export class QQBotClients extends QQBotAPI {
           },
           11: () => {
             this.#heartbeatAcknowledged = true;
-            this.updateConnectionStatus({ heartbeatAcknowledged: true });
+            const heartbeatRttMs = this.#heartbeatStart === undefined ? undefined : Math.round(performance.now() - this.#heartbeatStart);
+            this.#heartbeatStart = undefined;
+            this.updateConnectionStatus({ heartbeatAcknowledged: true, heartbeatRttMs });
             console.debug('[ws-qqbot] heartbeat acknowledged');
           },
           12: ({ d }) => {

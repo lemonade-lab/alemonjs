@@ -222,7 +222,8 @@ const main = () => {
 
     const groupId = String(event.group_id);
 
-    const ReplyId = event.message.find(item => item.type === 'reply')?.data?.id;
+    const reply = event.message.find(item => item.type === 'reply')?.data?.id;
+    const ReplyId = typeof reply === 'string' || Number.isSafeInteger(reply) ? String(reply) : undefined;
 
     const MessageMedia = extractMediaFromMessage(event.message);
 
@@ -249,7 +250,8 @@ const main = () => {
 
     const [isMaster, UserKey] = getMaster(UserId);
 
-    const ReplyId = event.message.find(item => item.type === 'reply')?.data?.id;
+    const reply = event.message.find(item => item.type === 'reply')?.data?.id;
+    const ReplyId = typeof reply === 'string' || Number.isSafeInteger(reply) ? String(reply) : undefined;
 
     const MessageMedia = extractMediaFromMessage(event.message);
 
@@ -929,7 +931,8 @@ const main = () => {
 
   const onactions = async (data, consume) => {
     const ids = [data.payload?.BotId, data.payload?.event?.BotId, data.payload?.target?.BotId, data.payload?.params?.target?.BotId]
-      .filter(id => id != null && id !== '').map(String);
+      .filter(id => id != null && id !== '')
+      .map(String);
     const botId = ids[0];
     const split = typeof botId === 'string' ? botId.indexOf(':') : -1;
     if (data.action !== 'connection.status' && botId != null && botId !== '') {
@@ -942,9 +945,23 @@ const main = () => {
     if (
       client.isV12 &&
       [
-        'member.ban', 'member.unban', 'member.kick', 'guild.mute', 'guild.leave', 'member.mute', 'member.admin', 'member.card',
-        'member.title', 'request.guild', 'request.friend', 'message.pin', 'message.unpin', 'file.send.channel', 'file.send.user',
-        'message.forward.channel', 'message.forward.user'
+        'member.ban',
+        'member.unban',
+        'member.kick',
+        'guild.mute',
+        'guild.leave',
+        'member.mute',
+        'member.admin',
+        'member.card',
+        'member.title',
+        'request.guild',
+        'request.friend',
+        'message.pin',
+        'message.unpin',
+        'file.send.channel',
+        'file.send.user',
+        'message.forward.channel',
+        'message.forward.user'
       ].includes(data.action)
     ) {
       return consume([createResult(ResultCode.Warn, 'OneBot 12 未接入此管理动作', null)]);

@@ -34,6 +34,7 @@ export type QQBotConnectionStatus = {
   transport: 'websocket' | 'webhook' | 'proxy' | null;
   reconnectAttempts: number;
   heartbeatAcknowledged: boolean;
+  heartbeatRttMs?: number;
   sessionId?: string;
   sequence?: number;
   resumed: boolean;

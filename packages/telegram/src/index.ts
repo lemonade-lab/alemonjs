@@ -1,3 +1,4 @@
+import { telegramReply } from './reply';
 import type { DataEnums, MessageMediaItem } from 'alemonjs';
 import { cbpPlatform, createResult, definePlatform, ResultCode, FormatEvent } from 'alemonjs';
 import { sendTelegram } from './send';
@@ -122,7 +123,7 @@ const main = () => {
           .addGuild({ GuildId: String(event?.chat.id), SpaceId: String(event?.chat.id) })
           .addChannel({ ChannelId: String(event?.chat.id) })
           .addUser({ UserId: UserId, UserKey: UserKey, UserName: event?.from?.username, UserAvatar: UserAvatar, IsMaster: isMaster, IsBot: false })
-          .addMessage({ MessageId: String(event?.message_id) })
+          .addMessage({ MessageId: String(event?.message_id), ...telegramReply(event) })
           .addText({ MessageText: event?.text })
           .addOpen({ OpenId: String(event?.chat?.id) })
           .add({ tag: 'txt' }).value
@@ -141,7 +142,7 @@ const main = () => {
             IsMaster: isMaster,
             IsBot: false
           })
-          .addMessage({ MessageId: String(event?.message_id) })
+          .addMessage({ MessageId: String(event?.message_id), ...telegramReply(event) })
           .addText({ MessageText: event?.text })
           .addOpen({ OpenId: String(event?.chat?.id) })
           .add({ tag: 'txt' }).value
@@ -248,7 +249,7 @@ const main = () => {
           .addGuild({ GuildId: String(event?.chat.id), SpaceId: String(event?.chat.id) })
           .addChannel({ ChannelId: String(event?.chat.id) })
           .addUser({ UserId: UserId, UserKey: UserKey, UserName: event?.from?.username, UserAvatar: UserAvatar, IsMaster: isMaster, IsBot: false })
-          .addMessage({ MessageId: String(event?.message_id) })
+          .addMessage({ MessageId: String(event?.message_id), ...telegramReply(event) })
           .addText({ MessageText: caption })
           .addMedia({ MessageMedia: MessageMedia })
           .addOpen({ OpenId: String(event?.chat?.id) })
@@ -259,7 +260,7 @@ const main = () => {
         FormatEvent.create('private.message.create')
           .addPlatform({ Platform: platform, value: event, BotId: botId, IsAtMe: false, IsPrivate: true })
           .addUser({ UserId: UserId, UserKey: UserKey, UserName: event?.from?.username, UserAvatar: UserAvatar, IsMaster: isMaster, IsBot: false })
-          .addMessage({ MessageId: String(event?.message_id) })
+          .addMessage({ MessageId: String(event?.message_id), ...telegramReply(event) })
           .addText({ MessageText: caption })
           .addMedia({ MessageMedia: MessageMedia })
           .addOpen({ OpenId: String(event?.chat?.id) })

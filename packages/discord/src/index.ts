@@ -1,3 +1,4 @@
+import { discordReply } from './reply';
 import { sendchannel, senduser } from './send';
 import { DCClient } from './sdk/wss';
 import { MESSAGE_CREATE_TYPE } from './sdk/message/MESSAGE_CREATE';
@@ -100,25 +101,26 @@ const main = () => {
     const [isMaster, UserKey] = getMaster(UserId);
     const UserAvatar = createUserAvatar(UserId, event.author.avatar);
 
-    if (event.type === 0 && event.member) {
+    if (event.type !== 0 && event.type !== 19) return;
+    if (event.guild_id) {
       cbp.send(
         FormatEvent.create('message.create')
           .addPlatform({ Platform: platform, value: event, BotId: botId, IsAtMe: atUsers.some(item => item.id === botId), IsPrivate: false })
           .addGuild({ GuildId: event.guild_id, SpaceId: event.channel_id })
           .addChannel({ ChannelId: event.channel_id })
           .addUser({ UserId, UserKey, UserName: event.author.username, UserAvatar: UserAvatar, IsMaster: isMaster, IsBot: false })
-          .addMessage({ MessageId: event.id })
+          .addMessage({ MessageId: event.id, ...discordReply(event) })
           .addText({ MessageText: msg })
           .addOpen({ OpenId: UserId })
           .add({ tag: 'message.create' }).value
       );
-    } else if (event.type === 0 && !event.member) {
+    } else if (!event.member) {
       // 处理消息
       cbp.send(
         FormatEvent.create('private.message.create')
           .addPlatform({ Platform: platform, value: event, BotId: botId, IsAtMe: false, IsPrivate: true })
           .addUser({ UserId, UserKey, UserName: event.author.username, UserAvatar: UserAvatar, IsMaster: isMaster, IsBot: false })
-          .addMessage({ MessageId: event.id })
+          .addMessage({ MessageId: event.id, ...discordReply(event) })
           .addText({ MessageText: msg })
           .addOpen({ OpenId: UserId })
           .add({ tag: 'private.message.create' }).value
