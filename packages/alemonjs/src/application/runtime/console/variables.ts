@@ -13,8 +13,7 @@ const builtins = () => [
   ['bot.id', '机器人 ID', '90001'],
   ['platform', '平台', 'QQ'],
   ['time.date', '当前日期', new Date().toLocaleDateString('zh-CN')],
-  ['message.text', '触发消息', '/帮助'],
-  ['help.commands', '可见指令目录', '']
+  ['message.text', '触发消息', '你好']
 ];
 
 export function providers(event?: Message) {
@@ -47,7 +46,7 @@ export function variableList() {
     ...Array.from(providers(), ([key, { app, provider }]) => ({ key, title: app + ' · ' + provider.title, example: String(provider.example).slice(0, 1000) }))
   ];
 }
-const token = /\{\{([\w.:@/-]{1,300})\}\}/g;
+export const token = /\{\{([\w.:@/-]{1,300})\}\}/g;
 
 export function substitute(template: string, values: Values) {
   // Single pass: provider output is data, never another expression.
@@ -64,7 +63,7 @@ export function substitute(template: string, values: Values) {
     })
     .slice(0, 16000);
 }
-export async function resolveValues(blocks: ReplyBlock[], event: Message, directory: () => string) {
+export async function resolveValues(blocks: ReplyBlock[], event: Message, extra: Record<string, () => string> = {}) {
   const values: Values = {
     'user.name': String(event.UserName || event.UserId || '访客'),
     'user.id': String(event.UserId ?? ''),
@@ -89,8 +88,8 @@ export async function resolveValues(blocks: ReplyBlock[], event: Message, direct
   }
   const keys = new Set(texts.flatMap(text => Array.from(text.matchAll(token), m => m[1])));
 
-  if (keys.has('help.commands')) {
-    values['help.commands'] = directory();
+  for (const [key, resolve] of Object.entries(extra)) {
+    if (keys.has(key) && !Object.hasOwn(values, key) && !key.startsWith('plugin:') && key !== '__proto__') values[key] = resolve();
   }
   if (!Array.from(keys).some(k => k.startsWith('plugin:'))) {
     return values;

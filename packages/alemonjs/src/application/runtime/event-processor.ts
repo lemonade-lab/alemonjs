@@ -1,10 +1,10 @@
 import { admission, maintenanceReply } from './console/traffic.js';
-import {bufferMessage} from './handover.js';
-import {onCurrentEventFinished} from './hook-event-context.js';
+import { bufferMessage } from './handover.js';
+import { onCurrentEventFinished } from './hook-event-context.js';
 import { beginTrace, traceStep } from './console/traces.js';
 import { runMediaEvent } from '../../common/media-event.js';
 import { observeConnection } from './console/connections.js';
-import { matchEventReply, respondToEvent } from './console/event-replies.js';
+import { intercept } from './panel-runtime.js';
 import { trackRuntimeTask, runtimeScope, runtimeNow, scopedMap } from '../../common/runtime-scope.js';
 import { conversationIdentity } from '../conversation.js';
 import { captureMessageContext, checkMessageRateLimit, startMessageTyping } from './message-processing.js';
@@ -136,15 +136,15 @@ const startProcessorCleanup = () => {
  * @returns
  */
 export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data?: any) => {
-  if((name==='message.create'||name==='private.message.create')&&bufferMessage(event, done=>processAdmitted(name,event,data,done)))return;
-  processAdmitted(name,event,data);
+  if ((name === 'message.create' || name === 'private.message.create') && bufferMessage(event, done => processAdmitted(name, event, data, done))) return;
+  processAdmitted(name, event, data);
 };
-function processAdmitted<T extends EventKeys>(name:T,event:Events[T],data:any,done?:()=>void){
+function processAdmitted<T extends EventKeys>(name: T, event: Events[T], data: any, done?: () => void) {
   startProcessorCleanup();
   void trackRuntimeTask(
     runMediaEvent(() =>
       withProcessorTrace(name, event, async () => {
-        if(done)onCurrentEventFinished(done);
+        if (done) onCurrentEventFinished(done);
         try {
           if (name === 'message.create' || name === 'private.message.create') beginTrace(event);
           event['name'] = name;
@@ -317,12 +317,12 @@ function processAdmitted<T extends EventKeys>(name:T,event:Events[T],data:any,do
           }
 
           if (isMessage) {
-            const reason=admission(event);
-            if(reason){
+            const reason = admission(event);
+            if (reason) {
               blockedBeforeDispatch.add(event);
-              traceStep(event,reason);
+              traceStep(event, reason);
               await capture;
-              if(reason==='维护中')await maintenanceReply(event);
+              if (reason === '维护中') await maintenanceReply(event);
               finishCurrentTrace('filtered');
               return;
             }
@@ -348,12 +348,12 @@ function processAdmitted<T extends EventKeys>(name:T,event:Events[T],data:any,do
 
           traceStep(event, '通过事件过滤与限流');
           observeConnection(event);
-          const response = !runtimeScope.getStore() && matchEventReply(name);
+          const response = !runtimeScope.getStore() && intercept('beforeDispatch', event, name);
 
           if (response && !response.forward) {
             blockedBeforeDispatch.add(event);
             await capture;
-            await respondToEvent(response, event);
+            await response.run();
             finishCurrentTrace('consumed');
 
             return;
@@ -379,7 +379,7 @@ function processAdmitted<T extends EventKeys>(name:T,event:Events[T],data:any,do
           }
           await capture;
           if (response) {
-            await respondToEvent(response, event);
+            await response.run();
           }
           await dispatchEventStart({ event, name });
           if (isMessage) {
@@ -393,7 +393,7 @@ function processAdmitted<T extends EventKeys>(name:T,event:Events[T],data:any,do
       })
     )
   );
-};
+}
 
 /**
  * 消息处理器

@@ -173,14 +173,14 @@ test('console Markdown designs prepare inline images in replies and proactive me
     width: 320,
     height: 200,
     background: '#ffffff',
-    layers: [{ type: 'text', x: 0, y: 0, width: 300, height: 180, text: '{{help.commands}}', size: 24, bold: false, align: 'left', color: '#111111' }]
+    layers: [{ type: 'text', x: 0, y: 0, width: 300, height: 180, text: '{{sample.list}}', size: 24, bold: false, align: 'left', color: '#111111' }]
   };
   const image = { kind: 'image', canvas };
   const url = 'https://example.org/image.png';
   const markdown = { type: 'markdown', items: [{ kind: 'text', text: '前' }, image, { kind: 'image', url }, { kind: 'raw', text: '后' }] };
   const blocks = validateBlocks([markdown]);
-  const values = await resolveValues(blocks, { UserId: 'u' }, () => '/目录');
-  assert.equal(values['help.commands'], '/目录');
+  const values = await resolveValues(blocks, { UserId: 'u' }, { 'sample.list': () => '/目录' });
+  assert.equal(values['sample.list'], '/目录');
   const preview = await composeBlocks(blocks, values, { preview: { remaining: 1024 * 1024 } });
   assert.deepEqual(
     preview.parts.map(p => p.type),

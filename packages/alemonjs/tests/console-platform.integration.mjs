@@ -11,7 +11,27 @@ import { WebSocketServer } from 'ws';
 
 const role = process.argv[2];
 if (role === 'core') {
-  const { saveEventReply } = await import('../lib/application/runtime/console/event-replies.js');
+  const { registerPanelRuntime, composeBubbles } = await import('alemonjs/panel');
+  const { useMessage } = await import('alemonjs');
+  let rule;
+  registerPanelRuntime({
+    beforeResponse() {},
+    webhookDigest() {},
+    webhook() {
+      return false;
+    },
+    beforeDispatch(event, name) {
+      if (!rule?.enabled || rule.event !== name) return;
+      const { forward, blocks } = rule;
+      return {
+        forward,
+        async run() {
+          const messages = await composeBubbles(blocks, { 'user.id': event.UserId }, { platform: event.Platform, userId: event.UserId });
+          for (const { format } of messages) await useMessage(event)[0].send({ format });
+        }
+      };
+    }
+  });
   const { cbpClient } = await import('../lib/application/runtime/cbp/connects/client.js');
   const { ChildrenApp, Router } = await import('alemonjs');
   for (const name of ['first', 'second']) {
@@ -27,7 +47,7 @@ if (role === 'core') {
   cbpClient('');
   process.on('message', message => {
     if (message.type === 'fixture:rule') {
-      saveEventReply(message.rule);
+      rule = message.rule;
       process.send({ saved: true });
     }
   });

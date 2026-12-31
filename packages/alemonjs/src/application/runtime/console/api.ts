@@ -11,10 +11,9 @@ import { packageStatus, manage } from './packages.js';
 import { installed } from '../load-modules/managed.js';
 import { metrics } from './metrics.js';
 import { appsCookie, appsSession, authenticate, requireAdmin } from './auth.js';
-import { flows, hookFile } from './workflow-store.js';
-import { runHook } from './workflow.js';
+import { openWebhook } from '../panel-runtime.js';
 import { timingSafeEqual } from 'node:crypto';
-import { readFileSync, existsSync, appendFileSync, mkdirSync } from 'node:fs';
+import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type KoaRouter from 'koa-router';
 import { DisposalPendingError, loadAppPackage, unloadAppPackage, reloadAppPackage, refreshAppPackageOrder } from '../load-modules/loadChild.js';
@@ -267,14 +266,11 @@ export async function consoleApi(ctx: Context) {
         403
       );
     if (hookId) {
-      const file = hookFile(hookId);
+      const hook = openWebhook(hookId);
+      check(hook, 'Webhook 接收方未启用', 403);
       const valid = () => {
-        if (!existsSync(file)) {
-          return false;
-        }
-        const signature = readFileSync(file);
-
-        return signature.length === 64 && timingSafeEqual(signature, Buffer.from(hash(ctx.get('Authorization'))));
+        const signature = hook.digest();
+        return signature?.length === 64 && timingSafeEqual(signature, Buffer.from(hash(ctx.get('Authorization'))));
       };
 
       check(valid(), 'Webhook 令牌无效', 401);
@@ -286,10 +282,7 @@ export async function consoleApi(ctx: Context) {
       } catch {
         throw new ConsoleError('需要 JSON 对象');
       }
-      const job = flows().find(w => w.id === hookId && w.trigger.kind === 'webhook' && w.enabled);
-
-      check(job && valid(), '任务未启用或凭据已更新', 403);
-      runHook(job, payload);
+      check(valid() && hook.receive(payload), '任务未启用或凭据已更新', 403);
       ctx.status = 202;
       ctx.body = { code: 202, message: '已接收' };
 

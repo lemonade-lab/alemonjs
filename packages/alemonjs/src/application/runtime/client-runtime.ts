@@ -5,7 +5,6 @@ import { exclusiveOperations } from './console/api.js';
 import { answerConsoleCheck } from './console/auth.js';
 import { disposeMediaEvents } from '../../common/media-event.js';
 import { mediaStorage } from '../media-storage.js';
-import { startFlows, stopFlows } from './console/workflow.js';
 import '../define-children.js';
 import '../define-response.js';
 import '../define-middleware.js';
@@ -37,7 +36,6 @@ export const disposeClientRuntime = async () => {
   markPhase('stopping');
   process.off('message', answerConsoleCheck);
   stopOperations();
-  stopFlows();
   await Promise.all(listRuntimeApps().map(app => drainTasks(app.name)));
   await dispatchDisposeAllApps();
   await disposeMediaEvents();
@@ -104,7 +102,6 @@ export const startClientRuntime = async () => {
   mainServer();
   await loadModels();
   if (!runtimeDisposed) {
-    startFlows();
     startOperations(exclusiveOperations);
     markPhase('ready');
   }

@@ -1,18 +1,8 @@
-import { reportCommand } from '../lifecycle-callbacks.js';
-import { ResultCode } from '../../../common/variable.js';
-import { commandId, permissionReason, denied } from './permission.js';
-import { resolveValues } from './variables.js';
-import { composeBubbles } from './blocks.js';
-import { runtimeScope } from '../../../common/runtime-scope.js';
-import { logger } from '../../../common/logger.js';
+import { commandId, denied } from './permission.js';
 import type { EventKeys, Events, ResponseRoute } from '../../../types/index.js';
 import { getCommandPolicy } from '../../command-policy.js';
-import { Format } from '../../format/message-format.js';
-import { Media } from '../../media.js';
-import { useMessage } from '../../hooks/message.js';
 import { ResponseRouter } from '../store.js';
-import { mentionReplayTargets, skipConfiguredEvent } from '../event-access.js';
-import { assetFile, assetPattern, content, type Rule } from './storage.js';
+import { skipConfiguredEvent } from '../event-access.js';
 type Event = Events[EventKeys];
 type Entry = { id: string; app: string; trigger: string; kind: string; description?: string };
 type Meta = {
@@ -81,86 +71,4 @@ export function catalog(event?: Event, select?: EventKeys) {
   visit(router.value);
 
   return [...new Map(entries.map(e => [JSON.stringify(e), e])).values()];
-}
-
-export function matchReply(event: Event, select: EventKeys) {
-  if (!messages.includes(select) || runtimeScope.getStore() || mentionReplayTargets.has(event) || typeof event['MessageText'] !== 'string') {
-    return;
-  }
-  try {
-    const { lookup } = content();
-    const text = event['MessageText'].trim();
-    const rule = lookup.get(text);
-
-    return rule;
-  } catch {
-    logger.error('[console] 无法载入自定义指令，已继续插件分发');
-  }
-}
-
-export function helpText(rules: Rule[], entries: Entry[]) {
-  const labels = new Map<string, string>();
-
-  for (const r of rules) {
-    if (r.enabled && !r.help) {
-      labels.set(r.trigger, r.trigger);
-    }
-  }
-  for (const e of entries) {
-    if (!labels.has(e.trigger)) {
-      labels.set(e.trigger, e.trigger + (e.description ? '  ' + e.description : ''));
-    }
-  }
-
-  return [...labels.values()].join('\n') || '暂无可用指令';
-}
-export async function sendReply(rule: Rule, event: Event, select: EventKeys) {
-  const report = (outcome: 'completed' | 'failed' | 'denied') => reportCommand(event, select, 'console', 'custom', rule.trigger, outcome);
-  try {
-    const blocked = permissionReason(rule.permission, event);
-
-    if (blocked) {
-      report('denied');
-      return;
-    }
-    const format = Format.create();
-    const directory = () =>
-      helpText(
-        content().rules.filter(r => r.trigger !== rule.trigger && !permissionReason(r.permission, event)),
-        catalog(event, select)
-      );
-    const image = (source: string) => format.addImage(Media.image(assetPattern.test(source) ? { filePath: assetFile(source) } : { url: source }));
-
-    if (rule.blocks) {
-      const values = await resolveValues(rule.blocks, event as Events['message.create' | 'private.message.create'], directory);
-
-      const messages = await composeBubbles(rule.blocks, values, {
-        platform: event.Platform,
-        userId: event['UserId'],
-        fallback: () => {
-          logger.warn('[console] 设计图生成失败，使用文字回复');
-        }
-      });
-      for (const message of messages) {
-        const results = await useMessage(event)[0].send({ format: message.format });
-        if (!results?.some(r => r.code === ResultCode.Ok)) throw new Error('发送失败');
-      }
-      report('completed');
-      return;
-    } else {
-      const text = [rule.text, rule.automatic ? directory() : ''].filter(Boolean).join('\n');
-
-      if (text) {
-        format.addText(text);
-      }
-      if (rule.image) {
-        image(rule.image);
-      }
-    }
-    const results = await useMessage(event)[0].send({ format });
-    report(results?.some(r => r.code === ResultCode.Ok) ? 'completed' : 'failed');
-  } catch {
-    report('failed');
-    logger.error('[console] 自定义指令发送失败');
-  }
 }

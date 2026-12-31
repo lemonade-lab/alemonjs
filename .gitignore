@@ -15,3 +15,5 @@ log
 /.npmrc
 /.data
 null.console/
+
+.DS_Store

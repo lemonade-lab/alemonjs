@@ -1,4 +1,4 @@
-import { matchReply, sendReply } from './console/replies.js';
+import { intercept } from './panel-runtime.js';
 import { trackRuntimeTask } from '../../common/runtime-scope.js';
 /**
  * @fileoverview 消息处理快
@@ -42,10 +42,10 @@ export const expendCycle = <T extends EventKeys>(valueEvent: Events[T], select: 
     dispatchResponses();
   };
   const dispatchResponses = () => {
-    const rule = matchReply(valueEvent, select);
+    const rule = intercept('beforeResponse', valueEvent, select);
 
     if (rule) {
-      void trackRuntimeTask(sendReply(rule, valueEvent, select).then(() => nextUnMount()));
+      void trackRuntimeTask(rule.run().then(() => nextUnMount()));
 
       return;
     }

@@ -8,6 +8,12 @@ Node.js 聊天机器人框架。新插件优先使用显式注册，已有插件
 
 [完整项目文档](https://github.com/lemonade-lab/alemonjs/blob/main/docs/README.md)
 
+## 从 2.1.x 升级至 2.2.0
+
+使用自定义指令、事件气泡、定时任务或 Webhook 的项目需要配套安装并启用 `alemonjs-console` 1.0.0。只使用框架管理功能的项目无需安装。切换前停掉旧实例，备份实际配置文件、对应的 `.console` 目录和业务数据库。升级后由管理员在「自定义指令」和「事件响应」分别点击「识别并迁移」。旧规则在迁移前暂停，已有工作流随插件启动。避免新旧实例同时连接同一账号。
+
+插件开发者请检查 [2.2.0 接口变更和回退说明](https://github.com/lemonade-lab/alemonjs/blob/main/docs/release-notes.md)。
+
 ## 内置应用管理面板
 
 1. 在现有 YAML 配置中指定管理端口，例如 `serverPort: 17117`。仅向可信网络开放该端口。

@@ -42,6 +42,7 @@ export async function composeBlocks(
     avatar?: () => Promise<Buffer | undefined>;
     direct?: boolean;
     preview?: { remaining: number };
+    clippedCaption?: (keys: readonly string[]) => string | undefined;
     fallback?: () => void;
   }
 ) {
@@ -71,7 +72,7 @@ export async function composeBlocks(
     }
     try {
       const { renderCanvas } = await import('./render.js');
-      const { png, clipped, directoryClipped } = await renderCanvas(block.canvas, values, options.avatar);
+      const { png, clipped, clippedKeys } = await renderCanvas(block.canvas, values, options.avatar);
       if (options.preview) {
         options.preview.remaining -= png.length;
         check(options.preview.remaining >= 0, '预览图片总计超过 12 MB，请缩小画布');
@@ -79,7 +80,8 @@ export async function composeBlocks(
       } else if (md) {
         md.addImage(Media.image({ data: png.toString('base64'), name: 'canvas.png' }), size);
       } else format.addImage(png);
-      if (directoryClipped && values['help.commands']) caption(values['help.commands']);
+      const extra = clipped && options.clippedCaption?.(clippedKeys);
+      if (extra) caption(extra);
     } catch (error) {
       if (!options.fallback) throw error;
       options.fallback();

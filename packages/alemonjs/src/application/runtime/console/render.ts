@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises';
 import type { ReplyCanvas, CanvasLayer } from '../../../types/console.js';
 import type { SKRSContext2D } from '@napi-rs/canvas';
 import { assetFile, check, ConsoleError } from './storage.js';
-import { substitute, type Values } from './variables.js';
+import { substitute, token, type Values } from './variables.js';
 
 type TextLayer = Extract<CanvasLayer, { type: 'text' }>;
 function drawText(ctx: SKRSContext2D, layer: TextLayer, text: string) {
@@ -73,8 +73,8 @@ export async function renderCanvas(canvas: ReplyCanvas, values: Values, avatar?:
 
     ctx.fillStyle = canvas.background;
     ctx.fillRect(0, 0, canvas.width, canvas.height);
-    let clipped = false,
-      directoryClipped = false;
+    let clipped = false;
+    const clippedKeys = new Set<string>();
 
     for (const layer of canvas.layers) {
       const { x, y, width, height } = layer;
@@ -90,9 +90,7 @@ export async function renderCanvas(canvas: ReplyCanvas, values: Values, avatar?:
       } else if (layer.type === 'text') {
         if (drawText(ctx, layer, substitute(layer.text, values))) {
           clipped = true;
-          if (layer.text.includes('{{help.commands}}')) {
-            directoryClipped = true;
-          }
+          for (const match of layer.text.matchAll(token)) clippedKeys.add(match[1]);
         }
       } else {
         const dynamic = layer.asset === '@avatar';
@@ -132,7 +130,7 @@ export async function renderCanvas(canvas: ReplyCanvas, values: Values, avatar?:
 
     check(png.length <= 5242880, '渲染图片超过 5 MB，请减小画布');
 
-    return { png, clipped, directoryClipped };
+    return { png, clipped, clippedKeys: [...clippedKeys] };
   } catch (error) {
     if (error instanceof ConsoleError) {
       throw error;
