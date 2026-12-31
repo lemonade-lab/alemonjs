@@ -5,6 +5,7 @@
   "main": "lib/index.js",
   "type": "module",
   "scripts": {
+    "release": "npx --yes --package=alemonjs@2.1.154 alemonc publish --no-tag",
     "dev": "npx lvy app.ts",
     "view": "npx lvy app.jsxp.ts",
     "build": "npx lvy build",
