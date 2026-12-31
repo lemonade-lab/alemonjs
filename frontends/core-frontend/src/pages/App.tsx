@@ -34,7 +34,7 @@ import { memberState, Login, PasswordDialog, type Session } from './Access';
 import { Toast, type Notice } from '@/components/ui/toast';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { RuntimeApp } from '@/api/runtime';
-import { admin, AdminError, type State } from '@/api/console';
+import { admin, AdminError, sessionChanges, type State } from '@/api/console';
 import { ConsoleContext, Dialog, SavingFields } from './shared';
 
 const Apps = lazy(() => import('./Settings').then(m => ({ default: m.Apps })));
@@ -91,7 +91,9 @@ function ConsoleApp() {
   const member = session?.method === 'member';
   const token = session?.token ?? '';
   const active = useRef<Session | undefined>(undefined);
+  const restore = useRef(true);
   function reset() {
+    restore.current = false;
     showMenu('');
     active.current = undefined;
     chooseRange('15');
@@ -118,7 +120,7 @@ function ConsoleApp() {
     expiry.current = setTimeout(expire, session.remainingMs);
     return () => clearTimeout(expiry.current);
   }, [session]);
-  useVisiblePoll(!!session, 30000, async () => {
+  async function verifySession() {
     try {
       const result = await admin<{ remainingMs: number; runtime?: RuntimeApp[] }>(token, 'auth-session', '', { runtime: page < 2 || page >= pages.length });
       if (active.current !== session) return;
@@ -128,10 +130,18 @@ function ConsoleApp() {
       expiry.current = setTimeout(expire, result.remainingMs);
     } catch (e) {
       if (active.current !== session) return;
-      if (e instanceof AdminError && e.status === 401) expire();
+      if (e instanceof AdminError && (e.status === 401 || e.status === 403)) expire();
       else status(false);
     }
-  });
+  }
+  useVisiblePoll(!!session, 30000, verifySession);
+  useEffect(() => {
+    if (!session || !sessionChanges) return;
+    sessionChanges.onmessage = verifySession;
+    return () => {
+      sessionChanges.onmessage = null;
+    };
+  }, [session, page]);
   const [configScope, setConfigScope] = useState('');
   const [menu, showMenu] = useState<'' | '导航' | '账户与安全'>('');
   const [editingPassword, setEditingPassword] = useState(false);
@@ -210,6 +220,7 @@ function ConsoleApp() {
   if (!session || !state) {
     return (
       <Login
+        restore={restore.current}
         message={error || notice}
         enter={(next, data) => {
           panelIds.clear();
@@ -438,8 +449,14 @@ function ConsoleApp() {
                 disabled={busy}
                 onClick={async () => {
                   if (!(await allow('退出管理'))) return;
-                  void admin(token, 'auth-logout', '', {}).catch(() => fail('本页已退出，服务端注销未确认'));
-                  reset();
+                  try {
+                    await admin(token, 'auth-logout', '', {});
+                    if (active.current === session) reset();
+                  } catch (e) {
+                    if (active.current !== session) return;
+                    if (e instanceof AdminError && e.status === 401) reset();
+                    else fail('服务端未确认退出，请重试');
+                  }
                 }}
               >
                 退出管理

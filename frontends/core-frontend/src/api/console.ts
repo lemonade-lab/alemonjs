@@ -26,11 +26,15 @@ export class AdminError extends Error {
   }
 }
 
+// A message only asks other tabs to revalidate. It carries no identity or token.
+export const sessionChanges = typeof BroadcastChannel !== 'undefined' && new BroadcastChannel(resolveAPIUrl('api/console/auth-session'));
+
 export async function admin<T = State>(token: string, path = 'state', revision = '', body?: unknown): Promise<T> {
   const file = body instanceof File;
   const base = path.startsWith('auth-') ? 'api/console/' : 'api/system/';
   const res = await fetch(resolveAPIUrl(base + path), {
     method: body === undefined ? 'GET' : 'POST',
+    keepalive: path === 'auth-logout',
     headers: { Authorization: 'Bearer ' + token, 'X-Console-Revision': revision, 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
     body: file ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(['manage','ops-write','ops-read'].includes(path) ? 900000 : 45000)
@@ -38,5 +42,8 @@ export async function admin<T = State>(token: string, path = 'state', revision =
   if (!res.headers.get('content-type')?.includes('application/json')) throw Error('请检查服务版本及代理路径');
   const result = await res.json();
   if (!res.ok) throw new AdminError(result.message, res.status);
+  if (sessionChanges && (['auth-login', 'auth-logout', 'auth-password'].includes(path) || (path === 'auth-roles' && (body as { op?: string })?.op))) {
+    sessionChanges.postMessage(null);
+  }
   return result.data;
 }

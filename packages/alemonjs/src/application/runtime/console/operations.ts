@@ -80,8 +80,9 @@ function text(value: unknown, max = 200) {
   return value.trim();
 }
 let lastResults: Awaited<ReturnType<typeof updateBatch>> = [];
-async function applyBatch(items, auto = false) {
-  lastResults = await updateBatch(items, auto);
+async function applyBatch(items, auto = false, config = settings()) {
+  lastResults = await updateBatch(items, auto, config);
+  config.authorize?.();
   for (const r of lastResults) if (!r.ok && policies().alerts) await notify(policies().alerts, 'update/' + r.name, r.name + ' 更新失败 · ' + r.result);
   return lastResults;
 }
@@ -92,12 +93,19 @@ export async function writeOperations(input, s: ReturnType<typeof settings>, act
       return safeRollback(input.name);
     case 'resume-service':
       check(safeMode() && process.connected && process.env.ALEMON_GUARDED === '1', '仅限守护安全模式', 403);
-      setTimeout(() => process.send?.({ type: 'alemon.resume' }, () => {}), 500);
+      setTimeout(() => {
+        try {
+          s.authorize?.();
+        } catch {
+          return;
+        }
+        process.send?.({ type: 'alemon.resume' }, () => {});
+      }, 500);
       return;
     case 'update-rule':
       return updatePolicy(input);
     case 'batch':
-      return applyBatch(input.items);
+      return applyBatch(input.items, false, s);
     case 'scope':
       check(getConfig().value.apps === getConfig().storedValue.apps, '启动参数覆盖了插件设置');
       configureApp(s, input.name, { access: input.access });

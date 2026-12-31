@@ -62,8 +62,19 @@ async function verify(page, secret) {
   const save = page.getByRole('button', { name: '保存配置 · 1' });
   const guard = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
   await page.setViewportSize({ width: 1366, height: 840 });
+  // Both login forms were opened before either tab had a session.
+  const second = await page.context().newPage();
+  second.setDefaultTimeout(5000);
+  await second.goto(page.url());
+  await second.locator('#credential').fill(secret);
   await page.locator('#credential').fill(secret);
   await text('登录').click();
+  await page.locator('nav').waitFor();
+  await text('登录', second).click();
+  await second.locator('nav').waitFor();
+  await page.locator('#credential').waitFor();
+  await second.close();
+  await page.reload();
   await page.locator('nav').waitFor();
   const app = { id: 'test', name: '测试应用', installMode: 'npm', subtype: '功能', description: '测试说明', ownerLogin: '作者', packageName: 'test' };
   await page.route('**/api/system/catalog', route => route.fulfill({ json: { data: [app] } }));
@@ -157,8 +168,6 @@ async function verify(page, secret) {
     await page.locator('main h1').filter({ hasText: '运行概览' }).waitFor();
     await navigate(name);
     await text('重新载入控制台').click();
-    await page.locator('#credential').fill(secret);
-    await text('登录').click();
     await page.locator('nav').waitFor();
   }
   await navigate('框架配置');
@@ -370,6 +379,19 @@ async function verify(page, secret) {
       count++;
     }
   }
+  await page.setViewportSize({ width: 1366, height: 840 });
+  await page.reload();
+  await page.locator('nav').waitFor();
+  const reopened = await page.context().newPage();
+  reopened.setDefaultTimeout(5000);
+  await reopened.goto(page.url());
+  await reopened.getByRole('button', { name: '账户与安全' }).click();
+  await text('退出管理', reopened).click();
+  await reopened.locator('#credential').waitFor();
+  await page.locator('#credential').waitFor();
+  await reopened.close();
+  await page.reload();
+  await page.locator('#credential').waitFor();
   check(!errors.length, errors.join(', '));
   return 'passed system settings, save conflicts, keyboard navigation, monitoring, market, application controls and ' + count + ' layout checks';
 }

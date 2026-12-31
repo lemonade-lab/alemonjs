@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import Router from 'koa-router';
-export async function mount(dir, name = 'sample') {
+export async function mount(dir, name = 'sample', beforeWrite) {
   const { registerRuntimeApp, setRuntimeAppKoaRouters } = await import('alemonjs');
   const { registerPanelRoutes, requirePanelSession } = await import('alemonjs/panel');
   const rootDir = join(dir, name);
@@ -12,8 +12,15 @@ export async function mount(dir, name = 'sample') {
   router.get('/api/view', ctx => {
     ctx.body = { ok: true };
   });
-  router.post('/api/write', ctx => {
-    ctx.body = requirePanelSession(ctx, 'edit');
+  router.post('/api/write', async ctx => {
+    try {
+      requirePanelSession(ctx, 'edit');
+      if (beforeWrite) await beforeWrite();
+      ctx.body = requirePanelSession(ctx, 'edit');
+    } catch (error) {
+      if (error.status !== 401 && error.status !== 403) throw error;
+      ctx.status = error.status;
+    }
   });
   router.post('/api/secret', ctx => {
     ctx.body = 'private';

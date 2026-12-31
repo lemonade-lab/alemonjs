@@ -18,7 +18,7 @@ export function PasswordDialog({ session, close, changed }: { session: Session; 
     pending(true);
     fail('');
     try {
-      if (password !== confirmation) throw Error('两次输入的新密码不一致');
+      if (password !== confirmation) throw Error('两次密码不一致');
       await admin(session.token, 'auth-password', '', { value, password });
       changed();
     } catch (e) {
@@ -41,7 +41,7 @@ export function PasswordDialog({ session, close, changed }: { session: Session; 
           if (!busy) void submit();
         }}
       >
-        <p>保存后所有管理会话将退出。忘记密码时，可通过验证登录重新设置。</p>
+        <p>保存后全部退出。忘记密码可用验证码重置。</p>
         {session.method === 'password' && (
           <label>
             当前密码
@@ -86,7 +86,10 @@ export async function memberState(token: string): Promise<State> {
   const { runtime } = await admin<Pick<State, 'runtime'>>(token, 'auth-session', '', {});
   return { runtime, revision: '', fields: [], apps: [], values: {}, exportablePlugins: [] };
 }
-export function Login({ message, enter }: { message: string; enter: (session: Session, state: State) => void }) {
+function loadSession(session: Session) {
+  return session.method === 'member' ? memberState(session.token) : admin(session.token);
+}
+export function Login({ restore, message, enter }: { restore: boolean; message: string; enter: (session: Session, state: State) => void }) {
   const [member, setMember] = useState(false);
   const [name, setName] = useState('');
   const [hasPassword, configured] = useState<boolean>();
@@ -100,14 +103,20 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
   useEffect(() => {
     let active = true;
     fail('');
-    admin<{ hasPassword: boolean }>('', 'auth-options', '', {})
-      .then(result => {
+    const options = () => admin<{ hasPassword: boolean }>('', 'auth-options', '', {});
+    const initial = restore ? admin<Session>('', 'auth-restore', '', {}).catch(options) : options();
+    initial.then(async result => {
+        if ('token' in result) {
+          const data = await loadSession(result);
+          if (active) enter(result, data);
+          return;
+        }
         if (!active) return;
         switchMode(!result.hasPassword);
         configured(result.hasPassword);
       })
       .catch(() => {
-        if (active) fail('无法读取登录方式，请检查服务连接。');
+        if (active) fail('连接失败，请重试');
       });
     return () => {
       active = false;
@@ -136,13 +145,13 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
         member ? { method: 'member', name, value } : codeMode ? { method: 'code', id, value } : { method: 'password', value }
       );
       try {
-        enter(result, result.method === 'member' ? await memberState(result.token) : await admin(result.token));
+        enter(result, await loadSession(result));
       } catch (e) {
         void admin(result.token, 'auth-logout', '', {}).catch(() => {});
         throw e;
       }
     } catch (e) {
-      fail(e instanceof Error ? e.message : '登录失败，请重试');
+      fail(e instanceof Error ? e.message : '登录失败');
     } finally {
       pending(false);
     }
@@ -166,7 +175,7 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
         <div className='access-form'>
           {hasPassword === undefined ? (
             <div role='status'>
-              {error || '正在连接管理服务…'}
+              {error || '正在连接…'}
               {error && <Button onClick={() => retry(attempt + 1)}>重新连接</Button>}
             </div>
           ) : (
@@ -178,7 +187,7 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
             >
               <h2>{member ? '成员登录' : codeMode ? '验证登录' : '密码登录'}</h2>
               <p>
-                {member ? '使用管理员分配的成员账号和密码。' : codeMode ? '获取验证码后，请在机器人运行终端查看。' : '输入已设置的固定密码，进入管理面板。'}
+                {member ? '使用分配的账号和密码。' : codeMode ? '请在机器人终端查看验证码。' : '请输入固定密码。'}
               </p>
               {member && (
                 <>

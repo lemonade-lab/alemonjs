@@ -1,5 +1,7 @@
 import { isModuleNamespaceObject } from 'node:util/types';
 import {
+  checkSessionScope,
+  resumeCookie,
   requireLogin,
   memberWebAccess,
   panelGrant,
@@ -9,7 +11,7 @@ import {
   verifyAppAccess,
   attachPanelSession
 } from '../../console/auth.js';
-import { ConsoleError } from '../../console/storage.js';
+import { ConsoleError, hash } from '../../console/storage.js';
 import {healthStatus,probe} from '../../health.js';
 import {metrics} from '../../console/metrics.js';
 import { consoleApi } from '../../console/api.js';
@@ -572,7 +574,7 @@ for(const name of ['live','ready']){
   const ok=probe(name==='ready');ctx.set('Cache-Control','no-store');ctx.status=ok?200:503;ctx.body={ok};
  });
 }
-const loginPaths = new Set(['/api/console/auth-options', '/api/console/auth-code', '/api/console/auth-login']);
+const loginPaths = new Set(['/api/console/auth-options', '/api/console/auth-code', '/api/console/auth-login', '/api/console/auth-restore']);
 
 // A method-bearing catch-all also matches unknown URLs, which koa-router skips
 // when only router.use() middleware matches. Register new routes below this guard.
@@ -587,12 +589,16 @@ router.all('{*guardPath}', async (ctx, next) => {
       const site = ctx.get('Sec-Fetch-Site');
       const origin = ctx.get('Origin');
       const sameOrigin = site === 'same-origin' || ((!site || site === 'none') && (!origin || origin === `${ctx.protocol}://${ctx.host}`));
-      const cookie = sameOrigin ? ctx.cookies.get(appsCookie, { signed: false }) : undefined;
+      const cookie = sameOrigin ? ctx.cookies.get(appsCookie(ctx.req.socket.localPort), { signed: false }) : undefined;
 
-      appSessions.set(ctx, verifyAppAccess(ctx.get('Authorization'), cookie));
+      const digest = verifyAppAccess(ctx.get('Authorization'), cookie);
+      checkSessionScope(digest, ctx.get('X-ALX-Session-Scope'));
+      appSessions.set(ctx, digest);
     } else {
       if (ctx.method === 'POST' && ['/api/console/auth-session', '/api/console/auth-logout'].includes(ctx.path)) requireLogin(ctx.get('Authorization'));
       else requireAdmin(ctx.get('Authorization'));
+      const secret = ctx.cookies.get(resumeCookie(ctx.req.socket.localPort), { signed: false });
+      checkSessionScope(hash(ctx.get('Authorization')), ctx.get('X-ALX-Session-Scope'), ctx.path.startsWith('/api/') ? { secret } : undefined);
     }
   } catch (error) {
     if (!(error instanceof ConsoleError)) throw error;

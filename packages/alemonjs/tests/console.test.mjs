@@ -119,7 +119,9 @@ test('installed plugin management, web panel, reload and disable', { skip: !proc
     headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
     body: '{}'
   });
-  const cookie = session.headers.get('set-cookie').split(';')[0];
+  assert.deepEqual(session.headers.getSetCookie(), []);
+  const { appsSession, appsCookie } = await import('../lib/application/runtime/console/auth.js');
+  const cookie = appsCookie(server.address().port) + '=' + appsSession('Bearer ' + token).value;
   assert.match(await (await fetch(page, { headers: { cookie } })).text(), /console fixture/);
   const reloaded = await operate('reload');
   assert.equal(app(reloaded).status, 'ready');

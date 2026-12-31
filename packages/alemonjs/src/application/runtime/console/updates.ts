@@ -138,6 +138,7 @@ export async function updateBatch(items: Parameters<typeof updateOne>[0][], auto
   );
   const results = [];
   for (const item of items) {
+    config.authorize?.();
     try {
       results.push({ name: item.name, result: await updateOne(item, automatic, config), ok: true });
     } catch (e) {

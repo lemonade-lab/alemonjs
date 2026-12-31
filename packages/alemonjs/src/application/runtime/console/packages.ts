@@ -167,6 +167,7 @@ export async function manage(
   config: ReturnType<typeof settings>,
   local?: { name: string; branch: string; original: string; verify: () => Promise<void>; stage: (dir: string) => Promise<void> }
 ) {
+  config.authorize?.();
   const { operation, id, version } = input;
 
   check(typeof id === 'string' && ['install', 'update', 'rollback', 'uninstall'].includes(operation), '无效操作');
@@ -212,6 +213,7 @@ export async function manage(
       stage = '停用并移除插件';
       await unloadAppPackage(old.name);
       changed = true;
+      config.authorize?.();
       save(other);
       changeManagedApp(config, old.name, false, input.removeConfig === true);
     } else {
@@ -259,6 +261,7 @@ export async function manage(
         next.active.mode = plan.mode;
         next.active.epoch = plan.migration ? operationId : old?.active.epoch;
       }
+      config.authorize?.();
       finish = beginHandover(next.name, getChildrenApp(next.name)?.cycle?.bufferCommands);
       if (plan?.migration) {
         stage = '备份、迁移和数据验证';
@@ -266,14 +269,17 @@ export async function manage(
         await unloadAppPackage(next.name);
         detached = true;
         check(!hasActiveHandlers(next.name), '插件有未结束的请求，已停止迁移', 409);
+        config.authorize?.();
         await plan.apply();
       }
       if (local) await local.verify();
       check(settings().raw === config.raw, '准备期间配置已变化', 409);
+      config.authorize?.();
       stage = '加载并验证插件';
       save([...other, next]);
       changed = true;
       await verifyMount(next.name, () => reloadAppPackage(next.name));
+      config.authorize?.();
       check(runningRelease(next) === next.active, '运行版本验证失败', 500);
       if (!old && !local) {
         changeManagedApp(config, next.name, true);

@@ -1,16 +1,19 @@
 import { catalog, declarations, directory, edit, roleView, type PanelPermission } from './roles.js';
 import { getRuntimeApp } from '../store.js';
-import { randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomInt, scrypt, timingSafeEqual } from 'node:crypto';
 import { readFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { atomic, check, hash, home } from './storage.js';
 
 const minute = 60_000;
 const key = () => randomBytes(32).toString('base64url');
+// A browser secret is neither a Bearer nor an application credential.
+const resumeKey = randomBytes(32);
+const browserToken = (secret: string) => createHmac('sha256', resumeKey).update(secret).digest('base64url');
 type Method = 'code' | 'password' | 'member';
 type Member = { id: string; role: string; name: string; access: { app: string; actions: string[] }[] };
 type Grant = { active: () => boolean; parent: string; app: string; actions: string[] };
-type Session = { member?: Member; grant?: Grant; method: Method; expires: number; appsKey: string };
+type Session = { member?: Member; grant?: Grant; method: Method; expires: number; appsKey: string; resume?: string; scope?: string; browser?: boolean };
 const sessions = new Map<string, Session>();
 const codes = new Map<string, { digest: string; expires: number; remaining: number }>();
 let nextCode = 0;
@@ -48,20 +51,38 @@ export function requireAdmin(header: string) {
 }
 // A separate credential keeps the panel Bearer token out of plugin cookies.
 // Only live panel sessions (at most 32) can grant access.
-export const appsCookie = 'alemon_apps';
+export const appsCookie = (port?: number) => 'alemon_apps_' + port;
 export function requireLogin(header: string) {
   const session = current(header);
   check(session, '请重新登录管理面板', 401);
   check(!session.grant, '需要登录会话', 403);
   return session;
 }
+export const resumeCookie = (port?: number) => 'alemon_resume_' + port;
+
+export function checkSessionScope(digest: string, scope: string, browser?: { secret?: string }) {
+  const session = byDigest(digest);
+  check(session && (session.scope || '') === scope, '登录环境已变更，请重新登录', 401);
+  if (browser && !session.grant && (session.browser || browser.secret)) {
+    check(browser.secret && session.resume === browser.secret, '浏览器登录身份已变更', 401);
+  }
+}
+
+function revoke(digest: string) {
+  for (const [id, session] of sessions) if (session.grant?.parent === digest) sessions.delete(id);
+  sessions.delete(digest);
+}
+
+export function restoreSession(secret: string, scope: string) {
+  check(/^[A-Za-z0-9_-]{43}$/.test(secret), '请重新登录管理面板', 401);
+  const token = browserToken(secret);
+  checkSessionScope(hash('Bearer ' + token), scope);
+  const { method, expires } = requireLogin('Bearer ' + token);
+  return { token, method, expires, remainingMs: expires - Date.now() };
+}
 export function appsSession(header: string) {
-  requireLogin(header);
-  const session = current(header);
-
-  check(session, '请重新登录管理面板', 401);
-
-  return { value: session.appsKey, maxAge: session.expires - Date.now() };
+  const session = requireLogin(header);
+  return { value: session.appsKey, resume: session.resume, maxAge: session.expires - Date.now() };
 }
 // Only the HTTP dispatcher can bind a verified session to a plugin request.
 const requests = new WeakMap<object, { digest: string; name: string; id: string; active: () => boolean }>();
@@ -139,11 +160,18 @@ export function memberWebAccess(digest: string, app: string) {
   const member = byDigest(digest)?.member;
   return member?.access.some(x => x.app === app) && catalog().some(a => a.name === app && a.web);
 }
-function issue(method: Method, member?: Member) {
-  const token = key();
+type LoginContext = { scope?: string; browser?: boolean; secret?: string };
+function issue(method: Method, context: LoginContext, member?: Member) {
+  if (context.secret) {
+    const old = hash('Bearer ' + browserToken(context.secret));
+    const previous = byDigest(old);
+    if (previous && previous.scope === context.scope) revoke(old);
+  }
+  const resume = key();
+  const token = browserToken(resume);
   const expires = Date.now() + (method === 'code' ? 30 : 720) * minute;
   while (sessions.size >= 32) sessions.delete(sessions.keys().next().value);
-  sessions.set(hash('Bearer ' + token), { member, method, expires, appsKey: key() });
+  sessions.set(hash('Bearer ' + token), { member, method, expires, resume, appsKey: key(), scope: context.scope, browser: context.browser });
   return { token, method, expires, remainingMs: expires - Date.now() };
 }
 
@@ -167,7 +195,7 @@ async function verify(file: string, password: string) {
   failures = 0;
 }
 
-export async function authenticate(action: string, header: string, input: Record<string, unknown>) {
+export async function authenticate(action: string, header: string, input: Record<string, unknown>, context: LoginContext = {}) {
   const now = Date.now();
   for (const [id, c] of codes) if (c.expires <= now) codes.delete(id);
   for (const id of sessions.keys()) if (!byDigest(id)) sessions.delete(id);
@@ -209,6 +237,7 @@ export async function authenticate(action: string, header: string, input: Record
     const expires = Math.min(admin.expires, now + minutes * minute);
     sessions.set(hash('Bearer ' + token), {
       method: admin.method,
+      scope: admin.scope,
       appsKey: '',
       expires,
       grant: { active, parent: hash(header), app, actions: [...new Set(actions)] }
@@ -227,8 +256,7 @@ export async function authenticate(action: string, header: string, input: Record
     return { remainingMs: Math.max(0, active.expires - Date.now()) };
   }
   if (action === 'auth-logout') {
-    for (const [id, s] of sessions) if (s.grant?.parent === hash(header)) sessions.delete(id);
-    sessions.delete(hash(header));
+    revoke(hash(header));
     return {};
   }
   if (action === 'auth-code') {
@@ -259,7 +287,7 @@ export async function authenticate(action: string, header: string, input: Record
         check(false, '账号或密码错误', 401);
       }
       failures = 0;
-      return issue('member', { id: account.id, name: account.name, role: role.id, access: role.access });
+      return issue('member', context, { id: account.id, name: account.name, role: role.id, access: role.access });
     } finally {
       passwordBusy = false;
     }
@@ -271,7 +299,7 @@ export async function authenticate(action: string, header: string, input: Record
     if (--challenge.remaining === 0) codes.delete(id);
     check(typeof value === 'string' && equal(challenge.digest, hash(value)), '验证码不正确或已失效', 401);
     codes.delete(id);
-    return issue('code');
+    return issue('code', context);
   }
   const session = current(header);
   if (action === 'auth-password') {
@@ -287,7 +315,7 @@ export async function authenticate(action: string, header: string, input: Record
     if (action === 'auth-login' || session.method === 'password') {
       check(typeof value === 'string' && value.length <= 128, '请输入当前密码');
       await verify(file, value);
-      if (action === 'auth-login') return issue('password');
+      if (action === 'auth-login') return issue('password', context);
     }
     const salt = randomBytes(16).toString('hex');
     const digest = (await derive(password as string, salt)).toString('hex');

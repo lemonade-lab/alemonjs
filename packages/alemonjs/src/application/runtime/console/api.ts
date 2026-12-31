@@ -10,7 +10,7 @@ import { catalogItems, details } from './catalog.js';
 import { packageStatus, manage } from './packages.js';
 import { installed } from '../load-modules/managed.js';
 import { metrics } from './metrics.js';
-import { appsCookie, appsSession, authenticate, requireAdmin } from './auth.js';
+import { appsCookie, resumeCookie, appsSession, restoreSession, authenticate, requireAdmin } from './auth.js';
 import { openWebhook } from '../panel-runtime.js';
 import { timingSafeEqual } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
@@ -95,6 +95,8 @@ async function change(ctx: Context, action: string) {
 
     requireAdmin(ctx.get('Authorization'));
     const { config, view } = state();
+    const credential = ctx.get('Authorization');
+    config.authorize = () => requireAdmin(credential);
 
     check(ctx.get('X-Console-Revision') === view.revision, '数据已更新，请刷新后重试', 409);
     let data;
@@ -237,7 +239,7 @@ const systemActions = new Set([
   'split',
   'merge'
 ]);
-const authActions = new Set(['auth-roles', 'auth-delegate', 'auth-login', 'auth-options', 'auth-code', 'auth-session', 'auth-password', 'auth-logout']);
+const authActions = new Set(['auth-roles', 'auth-delegate', 'auth-login', 'auth-restore', 'auth-options', 'auth-code', 'auth-session', 'auth-password', 'auth-logout']);
 
 export async function consoleApi(ctx: Context) {
   ctx.set('Cache-Control', 'no-store');
@@ -259,6 +261,7 @@ export async function consoleApi(ctx: Context) {
             'auth-options',
             'auth-code',
             'auth-login',
+            'auth-restore',
             'auth-session',
             'auth-logout'
           ].includes(ctx.params.action ?? (ctx.method === 'GET' ? 'state' : '')),
@@ -300,19 +303,36 @@ export async function consoleApi(ctx: Context) {
       } catch {
         throw new ConsoleError('需要 JSON 对象');
       }
-      const result = await authenticate(action, header, input);
-      const options = { httpOnly: true, sameSite: 'strict' as const, secure: ctx.secure, signed: false };
-
-      if (action === 'auth-login' || action === 'auth-session') {
-        const session = appsSession('token' in result ? 'Bearer ' + result.token : header);
-
+      // Cookies ignore ports. ALemonX additionally namespaces them by robot root.
+      const name = resumeCookie(ctx.req.socket.localPort);
+      const scope = ctx.get('X-ALX-Session-Scope');
+      const secret = ctx.cookies.get(name, { signed: false });
+      const origin = ctx.get('Origin');
+      const site = ctx.get('Sec-Fetch-Site');
+      const sameOrigin =
+        (!site || site === 'same-origin') &&
+        (origin === `${ctx.protocol}://${ctx.host}` || (site === 'same-origin' && /^https?:\/\//.test(origin) && ctx.get('Referer').startsWith(origin + '/')));
+      if (action === 'auth-restore') {
+        check(sameOrigin && 'x-console-revision' in ctx.headers, '仅允许同源控制台恢复登录', 403);
+      }
+      const logout = action === 'auth-logout' && secret && appsSession(header).resume === secret;
+      if (action === 'auth-login' && (origin || site)) check(sameOrigin, '仅允许同源登录', 403);
+      const result = action === 'auth-restore'
+        ? restoreSession(secret || '', scope)
+        : await authenticate(action, header, input, { secret, scope, browser: !!(origin || site) });
+      // TLS can terminate at the browser proxy, before Koa sees the request.
+      const secure = ctx.secure || (sameOrigin && origin.startsWith('https://'));
+      // Only a successful login can mint cookies. Polling and recovery must
+      // never overwrite a newer tab's identity, even if responses arrive late.
+      if (action === 'auth-login' || action === 'auth-password' || logout) {
+        const session = action === 'auth-login' && 'token' in result ? appsSession('Bearer ' + result.token) : undefined;
+        const age = session ? Math.ceil(session.maxAge / 1000) : 0;
+        const flags = '; HttpOnly; SameSite=Strict; Max-Age=' + age + (secure ? '; Secure' : '');
+        const appName = appsCookie(ctx.req.socket.localPort);
         for (const path of ['/apps', '/app']) {
-          ctx.cookies.set(appsCookie, session.value, { ...options, path, maxAge: session.maxAge });
+          ctx.append('Set-Cookie', appName + '=' + (session?.value || '') + '; Path=' + path + flags);
         }
-      } else if (action === 'auth-password') {
-        for (const path of ['/apps', '/app']) {
-          ctx.cookies.set(appsCookie, null, { ...options, path });
-        }
+        ctx.append('Set-Cookie', name + '=' + (session?.resume || '') + '; Path=/api' + flags);
       }
       const data = action === 'auth-session' && !('member' in result) && input.runtime === true ? { ...result, runtime: listRuntimeApps() } : result;
 
@@ -375,6 +395,7 @@ export async function consoleApi(ctx: Context) {
       return;
     }
     const data = ctx.method === 'GET' ? state().view : await change(ctx, action);
+    requireAdmin(header);
 
     ctx.body = { code: 200, message: 'OK', data };
   } catch (error) {

@@ -77,12 +77,29 @@ async function verify(page, secret) {
   await page.getByPlaceholder('至少 8 个字符').fill(secret);
   await text('保存成员').click();
   await text('operator').waitFor();
-  const user = await page.context().browser().newPage();
+  const context = await page.context().browser().newContext();
+  const user = await context.newPage();
+  user.setDefaultTimeout(6000);
   await user.goto(page.url());
+  await user.locator('#credential').waitFor();
+  const oldAdmin = await context.newPage();
+  oldAdmin.setDefaultTimeout(5000);
+  await oldAdmin.goto(page.url());
+  await oldAdmin.locator('#credential').fill(secret);
+  await text('登录', oldAdmin).click();
+  await oldAdmin.locator('nav').waitFor();
+  // The pre-opened login form switches this browser from admin to member.
   await text('成员登录', user).click();
   await user.locator('#memberName').fill('operator');
   await user.locator('#credential').fill(secret);
   await text('登录', user).click();
+  await user.frameLocator('iframe').getByText('示例工作区').waitFor({ timeout: 7000 });
+  await oldAdmin.locator('#credential').waitFor();
+  await oldAdmin.reload();
+  await oldAdmin.frameLocator('iframe').getByText('示例工作区').waitFor();
+  check((await oldAdmin.locator('nav .links button').count()) === 1, 'old admin restored wrong identity');
+  await oldAdmin.close();
+  await user.reload();
   await user.frameLocator('iframe').getByText('示例工作区').waitFor({ timeout: 7000 });
   check((await user.locator('nav .links button').count()) === 1, 'member application isolation');
   const write = () => user.evaluate(async () => (await fetch('/apps/sample/api/write', { method: 'POST' })).status);
@@ -92,7 +109,9 @@ async function verify(page, secret) {
   await text('保存成员').click();
   await page.getByText(/已停用/).waitFor();
   check((await write()) === 401, 'account revocation');
-  await user.close();
+  await user.reload();
+  await user.locator('#credential').waitFor();
+  await context.close();
   check(!errors.length, errors.join(','));
   return 'passed role editor, member login, mobile, app isolation, write and revocation';
 }

@@ -26,7 +26,19 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   });
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
-  let cookie;
+  let cookie, resume;
+  const origin = 'http://127.0.0.1:' + server.address().port;
+  async function restore(status, credential = resume, extra = {}) {
+    const response = await fetch(origin + '/api/console/auth-restore', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'X-Console-Revision': '', origin, cookie: credential, ...extra },
+      body: '{}'
+    });
+    assert.equal(response.status, status);
+    assert.equal(response.headers.get('cache-control'), 'no-store');
+    assert.ok(!response.headers.getSetCookie().some(item => item.includes('alemon_resume_')));
+    return (await response.json()).data;
+  }
   const plugin = async (path, headers = {}, method = 'GET') =>
     (await globalThis.fetch('http://127.0.0.1:' + server.address().port + path, { headers, method, redirect: 'manual' })).status;
   for (const path of ['/apps', '/apps/', '/apps/demo', '/apps/demo/', '/apps/demo/main.js', '/apps/demo/api/action', '/APPS/demo']) {
@@ -47,13 +59,19 @@ test('console pairing, permanent password, recovery, revocation and removal of l
     });
     assert.equal(response.status, status, action);
     assert.equal(response.headers.get('cache-control'), 'no-store');
-    if (status === 200 && ['auth-login', 'auth-session'].includes(action)) {
+    if (action === 'auth-session') assert.deepEqual(response.headers.getSetCookie(), []);
+    if (status === 200 && action === 'auth-login') {
       const [set, main] = response.headers.getSetCookie();
       assert.match(main, /path=\/app;/i);
       assert.equal(main.split(';')[0], set.split(';')[0]);
       assert.match(set, /path=\/apps;/i);
       assert.match(set, /httponly/i);
       assert.match(set, /samesite=strict/i);
+      if (action === 'auth-login') {
+        const recovery = response.headers.getSetCookie()[2];
+        assert.match(recovery, /^alemon_resume_\d+=[\w-]+; Path=\/api; HttpOnly; SameSite=Strict; Max-Age=\d+$/i);
+        resume = recovery.split(';')[0];
+      }
       cookie = set.split(';')[0];
     }
     return (await response.json()).data;
@@ -90,6 +108,14 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   now += 30000;
   const code = await pair();
   const first = await request('auth-login', code);
+  await restore(401, '');
+  await restore(401, resume, { 'X-ALX-Session-Scope': 'other' });
+  assert.equal(await plugin('/apps/demo', { cookie, 'X-ALX-Session-Scope': 'other' }), 401);
+  await restore(403, resume, { origin: 'https://other.invalid' });
+  await restore(403, resume, { 'Sec-Fetch-Site': 'cross-site' });
+  await restore(401, resume.split('=')[0] + '=' + cookie.split('=')[1]);
+  await request('auth-session', {}, resume.split('=')[1], 401);
+  assert.deepEqual(await restore(200), first);
   await request('auth-login', code, '', 401);
   await request('state', undefined, first.token);
   const firstCookie = cookie;
@@ -125,7 +151,9 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   await request('auth-session', { runtime: true }, 'invalid', 401);
   now += 30000;
   assert.deepEqual(await request('auth-session', {}, first.token), { remainingMs: 1770000 });
+  assert.equal((await restore(200)).remainingMs, 1770000);
   now += 1770000;
+  await restore(401);
   assert.equal(await plugin('/apps/demo', { cookie }), 401);
   await request('auth-session', {}, first.token, 401);
   await request('state', undefined, first.token, 401);
@@ -155,9 +183,13 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   assert.equal((await runtime('runtime/apps', active.token)).status, 200);
   assert.equal((await runtime('online', active.token)).status, 200);
   assert.equal(active.remainingMs, 43200000);
+  const activeResume = resume;
   const activeCookie = cookie;
   const other = await request('auth-login', { method: 'password', value: next });
+  assert.equal(await plugin('/api/system/state', { Cookie: resume, Authorization: 'Bearer ' + active.token }), 401);
   await request('auth-logout', {}, active.token);
+  await restore(401, activeResume);
+  assert.deepEqual(await restore(200), other);
   assert.equal(await plugin('/apps/demo', { cookie: activeCookie }), 401);
   assert.equal(await plugin('/apps/demo', { cookie }), 302);
   await request('auth-session', {}, active.token, 401);
@@ -165,6 +197,7 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   const pending = await pair();
   await request('auth-password', { value: next, password: next + 'x' }, other.token, 400);
   await request('auth-password', { value: next, password }, other.token);
+  await restore(401);
   await request('auth-login', pending, '', 401);
   await request('auth-session', {}, other.token, 401);
   const updated = await request('auth-login', login);

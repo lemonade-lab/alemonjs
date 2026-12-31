@@ -43,7 +43,7 @@ export function settings() {
     })
   );
 
-  return { snapshot, doc, raw, apps, values, data, beforeWrite: undefined as (() => void) | undefined };
+  return { snapshot, doc, raw, apps, values, data, authorize: undefined as (() => void) | undefined, beforeWrite: undefined as (() => void) | undefined };
 }
 type Settings = ReturnType<typeof settings>;
 // Match getAppConfig's top-level package namespace. Do not infer fields from YAML.

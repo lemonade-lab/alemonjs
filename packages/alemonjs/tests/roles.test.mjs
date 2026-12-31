@@ -21,7 +21,8 @@ test('plugin-declared permissions, isolated member login, stale saves and revoca
     await core.shutdownLogger();
     rmSync(root, { recursive: true, force: true });
   });
-  await mount(root);
+  let beforeWrite;
+  await mount(root, 'sample', () => beforeWrite?.());
   await mount(root, 'other');
   const admin = 'Bearer ' + (await consoleSession());
   const url = 'http://127.0.0.1:' + server.address().port;
@@ -48,6 +49,7 @@ test('plugin-declared permissions, isolated member login, stale saves and revoca
   const res = await login();
   assert.equal(res.status, 200);
   const cookie = res.headers.getSetCookie()[0].split(';')[0];
+  const recovery = res.headers.getSetCookie()[2].split(';')[0];
   const authorization = 'Bearer ' + (await res.json()).data.token;
   const session = await auth('session', { runtime: true }, authorization);
   assert.deepEqual(
@@ -59,8 +61,12 @@ test('plugin-declared permissions, isolated member login, stale saves and revoca
   for (const path of ['/apps/sample/', '/apps/sample/api/view']) assert.equal((await send(path, { cookie })).status, 200, path);
   assert.equal((await send('/apps/sample/api/secret', { cookie }, {})).status, 403);
   assert.equal((await send('/apps/sample/api/write', { cookie }, {})).status, 200);
-  await save({ op: 'role', ...role, access: [{ app: 'sample', actions: [] }] });
+  // Revoke the role after initial authorization, before the final write.
+  beforeWrite = () => save({ op: 'role', ...role, access: [{ app: 'sample', actions: [] }] });
   assert.equal((await send('/apps/sample/api/write', { cookie }, {})).status, 401);
+  beforeWrite = undefined;
+  assert.equal((await send('/apps/sample/api/write', { cookie }, {})).status, 401);
+  assert.equal((await send('/api/console/auth-restore', { cookie: recovery, origin: url, 'X-Console-Revision': '' }, {})).status, 401);
   const next = 'Bearer ' + (await (await login()).json()).data.token;
   assert.equal((await send('/apps/sample/api/write', { authorization: next }, {})).status, 403);
   await save({ op: 'account', ...view.accounts[0], enabled: false });
@@ -68,4 +74,11 @@ test('plugin-declared permissions, isolated member login, stale saves and revoca
   assert.equal((await login()).status, 401);
   await save({ op: 'deleteAccount', id: view.accounts[0].id });
   await save({ op: 'deleteRole', id: role.id });
+  const delegation = await auth('delegate', { app: 'sample', actions: ['edit'] });
+  assert.equal(delegation.status, 200);
+  const delegated = 'Bearer ' + (await delegation.json()).data.token;
+  assert.equal((await auth('session', {}, delegated)).status, 403);
+  assert.equal((await send('/apps/sample/api/write', { authorization: delegated }, {})).status, 200);
+  assert.equal((await auth('logout', {})).status, 200);
+  assert.equal((await send('/apps/sample/api/write', { authorization: delegated }, {})).status, 401);
 });

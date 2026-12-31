@@ -1,6 +1,7 @@
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: { relative: true, files: ['./src/components/**/*.tsx', './src/pages/**/*.tsx'] },
+  experimental: { optimizeUniversalDefaults: true },
   corePlugins: { preflight: false },
   theme: {
     extend: {
