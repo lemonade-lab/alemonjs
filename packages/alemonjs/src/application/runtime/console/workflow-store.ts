@@ -2,8 +2,10 @@ import { invalidMention } from './bubbles.js';
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Predicate, WorkflowAction, Workflow, Operation, Destination, Condition } from '../../../types/workflow.js';
-import { atomic, check, home, ConsoleError, validateBlocks } from './storage.js';
+import { atomic, check, home, hash, ConsoleError, validateBlocks } from './storage.js';
 import { listChildrenApps, isRuntimeAppEventReady } from '../store.js';
+
+export const hookFile = (id: string) => join(home(), 'hooks', hash(id));
 
 export function outputText(value: unknown): string {
   if (typeof value === 'string') {

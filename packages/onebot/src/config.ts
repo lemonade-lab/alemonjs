@@ -40,7 +40,7 @@ export function validateOneBotConfig(config: Options): asserts config is Options
   if (version !== 11 && version !== 12) {
     throw new Error(`[OneBot] 配置 onebot.version 必须是 11 或 12，当前值为 ${String(version)}`);
   }
-  if (config.default_bot && !/^[^:\s]+:[^:\s]+$/.test(config.default_bot)) {
+  if (config.default_bot && !/^[^:\s]+:[^\s]+$/.test(config.default_bot)) {
     throw new Error('[OneBot] 配置 onebot.default_bot 必须为 <platform>:<user_id>，例如 qq:123456');
   }
   config.version = version;

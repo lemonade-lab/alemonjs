@@ -345,65 +345,6 @@ textarea {
   margin-top: 6px;
   font-weight: 400;
 }
-.editor {
-  display: grid;
-  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr);
-  gap: 25px;
-}
-.preview {
-  background: var(--field);
-  padding: 20px;
-  border-radius: 13px;
-  margin-top: 20px;
-  max-height: 550px;
-  overflow: auto;
-}
-.preview p {
-  font-size: 12px;
-  margin-top: 18px;
-}
-.bubble {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  width: fit-content;
-  max-width: 94%;
-  background: var(--page);
-  border-radius: 3px 13px 13px;
-  padding: 10px 15px;
-  margin-top: 16px;
-}
-.mine {
-  margin-left: auto;
-  background: var(--active);
-  border-radius: 13px 3px 13px 13px;
-}
-.bubble img {
-  max-width: 100%;
-  display: block;
-}
-.gallery {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(115px, 1fr));
-  gap: 10px;
-  margin-top: 14px;
-}
-.stack .gallery {
-  max-height: 190px;
-  overflow: auto;
-}
-.gallery > button {
-  display: grid;
-  min-width: 0;
-  padding: 7px;
-}
-.gallery button[aria-pressed='true'] small {
-  color: inherit;
-}
-.gallery > button img {
-  width: 100%;
-  height: 90px;
-  object-fit: contain;
-}
 .saveBar {
   position: sticky;
   bottom: 0;
@@ -450,9 +391,6 @@ html {
     align-items: center;
     gap: 10px;
   }
-  main .editor > .preview {
-    top: 74px;
-  }
   nav {
     flex-direction: row;
     border-right: 0;
@@ -484,9 +422,6 @@ html {
 @media (max-width: 640px) {
   main > header button {
     padding: 8px;
-  }
-  .editor {
-    display: block;
   }
   .card,
   .stats button,
@@ -524,20 +459,11 @@ html {
   button {
     padding: 8px 10px;
   }
-  .preview {
-    max-height: 280px;
-  }
   .dialog {
     max-height: 87dvh;
   }
 }
 
-.gallery .large img {
-  width: 100%;
-  height: auto;
-  max-height: 65vh;
-  object-fit: contain;
-}
 
 .config-batch {
   display: grid;
@@ -861,24 +787,7 @@ button[role='switch'] {
 .quick-actions button {
   justify-content: flex-start;
 }
-.preview-jump {
-  display: none;
-}
 @media (max-width: 640px) {
-  .preview-jump {
-    display: inline-flex;
-  }
-  .command-save {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .command-save label {
-    grid-column: 1/-1;
-    grid-row: 1;
-    display: flex;
-    align-items: center;
-    gap: 8px;
-  }
   .sampling small {
     width: 100%;
   }
@@ -894,9 +803,6 @@ button[role='switch'] {
   }
 }
 
-.large p {
-  overflow-wrap: anywhere;
-}
 @media (max-width: 640px) {
   [data-slot='item'] .event-actions {
     justify-content: space-between;

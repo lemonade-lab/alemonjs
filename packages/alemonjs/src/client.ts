@@ -1,3 +1,4 @@
+import { drainHttpServers } from './common/http-drain.js';
 import { logger, shutdownLogger } from './common/logger.js';
 
 let runtimeModulePromise: Promise<typeof import('./application/runtime/client-runtime.js')> | null = null;
@@ -23,7 +24,7 @@ const normalizeError = (error: unknown) => {
   };
 };
 
-const loadRuntimeModule = async () => {
+const loadRuntimeModule = () => {
   runtimeModulePromise ??= import('./application/runtime/client-runtime.js');
 
   return runtimeModulePromise;
@@ -35,10 +36,13 @@ const shutdown = async (reason: string) => {
   }
 
   stopping = true;
+  const drain = drainHttpServers();
+
+  if (drain !== undefined) { await drain; }
   logger.info?.(`[client-bootstrap][${reason}] 收到信号，正在关闭...`);
 
   try {
-    const runtimeModule = runtimeModulePromise ? await runtimeModulePromise : null;
+    const runtimeModule = runtimeModulePromise !== null ? await runtimeModulePromise : null;
 
     if (runtimeModule?.disposeClientRuntime) {
       await runtimeModule.disposeClientRuntime();
@@ -48,7 +52,7 @@ const shutdown = async (reason: string) => {
   }
 
   await shutdownLogger();
-  process.exit(0);
+  process.exit(process.exitCode ?? 0);
 };
 
 const startRuntime = async () => {

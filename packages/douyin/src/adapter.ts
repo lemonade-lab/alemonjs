@@ -368,12 +368,14 @@ export class DouyinAdapter {
       return;
     }
     for (const row of rows) {
+      const known = this.addresses.get(bot + ':group:' + row.groupId);
+      const groupId = known?.conversationId || row.groupId;
       this.emit(
         FormatEvent.create(request.type === 'friend.request' ? 'private.friend.add' : 'private.guild.add')
           .addPlatform({ Platform: platform, BotId: bot, value: { flag: row.flag, groupId: row.groupId }, IsPrivate: true })
           .addUser(this.user(row.uid))
           .addMessage({ MessageId: row.flag })
-          .add({ flag: row.flag, subType: 'add', groupId: row.groupId, comment: row.content }).value
+          .add({ flag: row.flag, subType: 'add', groupId, comment: row.content }).value
       );
     }
   }

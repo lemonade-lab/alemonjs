@@ -6,6 +6,8 @@ import { Expose } from '../../application/expose';
 import type KoaRouter from 'koa-router';
 import type { ContextConfiguration } from '../../application/context';
 
+type ApiRegistration = ReturnType<typeof import('../../application/api-router/index.js').createApiRouter>['apiRouter'];
+
 /**
  * 当前事件
  * return true → 继续执行下一个 handler
@@ -122,13 +124,19 @@ export type childrenCallbackRes =
       consoleVariables?: Record<string, import('../console.js').ConsoleVariable>;
       /** Explicitly opt in to console automation. */
       consoleActions?: Record<string, import('../workflow.js').WorkflowAction>;
+      /** File conventions are bound to the actual application name at mount. */
+      fileRouter?: (appName: string) => import('../cycle/index.js').FileRouterStore;
       response?: ReturnType<DefineResponseFunc>;
       middleware?: ReturnType<defineMiddlewareFunc>;
       // 完整的路由机制。
       responseRouter?: ReturnType<DefineRouterFunc>;
       middlewareRouter?: ReturnType<DefineRouterFunc>;
+      /** HTTP 文件路由独立于消息文件路由。 */
+      apiRouter?: Omit<ApiRegistration, 'clearCache'> & Partial<Pick<ApiRegistration, 'clearCache'>>;
       /** 直接注册 Koa Router */
       koaRouter?: KoaRouter | KoaRouter[];
+      /** Sidebar title for the app's same-origin Web panel. */
+      panelTitle?: string;
       /** expose 协议通信实例 */
       expose?: Expose;
       /** 在 responseRouter 前运行的活跃上下文定义。 */

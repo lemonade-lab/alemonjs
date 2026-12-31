@@ -136,6 +136,11 @@ export const useChannel = <T extends EventKeys>(event?: Events[T] | ActionContex
   };
 
   const channel = {
+    createText(params: { guildId: string; name: string }) {
+      if (valueEvent.Platform !== 'discord' && valueEvent.Platform !== 'kook')
+        return Promise.resolve(createResult(ResultCode.Warn, '不支持创建文字频道', null));
+      return create({ ...params, type: valueEvent.Platform === 'discord' ? '0' : '1' });
+    },
     info,
     list,
     create,

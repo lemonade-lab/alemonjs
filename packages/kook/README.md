@@ -1,29 +1,23 @@
-# [https://alemonjs.com/](https://alemonjs.com/)
+# @alemonjs/kook
 
-[平台 https://developer.kookapp.cn/doc/](https://developer.kookapp.cn/doc/)
-
-[文档 https://core.telegram.org/bots](https://core.telegram.org/bots)
-
-## USE
-
-- kook
+按 [KOOK 开发文档](https://developer.kookapp.cn/doc/) 创建机器人并获取令牌。
 
 ```sh
 yarn add @alemonjs/kook
 ```
 
-- alemon.config.yaml
+将以下配置合入 `alemon.config.yaml`，替换示例值并移除不用的选项。请勿提交令牌。
 
-```sh
+```yaml
 kook:
   # 令牌
   token: ''
   # 使用 user_key
   master_key:
-     - 'xxx'
+    - 'xxx'
   # 使用 user_id
   master_id:
-     - 'yyy'
+    - 'yyy'
   # 隐藏不支持的消息类型（可选，默认: false）
   # 1：一级隐藏，不可读占位符（[视频]、[音频]、[图片]、[附件]等）被置空，可读内容保留
   # 2：二级隐藏，按钮仅显示指令数据（如 /挑战），链接仅显示 URL

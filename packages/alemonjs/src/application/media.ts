@@ -91,7 +91,14 @@ export const hasStructuredMedia = (items: any[]): boolean =>
   );
 
 // Legacy URL and Buffer nodes can also form unsupported combinations.
-export const needsMediaPreparation = (items: DataEnums[], platform?: string) => hasStructuredMedia(items) || needsPlan(items, platform);
+export const needsMediaPreparation = (items: DataEnums[], platform?: string) =>
+  hasStructuredMedia(items) ||
+  needsPlan(items, platform) ||
+  (platform === 'qq-bot' && items.some(item => item.type === 'Markdown' && hasImageNode(item.value)));
+
+function hasImageNode(items: ReadonlyArray<{ type: string; value?: unknown }>): boolean {
+  return items.some(item => item.type === 'MD.image' || (item.type === 'MD.blockquote' && Array.isArray(item.value) && hasImageNode(item.value)));
+}
 
 function validateImages(snapshot: DataEnums[], context: ActionContext, target?: ActionTarget) {
   // Validate every ownership boundary before initiating any remote upload.
@@ -335,13 +342,32 @@ export async function keyboardRecovery(
 
 // The application sees the final plan even when the adapter runs remotely.
 // Keep one aggregate per active account, never the message or its recipients.
-const deliveries = new Map<string, { attempts: number; delivered: number; degraded: number; failed: number }>();
+const newDelivery = () => ({
+  attempts: 0,
+  delivered: 0,
+  degraded: 0,
+  failed: 0,
+  imageTransferFailed: 0,
+  imageTransferRecovered: 0,
+  expiredResourceRecovered: 0
+});
+const deliveries = new Map<string, ReturnType<typeof newDelivery>>();
 function deliveryKey(context: ActionContext) {
   return JSON.stringify([context.Platform, context.BotId]);
 }
 export function deliveryStats(context: ActionContext) {
-  const counts = deliveries.get(deliveryKey(context)) ?? { attempts: 0, delivered: 0, degraded: 0, failed: 0 };
+  const counts = deliveries.get(deliveryKey(context)) ?? newDelivery();
   return { ...counts, degradedRate: counts.delivered ? counts.degraded / counts.delivered : 0 };
+}
+
+function containsReference(items: ReadonlyArray<{ type: string; value?: unknown; media?: MediaImage }>): boolean {
+  return items.some(
+    i =>
+      i.media?.kind === 'media-resource' ||
+      i.type === 'MarkdownOriginal' ||
+      (typeof i.value === 'string' && i.value.includes('qqbot-media://')) ||
+      (['Markdown', 'MD.blockquote'].includes(i.type) && Array.isArray(i.value) && containsReference(i.value))
+  );
 }
 
 export function deliverMedia(
@@ -353,20 +379,42 @@ export function deliverMedia(
 ) {
   return runMediaSend(async scope => {
     const key = deliveryKey({ ...context, BotId: target?.BotId ?? context.BotId });
-    const counts = deliveries.get(key) ?? { attempts: 0, delivered: 0, degraded: 0, failed: 0 };
+    const counts = deliveries.get(key) ?? newDelivery();
     if (!deliveries.has(key) && deliveries.size >= 256) deliveries.delete(deliveries.keys().next().value);
     deliveries.set(key, counts);
     counts.attempts++;
     try {
-      let prepared = await prepareMessageMedia(items, context, target, strategy, scope);
+      // Keep the original input, never retry a prepared temporary reference.
+      const original = context.Platform === 'qq-bot' ? cloneDeep(items) : items;
+      let prepared = await prepareMessageMedia(original, context, target, strategy, scope);
       let result = await submitMedia(prepared, submit);
-      const retry = await keyboardRecovery(result, prepared, context, target, strategy, scope);
+      const failure = (result[0] as { media?: { stage?: string; reason?: string; rejectedBeforeDelivery?: boolean } })?.media;
+      const transfer = failure?.reason === 'MEDIA_TRANSFER_FAILED';
+      if (transfer) counts.imageTransferFailed++;
+      const recoverImageSend =
+        context.Platform === 'qq-bot' &&
+        result.length === 1 &&
+        result[0].code === ResultCode.Fail &&
+        failure?.stage === 'send' &&
+        failure.rejectedBeforeDelivery === true &&
+        (transfer || failure.reason === 'MEDIA_EXPIRED') &&
+        !result[0].data &&
+        prepared.format.some(i => i.type === 'Markdown' && hasImageNode(i.value)) &&
+        !prepared.delivery?.degraded &&
+        !containsReference(original);
+      const retry = recoverImageSend
+        ? await prepareMessageMedia(original, context, target, strategy, scope)
+        : await keyboardRecovery(result, prepared, context, target, strategy, scope);
       if (retry) {
         prepared = retry;
         result = await submitMedia(retry, submit);
       }
       if (result?.some(r => r.code === ResultCode.Ok)) {
         counts.delivered++;
+        if (recoverImageSend) {
+          if (transfer) counts.imageTransferRecovered++;
+          else counts.expiredResourceRecovered++;
+        }
         if (prepared.delivery?.degraded) counts.degraded++;
       } else counts.failed++;
       return { prepared, result };

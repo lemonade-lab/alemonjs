@@ -1,3 +1,4 @@
+import { handleRequest } from './requests';
 import type { DataEnums, MessageMediaItem, User } from 'alemonjs';
 import { cbpPlatform, createResult, definePlatform, FormatEvent, logger, ResultCode } from 'alemonjs';
 import { platform, getMilkyConfig, getMaster, validateMilkyConfig } from './config';
@@ -645,6 +646,16 @@ const main = () => {
   };
 
   const onactions = async (data, consume) => {
+    const ids = [data.payload?.BotId, data.payload?.event?.BotId, data.payload?.target?.BotId, data.payload?.params?.target?.BotId]
+      .filter(id => id != null && id !== '').map(String);
+    const botId = ids[0];
+    if (data.action !== 'connection.status' && botId != null && botId !== '') {
+      const status = client.getConnectionStatus();
+      if (status.state !== 'ready' || String(botId) !== status.selfId ||
+          ids.some(id => id !== botId)) {
+        return consume([createResult(ResultCode.FailParams, 'Milky 目标账号与连接不匹配', null)]);
+      }
+    }
     switch (data.action) {
       case 'me.info': {
         const res = await client.getLoginInfo();
@@ -990,50 +1001,10 @@ const main = () => {
 
       // ─── 请求处理 ───
 
-      case 'request.friend': {
-        const params = data.payload.params;
-        const res = await (params.approve
-          ? client.acceptFriendRequest({
-              initiator_uid: params.flag,
-              is_filtered: params.is_filtered ?? false
-            })
-          : client.rejectFriendRequest({
-              initiator_uid: params.flag,
-              is_filtered: params.is_filtered ?? false,
-              reason: params.reason
-            })
-        )
-          .then(r => createResult(ResultCode.Ok, data.action, r))
-          .catch(err => createResult(ResultCode.Fail, data.action, err));
-
-        return consume([res]);
-      }
-
-      case 'request.guild': {
-        const params = data.payload.params;
-        const raw = data.payload.event?.value ?? data.payload.event;
-        const notificationType = params.subType === 'invite' ? 'invited_join_request' : 'join_request';
-        const groupId = params.guildId ?? params.group_id ?? raw?.data?.group_id ?? 0;
-        const res = await (params.approve
-          ? client.acceptGroupRequest({
-              notification_seq: Number(params.flag),
-              notification_type: notificationType,
-              group_id: Number(groupId),
-              is_filtered: params.is_filtered ?? false
-            })
-          : client.rejectGroupRequest({
-              notification_seq: Number(params.flag),
-              notification_type: notificationType,
-              group_id: Number(groupId),
-              is_filtered: params.is_filtered ?? false,
-              reason: params.reason
-            })
-        )
-          .then(r => createResult(ResultCode.Ok, data.action, r))
-          .catch(err => createResult(ResultCode.Fail, data.action, err));
-
-        return consume([res]);
-      }
+      case 'request.friend':
+      case 'request.guild.invitation':
+      case 'request.guild':
+        return consume([await handleRequest(client, data.action, data.payload.params, data.payload.event)]);
 
       // ─── 用户信息 ───
 

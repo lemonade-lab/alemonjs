@@ -1,8 +1,12 @@
-import { withoutMediaEvent } from '../../common/media-event.js';
+import {recordReply} from './console/account-health.js';
+import { setLogTrace } from '../../common/recent-logs.js';
+import { currentTraceId, endTrace, traceStep } from './console/traces.js';
+import { borrowEventMounts, withEventMounts, withoutEventMounts } from './event-mounts.js';
+import { borrowMediaEvent, withoutMediaEvent } from '../../common/media-event.js';
 import { countMessage, countSent } from './console/metrics.js';
 import { currentAppContext, withAppContext } from './app-context.js';
 import { runtimeExecution, trackRuntimeTask } from '../../common/runtime-scope.js';
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { ImportContext } from '../../common/import-context.js';
 import { performance } from 'node:perf_hooks';
 import { getConfigValue } from '../../common/config.js';
 import { ResultCode } from '../../common/variable.js';
@@ -26,10 +30,14 @@ type EventContext<T extends EventKeys = EventKeys> = {
   phase?: EventErrorPhase;
 };
 
-const eventStore = new AsyncLocalStorage<EventContext>();
+const eventStore = new ImportContext<EventContext>();
+setLogTrace(() => currentTraceId(eventStore.getStore()?.event));
+
+export const borrowImportContext = <R>(run: () => R): R =>
+  runtimeExecution.borrow(() => borrowMediaEvent(() => borrowEventMounts(() => eventStore.borrow(run))));
 
 /** Internal background boundary: never carry a message, next callback or event trace. */
-export const withoutEventContext = <R>(runner: () => R): R => withoutMediaEvent(() => eventStore.run(undefined, runner));
+export const withoutEventContext = <R>(runner: () => R): R => withoutMediaEvent(() => withoutEventMounts(() => eventStore.run(undefined, runner)));
 
 const shouldShowLog = <T extends EventKeys>(event: Events[T]) => {
   const value = getConfigValue() ?? {};
@@ -111,6 +119,8 @@ const createEventTrace = <T extends EventKeys>(select: T): EventTrace<T> => {
       }
 
       if (select === 'message.create' || select === 'private.message.create') {
+        recordReply(event);
+        endTrace(event, reason);
         countMessage(duration, reason === 'error');
       }
       if (shouldShowLog(event)) {
@@ -155,8 +165,7 @@ export const withEventContext = <T extends EventKeys, R>(
 ): R => {
   const current = eventStore.getStore();
 
-  return withAppContext(options?.appName ?? current?.appName, () =>
-    eventStore.run(
+  return withAppContext(options?.appName ?? current?.appName, () => eventStore.run(
       {
         event,
         next,
@@ -181,7 +190,7 @@ export const withProcessorTrace = <T extends EventKeys, R>(select: T, event: Eve
       next: current?.next,
       trace: current?.trace ?? createEventTrace(select)
     },
-    runner
+    () => withEventMounts(runner, current?.event !== event)
   );
 };
 
@@ -251,6 +260,7 @@ export const markEventSendAttempt = <T extends EventKeys>(event?: Events[T]) => 
     return;
   }
 
+  traceStep(target, '尝试发送');
   setSendAttempted(target);
 };
 
@@ -265,6 +275,7 @@ export const markEventSendSuccess = <T extends EventKeys>(event?: Events[T]) => 
   }
 
   setSendAttempted(target);
+  traceStep(target, '发送成功回执');
   countSent();
   setSendSucceeded(target);
   setLastSendError(target, null);
@@ -281,6 +292,7 @@ export const markEventSendFailure = <T extends EventKeys>(error: unknown, event?
   }
 
   setSendAttempted(target);
+  traceStep(target, '发送失败回执');
   setLastSendError(target, error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown send error');
 };
 

@@ -1,5 +1,4 @@
 import { Slider } from '@/components/ui/slider';
-import { Item, ItemContent } from '@/components/ui/item';
 import { lazy, Suspense } from 'preact/compat';
 import { Collapsible } from '@/components/ui/collapsible';
 import { Alert } from '@/components/ui/alert';
@@ -7,8 +6,6 @@ import { Chart, sampleGapMs } from '@/components/ui/chart';
 import { Progress } from '@/components/ui/progress';
 import { ToggleGroup } from '@/components/ui/toggle-group';
 import type { PluginMetrics } from './PluginTable';
-import { Badge } from '@/components/ui/badge';
-import { Empty } from '@/components/ui/empty';
 import { Loading } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
@@ -17,6 +14,7 @@ import { admin } from '../api/console';
 import { useConsole } from './shared';
 import { useVisiblePoll } from './useVisiblePoll';
 // The overview shares this module but never uses the table or its form controls.
+const Connections = lazy(() => import('./Connections'));
 const PluginTable = lazy(() => import('./PluginTable'));
 type Point = { messages: number; time: number; cpu: number; rss: number; heap: number; capacity: number; lag: number };
 type Data = {
@@ -42,19 +40,9 @@ export default function Performance({ compact = false, range, chooseRange }: { c
   const [hover, preview] = useState<number>();
   const [cursor, inspect] = useState<number>();
 
-  const [connectionError, connectionFailed] = useState('');
   const { token } = useConsole();
   const [data, set] = useState<Data>();
   const [error, fail] = useState('');
-  const [bots, setBots] = useState<{ Platform: string; BotId: string; state: string; reconnects?: number }[]>([]);
-  async function connections() {
-    try {
-      connectionFailed('');
-      setBots(await admin<typeof bots>(token, 'social', '', { op: 'bots', refresh: true }));
-    } catch (e) {
-      connectionFailed(String(e));
-    }
-  }
   async function refresh() {
     try {
       set(await admin<Data>(token, 'metrics', '', {}));
@@ -65,7 +53,6 @@ export default function Performance({ compact = false, range, chooseRange }: { c
   }
   useEffect(() => {
     void refresh();
-    if (!compact) void connections();
   }, []);
   useVisiblePoll(true, 5000, refresh);
   if (!data) return error ? <Alert variant='warning'>{error}</Alert> : <Loading>正在读取性能数据…</Loading>;
@@ -180,27 +167,9 @@ export default function Performance({ compact = false, range, chooseRange }: { c
         </div>
         <p>事件循环额外延迟 P99 {p.lag} ms　单核满载为 100%，最多保留一小时。</p>
       </Card>
-      <Card>
-        <div className='row'>
-          <h2>平台连接</h2>
-          <Button onClick={connections}>刷新连接</Button>
-        </div>
-        {connectionError && <Alert variant='warning'>{connectionError}</Alert>}
-        {!connectionError && !bots.length && <Empty>尚未收到账号状态</Empty>}
-        {bots.map(b => (
-          <Item key={b.Platform + '-' + b.BotId}>
-            <ItemContent>
-              <b>
-                {b.Platform} · {b.BotId}
-              </b>
-            </ItemContent>
-            <Badge variant={b.state === 'ready' ? 'success' : 'secondary'}>
-              {b.state === 'observed' ? '已收到事件' : b.state === 'ready' ? '在线' : b.state}
-              {b.reconnects !== undefined ? ' · 重连 ' + b.reconnects + ' 次' : ''}
-            </Badge>
-          </Item>
-        ))}
-      </Card>
+      <Suspense fallback={<Loading>正在读取平台连接…</Loading>}>
+        <Connections />
+      </Suspense>
       <Card>
         <h2>本分钟消息</h2>
         <p>

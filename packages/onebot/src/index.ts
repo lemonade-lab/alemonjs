@@ -762,51 +762,6 @@ const main = () => {
     return message;
   };
 
-  const uploadV12File = async (value: any, name?: string) => {
-    let params: Record<string, any>;
-    if (Buffer.isBuffer(value)) {
-      params = { type: 'data', data: value.toString('base64'), name };
-    } else {
-      const input = String(value ?? '');
-      if (/^https?:\/\//.test(input)) params = { type: 'url', url: input, name };
-      else if (input.startsWith('file://')) params = { type: 'path', path: input.slice(7), name };
-      else if (input.startsWith('base64://') || input.startsWith('buffer://')) params = { type: 'data', data: input.slice(input.indexOf('://') + 3), name };
-      else params = { type: 'data', data: input, name };
-    }
-    const result = await client.sendV12Action('upload_file', params);
-    const fileId = result?.file_id ?? result?.id;
-    if (!fileId) throw new Error('[OneBot] upload_file 未返回 file_id');
-    return String(fileId);
-  };
-
-  const DataToV12Message = async (val: DataEnums[] = []) => {
-    const message = await Promise.all(
-      val.map(async item => {
-        if (item.type === 'Text') return { type: 'text', data: { text: String(item.value ?? '') } };
-        if (item.type === 'Mention') {
-          if (item.value === 'everyone' || item.value === 'all' || item.value === '') return { type: 'mention_all', data: {} };
-          return { type: 'mention', data: { user_id: String(item.value) } };
-        }
-        const mediaTypes: Record<string, string> = {
-          Image: 'image',
-          ImageFile: 'image',
-          ImageURL: 'image',
-          Audio: 'voice',
-          Video: 'video',
-          Attachment: 'file'
-        };
-        const segmentType = mediaTypes[item.type];
-        if (segmentType) {
-          const name = (item as any).options?.filename;
-          return { type: segmentType, data: { file_id: await uploadV12File(item.value, name) } };
-        }
-        const text = dataEnumToText(item, getOneBotConfig().hideUnsupported)?.trim();
-        return { type: 'text', data: { text: text ?? '' } };
-      })
-    );
-    return message;
-  };
-
   /**
    *
    * @param ChannelId
@@ -818,7 +773,13 @@ const main = () => {
       return [];
     }
     try {
-      const message = client.isV12 ? await DataToV12Message(val) : await DataToMessage(val);
+      if (client.isV12) {
+        const result = await client.sendV12Message('group', ChannelId, val, item => dataEnumToText(item, getOneBotConfig().hideUnsupported), self);
+        return [createResult(ResultCode.Ok, 'client.groupOpenMessages', result)];
+      }
+      const socket = client.__ws;
+      const message = await DataToMessage(val);
+      if (client.__ws !== socket) throw Error('[OneBot] 消息准备期间连接已更换');
       const effectiveMessage = message.filter(m => !(m.type === 'text' && !m.data?.text));
 
       if (effectiveMessage.length <= 0) {
@@ -829,9 +790,7 @@ const main = () => {
         return [];
       }
 
-      const res = client.isV12
-        ? await client.sendV12Action('send_message', { detail_type: 'group', group_id: ChannelId, message: effectiveMessage }, self)
-        : await client.sendGroupMessage({ group_id: ChannelId, message: effectiveMessage });
+      const res = await client.sendGroupMessage({ group_id: ChannelId, message: effectiveMessage });
 
       return [createResult(ResultCode.Ok, 'client.groupOpenMessages', res)];
     } catch (error) {
@@ -850,7 +809,13 @@ const main = () => {
       return [];
     }
     try {
-      const message = client.isV12 ? await DataToV12Message(val) : await DataToMessage(val);
+      if (client.isV12) {
+        const result = await client.sendV12Message('private', UserId, val, item => dataEnumToText(item, getOneBotConfig().hideUnsupported), self);
+        return [createResult(ResultCode.Ok, 'client.groupOpenMessages', result)];
+      }
+      const socket = client.__ws;
+      const message = await DataToMessage(val);
+      if (client.__ws !== socket) throw Error('[OneBot] 消息准备期间连接已更换');
       const effectiveMessage = message.filter(m => !(m.type === 'text' && !m.data?.text));
 
       if (effectiveMessage.length <= 0) {
@@ -861,9 +826,7 @@ const main = () => {
         return [];
       }
 
-      const res = client.isV12
-        ? await client.sendV12Action('send_message', { detail_type: 'private', user_id: UserId, message: effectiveMessage }, self)
-        : await client.sendPrivateMessage({ user_id: UserId, message: effectiveMessage });
+      const res = await client.sendPrivateMessage({ user_id: UserId, message: effectiveMessage });
 
       return [createResult(ResultCode.Ok, 'client.groupOpenMessages', res)];
     } catch (error) {
@@ -899,7 +862,8 @@ const main = () => {
         const self =
           typeof BotId === 'string' && BotId.includes(':')
             ? (() => {
-                const [platform, user_id] = BotId.split(':', 2);
+                const platform = BotId.slice(0, BotId.indexOf(':'));
+                const user_id = BotId.slice(platform.length + 1);
                 return { platform, user_id };
               })()
             : undefined;
@@ -948,8 +912,8 @@ const main = () => {
 
         return new Promise<User[]>(resolve => resolve([]));
       },
-      delete(messageId: string) {
-        if (client.isV12) return client.deleteV12Message(messageId);
+      delete(messageId: string, self?: { platform: string; user_id: string }) {
+        if (client.isV12) return client.deleteV12Message(messageId, self);
         return client.deleteMsg({ message_id: String(messageId) });
       },
       file: {
@@ -964,15 +928,44 @@ const main = () => {
   };
 
   const onactions = async (data, consume) => {
+    const ids = [data.payload?.BotId, data.payload?.event?.BotId, data.payload?.target?.BotId, data.payload?.params?.target?.BotId]
+      .filter(id => id != null && id !== '').map(String);
+    const botId = ids[0];
+    const split = typeof botId === 'string' ? botId.indexOf(':') : -1;
+    if (data.action !== 'connection.status' && botId != null && botId !== '') {
+      const valid = client.isV12 ? split > 0 && split < botId.length - 1 : String(botId) === BotMe.id;
+      if (!valid || ids.some(id => id !== botId)) {
+        return consume([createResult(ResultCode.FailParams, 'OneBot 目标账号与连接不匹配', null)]);
+      }
+    }
+    const self = client.isV12 && split > 0 ? { platform: botId.slice(0, split), user_id: botId.slice(split + 1) } : undefined;
+    if (
+      client.isV12 &&
+      [
+        'member.ban', 'member.unban', 'member.kick', 'guild.mute', 'guild.leave', 'member.mute', 'member.admin', 'member.card',
+        'member.title', 'request.guild', 'request.friend', 'message.pin', 'message.unpin', 'file.send.channel', 'file.send.user',
+        'message.forward.channel', 'message.forward.user'
+      ].includes(data.action)
+    ) {
+      return consume([createResult(ResultCode.Warn, 'OneBot 12 未接入此管理动作', null)]);
+    }
     switch (data.action) {
+      case 'guild.capabilities': {
+        const rename = await client.supportsGroupRename(self).catch(() => false);
+        return consume([createResult(ResultCode.Ok, data.action, { rename })]);
+      }
       case 'connection.status': {
         const status = client.getConnectionStatus();
-        const bots = status.bots.map(bot => ({ BotId: bot.id, state: bot.online ? 'ready' : 'offline' }));
-        if (!bots.length && BotMe.id) bots.push({ BotId: String(BotMe.id), state: status.state });
+        const bots = status.bots.map(bot => ({
+          BotId: bot.id,
+          state: status.state === 'ready' && bot.online ? 'ready' : 'offline',
+          canRouteByBotId: client.isV12
+        }));
+        if (!client.isV12 && !bots.length && BotMe.id) bots.push({ BotId: String(BotMe.id), state: status.state, canRouteByBotId: false });
         return consume([createResult(ResultCode.Ok, data.action, { Platform: platform, state: status.state, bots })]);
       }
       case 'me.info': {
-        const res = await (client.isV12 ? client.getSelfInfo() : client.getLoginInfo());
+        const res = await (client.isV12 ? client.getSelfInfo(self) : client.getLoginInfo());
         const UserId = String(res?.user_id);
         const [isMaster, UserKey] = getMaster(UserId);
         const user: User = {
@@ -989,21 +982,21 @@ const main = () => {
       case 'message.send': {
         const event = data.payload.event;
         const paramFormat = data.payload.params.format;
-        const res = await api.use.send(event, paramFormat);
+        const res = await api.use.send(botId ? { ...event, BotId: botId } : event, paramFormat);
 
         return consume(res);
       }
       case 'message.send.channel': {
         const ChannelId = data.payload.ChannelId;
         const val = data.payload.params.format;
-        const res = await api.active.send.channel(ChannelId, val);
+        const res = await sendGroup(String(ChannelId), val, self);
 
         return consume(res);
       }
       case 'message.send.user': {
         const UserId = data.payload.UserId;
         const val = data.payload.params.format;
-        const res = await api.active.send.user(UserId, val);
+        const res = await sendPrivate(String(UserId), val, self);
 
         return consume(res);
       }
@@ -1015,7 +1008,7 @@ const main = () => {
       }
       case 'message.delete': {
         const res = await api.use
-          .delete(data.payload.MessageId)
+          .delete(data.payload.MessageId, self)
           .then(res => createResult(ResultCode.Ok, data.action, res))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -1088,7 +1081,7 @@ const main = () => {
         const guildId = data.payload.params?.guildId ?? data.payload.GuildId;
         const userId = data.payload.params?.userId ?? data.payload.UserId;
         const res = await (client.isV12
-          ? client.getV12GroupMemberInfo(String(guildId), String(userId))
+          ? client.getV12GroupMemberInfo(String(guildId), String(userId), self)
           : client.getGroupMemberInfo({ group_id: String(guildId), user_id: String(userId) })
         )
           .then(r => createResult(ResultCode.Ok, data.action, r))
@@ -1098,7 +1091,7 @@ const main = () => {
       }
       case 'member.list': {
         const guildId = data.payload.GuildId;
-        const res = await (client.isV12 ? client.getV12GroupMemberList(String(guildId)) : client.getGroupMemberList({ group_id: String(guildId) }))
+        const res = await (client.isV12 ? client.getV12GroupMemberList(String(guildId), self) : client.getGroupMemberList({ group_id: String(guildId) }))
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -1138,14 +1131,14 @@ const main = () => {
       // ─── 服务器/群 ───
       case 'guild.info': {
         const guildId = data.payload.GuildId;
-        const res = await (client.isV12 ? client.getV12GroupInfo(String(guildId)) : client.getGroupInfo({ group_id: String(guildId) }))
+        const res = await (client.isV12 ? client.getV12GroupInfo(String(guildId), self) : client.getGroupInfo({ group_id: String(guildId) }))
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
         return consume([res]);
       }
       case 'guild.list': {
-        const res = await (client.isV12 ? client.getV12GroupList() : client.getGroupList())
+        const res = await (client.isV12 ? client.getV12GroupList(self) : client.getGroupList())
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -1153,14 +1146,14 @@ const main = () => {
       }
       // ─── me ───
       case 'me.friends': {
-        const res = await (client.isV12 ? client.getV12FriendList() : client.getFriendList())
+        const res = await (client.isV12 ? client.getV12FriendList(self) : client.getFriendList())
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
         return consume([res]);
       }
       case 'me.guilds': {
-        const res = await (client.isV12 ? client.getV12GroupList() : client.getGroupList())
+        const res = await (client.isV12 ? client.getV12GroupList(self) : client.getGroupList())
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -1169,7 +1162,7 @@ const main = () => {
       // ─── 消息获取 ───
       case 'message.get': {
         const messageId = data.payload.MessageId;
-        const res = await (client.isV12 ? client.getV12Message(String(messageId)) : client.getMsg({ message_id: String(messageId) }))
+        const res = await (client.isV12 ? client.getV12Message(String(messageId), self) : client.getMsg({ message_id: String(messageId) }))
           .then(r => createResult(ResultCode.Ok, data.action, r?.data ?? r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -1179,8 +1172,10 @@ const main = () => {
       case 'guild.update': {
         const guildId = data.payload.GuildId;
         const name = data.payload.params?.name;
-        const res = await client
-          .setGroupName({ group_id: String(guildId), group_name: name ?? '' })
+        const res = await (client.isV12
+          ? client.renameV12Group(String(guildId), name, self)
+          : client.setGroupName({ group_id: String(guildId), group_name: name ?? '' })
+        )
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -1274,7 +1269,7 @@ const main = () => {
       // ─── 用户信息 ───
       case 'user.info': {
         const userId = data.payload.UserId;
-        const res = await (client.isV12 ? client.getUserInfo(String(userId)) : client.getStrangerInfo({ user_id: String(userId) }))
+        const res = await (client.isV12 ? client.getUserInfo(String(userId), self) : client.getStrangerInfo({ user_id: String(userId) }))
           .then(r => createResult(ResultCode.Ok, data.action, r?.data ?? r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -1284,8 +1279,7 @@ const main = () => {
       case 'member.search': {
         const guildId = data.payload.GuildId;
         const keyword = data.payload.params?.keyword ?? '';
-        const res = await client
-          .getGroupMemberList({ group_id: String(guildId) })
+        const res = await (client.isV12 ? client.getV12GroupMemberList(String(guildId), self) : client.getGroupMemberList({ group_id: String(guildId) }))
           .then(r => {
             const list = r?.data ?? r;
             const filtered = Array.isArray(list) ? list.filter((m: any) => (m.card ?? '').includes(keyword) || (m.nickname ?? '').includes(keyword)) : [];
@@ -1302,7 +1296,9 @@ const main = () => {
     }
   };
 
-  cbp.onactions((data, consume) => void onactions(data, consume));
+  cbp.onactions((data, consume) => {
+    void onactions(data, consume).catch(() => consume([createResult(ResultCode.Fail, 'OneBot 账号不可用或请求失败', null)]));
+  });
 
   const onapis = async (data, consume) => {
     const key = data.payload?.key;

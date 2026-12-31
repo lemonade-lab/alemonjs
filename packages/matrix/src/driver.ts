@@ -51,6 +51,11 @@ export function createDriver(ctx: Context, SDK: any = matrix) {
     });
   });
   const actions = {
+    'social.directory': async ({ params: { kind } }: any) => {
+      if (kind !== 'groups') throw Error('Expected groups');
+      const r = await client.getJoinedRooms();
+      return { items: (Array.isArray(r) ? r : r.joined_rooms).map((id: string) => ({ id, name: id })) };
+    },
     ...sendActions(
       async (t, f, p) => {
         if (t.private && t.scope !== 'direct') {

@@ -1,21 +1,23 @@
-import { social } from './social.js';
+import { safeMode } from '../health.js';
+import { readOperations, writeOperations } from './operations.js';
+import { policies as operationRules } from './operations-policy.js';
+import { backup } from './backups.js';
+import { offlineRun, offlineStatus } from './offline.js';
+import { traces } from './traces.js';
+import { recentLogs } from '../../../common/recent-logs.js';
+import { connectionSnapshot, reconnectAccount } from './connections.js';
 import { catalogItems, details } from './catalog.js';
 import { packageStatus, manage } from './packages.js';
 import { installed } from '../load-modules/managed.js';
 import { metrics } from './metrics.js';
-import { eventNames, eventReplies, saveEventReply } from './event-replies.js';
-import { authenticate, requireAdmin } from './auth.js';
-import { capabilities, flows, saveFlows } from './workflow-store.js';
-import { avatarSource } from './avatar.js';
-import { previewFlow, recentFlows, runHook, cancelPending } from './workflow.js';
-import { policies, setPolicy } from './permission.js';
-import { variableList } from './variables.js';
-import { validateCanvas } from './storage.js';
-import { randomBytes, timingSafeEqual } from 'node:crypto';
-import { readFileSync, rmSync, existsSync, readdirSync, createReadStream, appendFileSync, mkdirSync } from 'node:fs';
+import { appsCookie, appsSession, authenticate, requireAdmin } from './auth.js';
+import { flows, hookFile } from './workflow-store.js';
+import { runHook } from './workflow.js';
+import { timingSafeEqual } from 'node:crypto';
+import { readFileSync, existsSync, appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type KoaRouter from 'koa-router';
-import { loadAppPackage, unloadAppPackage, reloadAppPackage, refreshAppPackageOrder } from '../load-modules/loadChild.js';
+import { DisposalPendingError, loadAppPackage, unloadAppPackage, reloadAppPackage, refreshAppPackageOrder } from '../load-modules/loadChild.js';
 import { getConfig } from '../../../common/config.js';
 import { logger } from '../../../common/logger.js';
 import { getRuntimeApp, listRuntimeApps } from '../store.js';
@@ -33,9 +35,7 @@ import {
   settings,
   pluginFields
 } from './settings.js';
-import { atomic, assetFile, assetPattern, check, ConsoleError, content, hash, home, saveRules, upload } from './storage.js';
-import { catalog } from './replies.js';
-import { exportRules, planImport, commitImport } from './rule-transfer.js';
+import { check, ConsoleError, hash, home } from './storage.js';
 type Context = KoaRouter.RouterContext;
 async function body(ctx: Context, limit: number) {
   const chunks: Buffer[] = [];
@@ -50,25 +50,9 @@ async function body(ctx: Context, limit: number) {
 
   return Buffer.concat(chunks);
 }
-const hookFile = (id: string) => join(home(), 'hooks', hash(id));
-
 function state() {
   const config = settings();
-  const { rules } = content(true);
-  const responses = [...eventReplies(true).values()];
-  const dir = join(home(), 'assets');
-  const permissions = policies(true);
-  let workflowError = '';
-  const workflows = (() => {
-    try {
-      return flows(true);
-    } catch {
-      workflowError = 'workflows.json 无法读取，任务已暂停。请检查文件后刷新。';
-
-      return [];
-    }
-  })();
-  const revision = hash(JSON.stringify([config.raw, rules, permissions, workflows, responses, installed()]));
+  const revision = hash(JSON.stringify([config.raw, installed(), operationRules()]));
   const apps = config.apps.map(({ name, order, enabled, command, channelMentionOnly }) => ({
     name,
     order,
@@ -83,56 +67,31 @@ function state() {
     config,
     view: {
       revision,
+      safe: safeMode(),
       exportablePlugins: configPlugins(config),
-      workflows,
-      configuredHooks: workflows.filter(w => w.trigger.kind === 'webhook' && existsSync(hookFile(w.id))).map(w => w.id),
-      workflowError,
-      actions: capabilities().map(({ id, app, title, example }) => ({ id, app, title, example })),
-      timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      permissions,
       fields,
       values: config.values,
       apps,
-      rules,
-      eventNames,
-      responses,
-      runtime: listRuntimeApps(),
-      commands: catalog(),
-      variables: variableList(),
-      assets: existsSync(dir) ? readdirSync(dir).filter(x => assetPattern.test(x)) : []
+      runtime: listRuntimeApps()
     }
   };
 }
 let writing = false;
+export async function exclusiveOperations(job: () => Promise<void>) {
+  if (writing) return;
+  writing = true;
+  try {
+    await job();
+  } finally {
+    writing = false;
+  }
+}
 
 async function change(ctx: Context, action: string) {
   check(!writing, '另一个操作正在执行，请稍后刷新', 409);
   writing = true;
   try {
-    check(
-      [
-        'manage',
-        'upload',
-        'import-preview',
-        'import',
-        'export',
-        'split',
-        'merge',
-        'config',
-        'event-reply',
-        'rules',
-        'rules-export',
-        'rules-preview',
-        'rules-import',
-        'plugin',
-        'permission',
-        'workflows',
-        'rotate-hook'
-      ].includes(action),
-      '未知操作'
-    );
-    const limit =
-      action === 'rules-preview' || action === 'rules-import' ? 33 : action === 'upload' ? 5 : action === 'import' || action === 'import-preview' ? 3 : 1;
+    const limit = action === 'import' || action === 'import-preview' ? 3 : 1;
     const input = await body(ctx, limit * 1024 * 1024);
 
     requireAdmin(ctx.get('Authorization'));
@@ -141,17 +100,19 @@ async function change(ctx: Context, action: string) {
     check(ctx.get('X-Console-Revision') === view.revision, '数据已更新，请刷新后重试', 409);
     let data;
 
-    if (action !== 'upload') {
-      try {
-        data = JSON.parse(input.toString());
-      } catch {
-        throw new ConsoleError('请求格式无效');
-      }
-      check(data && typeof data === 'object', '请求格式无效');
+    try {
+      data = JSON.parse(input.toString());
+    } catch {
+      throw new ConsoleError('请求格式无效');
     }
-    if (action === 'rules-preview') {
-      return planImport(view.rules, data.bundle).entries;
-    }
+    check(data && typeof data === 'object', '请求格式无效');
+    if (safeMode())
+      check(
+        (action === 'plugin' && data.operation === 'disable') ||
+          (action === 'ops-write' && ['restore', 'backup', 'safe-rollback', 'resume-service'].includes(data.op)),
+        '安全模式禁止执行业务',
+        403
+      );
     if (action === 'import-preview') {
       return { names: previewImport(config, data) };
     }
@@ -159,17 +120,26 @@ async function change(ctx: Context, action: string) {
     const moved = action === 'split' || action === 'merge' ? configMoveNames(config, action, data) : undefined;
 
     mkdirSync(home(), { recursive: true, mode: 0o700 });
+    const actor = '管理员 · ' + hash(ctx.get('Authorization')).slice(0, 10);
+    let result;
     const audit = (status: string) =>
       appendFileSync(
         join(home(), 'audit.jsonl'),
         JSON.stringify({
           time: new Date().toISOString(),
           action,
+          actor,
           status,
           apps: moved ?? selected,
+          account:
+            action === 'reconnect' && typeof data.Platform === 'string' && typeof data.BotId === 'string'
+              ? [data.Platform.slice(0, 64), data.BotId.slice(0, 128)]
+              : undefined,
           app: ['plugin', 'export', 'import', 'split', 'merge'].includes(action) && config.apps.some(a => a.name === data.name) ? data.name : undefined,
           operation:
-            action === 'manage'
+            action === 'ops-write'
+              ? String(data.op).slice(0, 32)
+              : action === 'manage'
               ? data.operation
               : action === 'plugin' && ['options', 'enable', 'disable', 'reload'].includes(data.operation)
               ? data.operation
@@ -179,22 +149,12 @@ async function change(ctx: Context, action: string) {
       );
 
     audit('start');
-    let uploaded: string | undefined;
-
     try {
-      if (action === 'rotate-hook') {
-        check(
-          view.workflows.some(w => w.id === data.id && w.trigger.kind === 'webhook'),
-          '请先保存 Webhook 任务'
-        );
-        const secret = randomBytes(32).toString('base64url');
-
-        atomic(hookFile(data.id), hash('Bearer ' + secret));
-        audit('ok');
-
-        return { secret };
-      }
-      if (moved) {
+      if (['config', 'plugin', 'import', 'split', 'merge', 'manage'].includes(action) || (action === 'ops-write' && ['scope', 'restore'].includes(data.op)))
+        config.beforeWrite = () => backup(action === 'ops-write' ? data.op : action, actor, config, data.op === 'restore' ? data.id : undefined);
+      if (action === 'ops-write') {
+        result = await writeOperations(data, config, actor);
+      } else if (moved) {
         moveConfigs(config, moved, action === 'split');
       } else if (action === 'export' || action === 'import') {
         const yaml = transferConfig(config, action, data, selected);
@@ -204,35 +164,14 @@ async function change(ctx: Context, action: string) {
 
           return { yaml };
         }
-      } else if (action === 'upload') {
-        uploaded = upload(input);
       } else if (action === 'config') {
         configure(config, data);
-      } else if (action === 'workflows') {
-        check(!view.workflowError, view.workflowError, 409);
-        saveFlows(data);
-        cancelPending();
-        for (const w of view.workflows) {
-          if (w.trigger.kind === 'webhook' && !flows().some(n => n.id === w.id && n.trigger.kind === 'webhook')) {
-            rmSync(hookFile(w.id), { force: true });
-          }
-        }
-      } else if (action === 'permission') {
-        check(view.commands.some(c => c.id === data.id) || (data.permission === null && Object.hasOwn(view.permissions, data.id)), '指令已经变化，请刷新');
-        setPolicy(data.id, data.permission);
+      } else if (action === 'reconnect') {
+        await reconnectAccount(data.Platform, data.BotId);
       } else if (action === 'manage') {
         check(getConfig().value.apps === getConfig().storedValue.apps, '插件列表被启动参数覆盖');
+        check(!installed().some(item => item.id === data.id && item.localBranch), '请在更新中心操作 Git 插件');
         await manage(data, config);
-      } else if (action === 'event-reply') {
-        saveEventReply(data);
-      } else if (action === 'rules-export') {
-        const bundle = exportRules(view.rules, data.triggers);
-        audit('ok');
-        return bundle;
-      } else if (action === 'rules-import') {
-        commitImport(view.rules, data.bundle, data.replace);
-      } else if (action === 'rules') {
-        saveRules(data);
       } else if (action === 'plugin') {
         const { name, operation, options } = data;
         const app = config.apps.find(a => a.name === name);
@@ -259,7 +198,8 @@ async function change(ctx: Context, action: string) {
             } else {
               await unloadAppPackage(name);
             }
-          } catch {
+          } catch (error) {
+            if (error instanceof DisposalPendingError) throw new ConsoleError(error.message, 409);
             throw new ConsoleError('运行操作失败，启动配置已保留。请检查插件状态与日志后重试', 409);
           }
         }
@@ -272,17 +212,60 @@ async function change(ctx: Context, action: string) {
       throw error;
     }
 
-    return { ...state().view, uploaded, movedCount: moved?.length };
+    return { ...state().view, movedCount: moved?.length, result };
   } finally {
     writing = false;
   }
 }
+const systemActions = new Set([
+  'ops-read',
+  'ops-write',
+  'offline-test',
+  'message-traces',
+  'logs',
+  'metrics',
+  'bots',
+  'reconnect',
+  'catalog',
+  'details',
+  'package-status',
+  'manage',
+  'config',
+  'plugin',
+  'import-preview',
+  'import',
+  'export',
+  'split',
+  'merge'
+]);
+const authActions = new Set(['auth-roles', 'auth-delegate', 'auth-login', 'auth-options', 'auth-code', 'auth-session', 'auth-password', 'auth-logout']);
+
 export async function consoleApi(ctx: Context) {
   ctx.set('Cache-Control', 'no-store');
   ctx.set('X-Content-Type-Options', 'nosniff');
   try {
     const hookId = ctx.params.hookId;
 
+    if (safeMode())
+      check(
+        !hookId &&
+          [
+            'state',
+            'logs',
+            'metrics',
+            'ops-read',
+            'ops-write',
+            'plugin',
+            'package-status',
+            'auth-options',
+            'auth-code',
+            'auth-login',
+            'auth-session',
+            'auth-logout'
+          ].includes(ctx.params.action ?? (ctx.method === 'GET' ? 'state' : '')),
+        '安全模式禁止执行业务',
+        403
+      );
     if (hookId) {
       const file = hookFile(hookId);
       const valid = () => {
@@ -312,12 +295,11 @@ export async function consoleApi(ctx: Context) {
 
       return;
     }
-    const { action, id } = ctx.params;
+    const { action } = ctx.params;
     const header = ctx.get('Authorization');
-
-    if (ctx.method === 'POST' && action?.startsWith('auth-')) {
+    if (ctx.method === 'POST' && ctx.path.startsWith('/api/console/') && authActions.has(action)) {
       check(ctx.is('application/json'), '需要 JSON 请求', 415);
-      const bytes = await body(ctx, 4096);
+      const bytes = await body(ctx, action === 'auth-roles' ? 262144 : 4096);
       let input;
 
       try {
@@ -326,15 +308,51 @@ export async function consoleApi(ctx: Context) {
         throw new ConsoleError('需要 JSON 对象');
       }
       const result = await authenticate(action, header, input);
-      const data = action === 'auth-session' && input.runtime === true ? { ...result, runtime: listRuntimeApps() } : result;
+      const options = { httpOnly: true, sameSite: 'strict' as const, secure: ctx.secure, signed: false };
+
+      if (action === 'auth-login' || action === 'auth-session') {
+        const session = appsSession('token' in result ? 'Bearer ' + result.token : header);
+
+        for (const path of ['/apps', '/app']) {
+          ctx.cookies.set(appsCookie, session.value, { ...options, path, maxAge: session.maxAge });
+        }
+      } else if (action === 'auth-password') {
+        for (const path of ['/apps', '/app']) {
+          ctx.cookies.set(appsCookie, null, { ...options, path });
+        }
+      }
+      const data = action === 'auth-session' && !('member' in result) && input.runtime === true ? { ...result, runtime: listRuntimeApps() } : result;
 
       ctx.body = { code: 200, message: 'OK', data };
 
       return;
     }
     requireAdmin(header);
-    if (ctx.method === 'POST' && ['metrics', 'catalog', 'details', 'package-status', 'social'].includes(action)) {
-      const bytes = await body(ctx, action === 'social' ? 1024 * 1024 : 16384);
+    check(ctx.method === 'GET' || systemActions.has(action), '接口不存在', 404);
+    if (action === 'offline-test') {
+      const bytes = await body(ctx, 8192);
+      requireAdmin(header);
+      let sample;
+      try {
+        sample = JSON.parse(bytes.toString());
+      } catch {
+        throw new ConsoleError('无效样本');
+      }
+      check(sample && typeof sample === 'object', '无效样本');
+      ctx.body = { code: 200, data: sample.preview === true ? offlineStatus() : await offlineRun(sample) };
+      return;
+    }
+    if (action === 'message-traces' && ctx.method === 'POST') {
+      ctx.body = { code: 200, data: traces() };
+      return;
+    }
+    if (action === 'bots') {
+      ctx.body = { code: 200, data: await connectionSnapshot(true) };
+
+      return;
+    }
+    if (ctx.method === 'POST' && ['ops-read', 'logs', 'metrics', 'catalog', 'details', 'package-status'].includes(action)) {
+      const bytes = await body(ctx, 16384);
 
       requireAdmin(header);
       let input;
@@ -345,9 +363,12 @@ export async function consoleApi(ctx: Context) {
         throw new ConsoleError('需要 JSON 对象');
       }
       check(input && typeof input === 'object', '参数错误');
+      if (safeMode() && action === 'ops-read') check(['updates', 'backups', 'diff', 'tasks', 'alerts'].includes(input.page), '安全模式禁止执行业务', 403);
       const data =
-        action === 'social'
-          ? await social(input)
+        action === 'ops-read'
+          ? await readOperations(input)
+          : action === 'logs'
+          ? recentLogs(input)
           : action === 'metrics'
           ? metrics()
           : action === 'catalog'
@@ -357,59 +378,6 @@ export async function consoleApi(ctx: Context) {
           : packageStatus();
 
       ctx.body = { code: 200, data };
-
-      return;
-    }
-    if (ctx.method === 'POST' && ['flow-preview', 'flow-history'].includes(action)) {
-      const bytes = await body(ctx, action === 'flow-preview' ? 1024 * 1024 : 16384);
-      let request;
-
-      try {
-        request = JSON.parse(bytes.toString());
-      } catch {
-        throw new ConsoleError('工作流参数无效');
-      }
-      const data = action === 'flow-preview' ? await previewFlow(request) : recentFlows();
-
-      ctx.body = { code: 200, message: 'OK', data };
-
-      return;
-    }
-    if (ctx.method === 'POST' && action === 'preview') {
-      const bytes = await body(ctx, 512 * 1024);
-      let data;
-
-      try {
-        data = JSON.parse(bytes.toString());
-      } catch {
-        throw new ConsoleError('无法读取设计图');
-      }
-      const canvas = validateCanvas(data?.canvas);
-      const samples = data.workflow === true ? Object.keys(data.values ?? {}).map(key => ({ key, example: '' })) : variableList();
-      const values = Object.fromEntries(
-        samples.map(({ key, example }) => {
-          const value = data.values?.[key] ?? example;
-
-          check(typeof value === 'string' && value.length <= 16000, '示例值无效');
-
-          return [key, value];
-        })
-      );
-      const { renderCanvas } = await import('./render.js');
-      const { png, clipped } = await renderCanvas(canvas, values, avatarSource(values.avatar));
-
-      ctx.set('X-Console-Clipped', String(clipped));
-      ctx.type = 'image/png';
-      ctx.body = png;
-
-      return;
-    }
-    if (ctx.method === 'GET' && id) {
-      const file = assetFile(id);
-
-      check(existsSync(file), '素材不存在', 404);
-      ctx.type = id.split('.').pop();
-      ctx.body = createReadStream(file);
 
       return;
     }

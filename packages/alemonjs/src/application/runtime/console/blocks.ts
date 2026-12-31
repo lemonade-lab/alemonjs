@@ -239,7 +239,7 @@ export async function composeBubbles(blocks: ReplyBlock[], values: Values, optio
     const cfg = getConfigValue();
     if ((cfg?.['@alemonjs/qq-bot']?.markdownToText ?? cfg?.['qq-bot']?.markdownToText) === true) platform = 'qq-text';
   }
-  const groups = splitBubbles(blocks).flatMap(group => imageDelivery(group, platform).groups);
+  const groups = splitBubbles(blocks).flatMap(group => imageDelivery(group, platform, options.direct).groups);
   check(groups.length <= deliveryLimit, `兼容发送拆分后超过 ${deliveryLimit} 条消息，请减少图片或气泡`);
   if (platform === 'qq-bot') {
     for (const group of groups) {

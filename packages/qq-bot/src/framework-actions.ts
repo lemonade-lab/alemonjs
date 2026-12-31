@@ -224,7 +224,8 @@ export const toQQMessage = (content: OutgoingMessage) => {
       custom_template_id: content.markdown.templateId,
       template_id: content.markdown.legacyTemplateId,
       params: content.markdown.params,
-      force_verify_image_resource: content.markdown.verifyImages
+      force_verify_image_resource:
+        content.markdown.content?.includes('![') || content.markdown.content?.includes('qqbot-media://') || content.markdown.verifyImages
     },
     media: content.media && { file_info: content.media.fileId },
     ark: content.card && {

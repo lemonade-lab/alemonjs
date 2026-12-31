@@ -1,6 +1,6 @@
-# [https://alemonjs.com/](https://alemonjs.com/)
+# @alemonjs/process
 
-- 如何有效定义扩展 ？
+桌面进程通信扩展。以下为扩展包的 `package.json` 示例。保留 `./package` 供宿主读取包信息，并用 `./desktop` 指向扩展脚本。
 
 ```json
 {
@@ -11,9 +11,7 @@
   "main": "lib/index.js",
   "exports": {
     ".": "./lib/index.js",
-    // 包配置信息（必须的）
     "./package": "./package.json",
-    // 桌面扩展脚本
     "./desktop": "./desktop.js"
   }
 }

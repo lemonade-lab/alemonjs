@@ -16,6 +16,7 @@ export class MaterialError extends Error {
 }
 
 const materialReasons: Partial<Record<number, string>> = {
+  40034004: 'MEDIA_TRANSFER_FAILED',
   40035001: 'MEDIA_FORMAT_UNSUPPORTED',
   40035002: 'MEDIA_TOO_LARGE',
   40035007: 'MEDIA_QUOTA_EXCEEDED',
@@ -24,7 +25,11 @@ const materialReasons: Partial<Record<number, string>> = {
   40035010: 'MEDIA_SCOPE_MISMATCH'
 };
 export const materialReason = (error: any) =>
-  error?.code === 'MEDIA_BUSY' || error?.code === 'MEDIA_SCOPE_MISMATCH' || error?.code === 'MEDIA_QUOTA_EXCEEDED' || error?.code === 'MEDIA_EXPIRED'
+  error?.code === 'MEDIA_VERIFICATION_FAILED' ||
+  error?.code === 'MEDIA_BUSY' ||
+  error?.code === 'MEDIA_SCOPE_MISMATCH' ||
+  error?.code === 'MEDIA_QUOTA_EXCEEDED' ||
+  error?.code === 'MEDIA_EXPIRED'
     ? String(error.code)
     : error instanceof MaterialError
     ? error.reason
@@ -49,6 +54,10 @@ const supported: Record<string, string[]> = { 'image/png': ['.png'], 'image/jpeg
 function unsignedInteger(value: unknown): number | undefined {
   const n = typeof value === 'string' && /^[0-9]+$/.test(value) ? Number(value) : value;
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
+}
+
+function inventoryError(code: string) {
+  return Object.assign(new Error('Invalid material inventory: ' + code), { code });
 }
 
 function positiveSeconds(value: unknown): number | undefined {
@@ -107,16 +116,28 @@ export class QQImageMaterials {
         let cursor: string | undefined;
         let total: number | undefined;
         do {
-          const page = await this.list(cursor);
-          if (page.Total === undefined || !Number.isSafeInteger(page.Total) || page.Total < 0 || (total !== undefined && total !== page.Total))
-            throw new Error('Inconsistent material inventory');
+          const page = await this.#page(cursor);
+
+          if (total !== undefined && total !== page.Total) {
+            throw inventoryError('TOTAL_CHANGED');
+          }
           total = page.Total;
           all.push(...page.Items);
+          if (all.length > total) {
+            throw inventoryError('PAGE_OVERFLOW');
+          }
           cursor = page.NextCursor;
           if (cursor) {
-            if (typeof cursor !== 'string' || seen.has(cursor) || seen.size >= MATERIAL_LIMIT) throw new Error('Invalid material cursor');
+            if (seen.has(cursor)) {
+              throw inventoryError('REPEATED_CURSOR');
+            }
+            if (seen.size >= MATERIAL_LIMIT) {
+              throw inventoryError('PAGE_LIMIT');
+            }
             seen.add(cursor);
-          } else if (all.length !== total) throw new Error('Incomplete material inventory');
+          } else if (all.length !== total) {
+            throw inventoryError('INCOMPLETE_PAGE');
+          }
         } while (cursor);
         return all;
       },
@@ -129,18 +150,29 @@ export class QQImageMaterials {
       onCollection: stats => {
         if (stats.mode === 'emergency' || stats.attempted > 0) framework.logger.info('[qq-bot][MediaGC]', stats);
       },
-      onError: (error, stage = 'unknown') => {
-        const code = qqErrorCode(error) || responseStatus(error) || String((error as NodeJS.ErrnoException)?.code ?? 'unknown').slice(0, 32);
-        if (Date.now() - (lastWarning.get(stage) ?? -Infinity) < 10000) return;
-        lastWarning.set(stage, Date.now());
-        framework.logger.warn('[qq-bot][MediaGC]', { stage, code });
+      onError: (error, stage = 'unknown', reason) => {
+        const status = responseStatus(error);
+        const apiCode = qqErrorCode(error);
+        const transport = (error as NodeJS.ErrnoException)?.code;
+        const code =
+          Number.isSafeInteger(apiCode) && apiCode > 0
+            ? apiCode
+            : status || reason || (typeof transport === 'string' && /^E[A-Z_]{2,24}$/.test(transport) ? transport : 'UNKNOWN');
+        // Throttle each bounded reason independently. Never log bodies, cursors or URLs.
+        const key = reason ? stage + ':' + reason : stage;
+
+        if (Date.now() - (lastWarning.get(key) ?? -Infinity) < 10000) {
+          return;
+        }
+        lastWarning.set(key, Date.now());
+        framework.logger.warn('[qq-bot][MediaGC]', { stage, code, ...(reason && { reason }), ...(status && { status }) });
       }
     });
   }
 
   #resource(raw: any): MediaResource {
-    if (typeof raw?.image_id !== 'string' || typeof raw.url !== 'string' || !raw.url.startsWith('qqbot-media://image/v1/')) {
-      throw new Error('QQ returned an invalid Markdown image resource');
+    if (typeof raw?.image_id !== 'string' || !raw.image_id || typeof raw.url !== 'string' || !raw.url.startsWith('qqbot-media://image/v1/')) {
+      throw Object.assign(new Error('QQ returned an invalid Markdown image resource'), { code: 'INVALID_ITEM' });
     }
 
     const created = positiveSeconds(raw.created_at);
@@ -299,34 +331,79 @@ export class QQImageMaterials {
   }
 
   async list(cursor?: string): Promise<MediaResourcePage> {
+    const page = await this.#page(cursor);
+
+    this.gc?.observe(page.Total);
+
+    return page;
+  }
+
+  async #page(cursor?: string) {
     const raw = await this.client.groupService({ method: 'GET', url: '/v2/media-images', params: { cursor } });
     const total = unsignedInteger(raw?.total);
-    if (total === undefined || (!Array.isArray(raw.images) && !(raw.images == null && total === 0))) throw new Error('Invalid material inventory');
-    const items = (raw.images ?? []).map(item => this.#resource(item));
-    if (items.length > total) throw new Error('Inconsistent material inventory');
 
-    this.gc?.observe(total);
+    if (total === undefined) {
+      throw inventoryError('INVALID_TOTAL');
+    }
+    if (!Array.isArray(raw.images) && !((raw.images === null || raw.images === undefined) && total === 0)) {
+      throw inventoryError('INVALID_ITEMS');
+    }
+    if (raw.next_cursor !== undefined && raw.next_cursor !== null && typeof raw.next_cursor !== 'string') {
+      throw inventoryError('INVALID_CURSOR');
+    }
+    const items: MediaResource[] = (raw.images ?? []).map(item => this.#resource(item));
+
+    if (items.length > total) {
+      throw inventoryError('PAGE_OVERFLOW');
+    }
     return { Items: items, NextCursor: raw.next_cursor || undefined, Total: total };
   }
 
-  // A rejected reference may have been deleted outside this process. Forget only
-  // an unambiguous match. The next explicit send can prepare its original source.
+  // Invalidate local reuse only. A multi-image rejection may not identify the bad item.
   async forgetExpired(items: DataEnums[]) {
     const references = new Set<string>();
+    let ambiguous = false;
+
     function visit(nodes: DataMarkDown['value']) {
       for (const node of nodes) {
-        if (node.type === 'MD.image' && node.value.startsWith('qqbot-media://')) references.add(node.value);
-        if (node.type === 'MD.blockquote' && Array.isArray(node.value)) visit(node.value);
+        if (node.type === 'MD.image') {
+          if (node.value.startsWith('qqbot-media://')) {
+            references.add(node.value);
+          } else {
+            ambiguous = true;
+          }
+        }
+        if (node.type === 'MD.blockquote' && Array.isArray(node.value)) {
+          visit(node.value);
+        }
       }
     }
     for (const item of items) {
-      if (item.type === 'MarkdownOriginal') return;
-      if (item.type === 'Markdown') visit(item.value);
+      if (item.type === 'MarkdownOriginal' || item.type === 'Image') {
+        ambiguous = true;
+      }
+      if (item.type === 'Markdown') {
+        visit(item.value);
+      }
     }
-    if (references.size !== 1) return;
-    if (this.gc) await this.gc.forget([...references][0]);
+    if (!references.size) {
+      return;
+    }
+    const batch = ambiguous || references.size > 1;
+    const invalid = batch ? await this.gc?.reconcileRejected?.(references) : references;
+
+    if (!invalid?.size) {
+      return;
+    }
+    if (!batch && this.gc) {
+      for (const ref of invalid) {
+        await this.gc.forget(ref);
+      }
+    }
     for (const [key, entry] of this.#cache) {
-      if (references.has(entry.resource.reference)) this.#cache.delete(key);
+      if (invalid.has(entry.resource.reference)) {
+        this.#cache.delete(key);
+      }
     }
   }
 
@@ -342,7 +419,15 @@ export class QQImageMaterials {
       }
     };
     items.forEach(visit);
-    if (refs.size) return await this.gc.hold(refs);
+    if (!refs.size) return;
+    const release = await this.gc.hold(refs);
+    try {
+      await this.gc.verifyReferences?.(refs);
+      return release;
+    } catch (error) {
+      await release();
+      throw error;
+    }
   }
 
   async delete(resource: MediaResource) {

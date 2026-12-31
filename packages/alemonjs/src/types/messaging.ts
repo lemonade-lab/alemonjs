@@ -234,12 +234,19 @@ export type MessagingActionMap = {
   'me.share': [{ data?: string }, { url: string }];
   'connection.gateway': [Record<string, never>, { url: string }];
   'guild.announcements.list': [{ guildId?: string; pagination?: PaginationParams }, PaginatedResult<GuildAnnouncement>];
+  'social.directory': [
+    { kind: 'friends' | 'groups'; after?: string },
+    { items: { id: string; name?: string; note?: string }[]; next?: string; partial?: boolean }
+  ];
+  'guild.capabilities': [{ guildId?: string }, { rename: boolean; muteAll?: boolean }];
+  'member.voice.mute': [{ guildId: string; userId: string; enable: boolean }, unknown];
   'guild.bot.info': [{ guildId?: string }, GuildBotState];
   'guild.mute.get': [{ guildId?: string }, GuildMuteState];
   'member.kick.batch': [{ guildId?: string; userIds: string[]; blacklist?: boolean }, { status: string; failedBlacklistIds: string[] }];
   'member.blacklist.list': [{ guildId?: string; pagination?: PaginationParams }, PaginatedResult<BlacklistMember>];
   'member.blacklist.update': [{ guildId?: string; operation: 'add' | 'remove'; userIds: string[] }, { failedUserIds: string[] }];
   'member.mute.batch': [{ guildId?: string; members: MemberMuteChange[] }, unknown];
+  'request.guild.invitation': [{ flag: string; guildId: string; approve: boolean }, unknown];
   'request.guild.list': [{ guildId?: string; pagination?: PaginationParams }, PaginatedResult<JoinRequestInfo>];
   'request.guild.decide': [JoinRequestDecision, unknown];
   'request.policy.list': [{ pagination?: PaginationParams }, PaginatedResult<JoinPolicyInfo>];

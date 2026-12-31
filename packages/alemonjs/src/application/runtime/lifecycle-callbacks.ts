@@ -1,4 +1,9 @@
+import { finishCommand } from './console/command-controls.js';
+import { traceStep } from './console/traces.js';
+import { trackRuntimeTask } from '../../common/runtime-scope.js';
+import type { CommandFinishedContext } from '../../types/index.js';
 import { disposeMediaEvents } from '../../common/media-event.js';
+import { borrowImportContext } from './hook-event-context.js';
 import { withAppContext } from './app-context.js';
 import { getRuntimeCore, isRuntimeAppEventReady, listChildrenApps } from './store.js';
 import { blockedBeforeDispatch, skipConfiguredEvent } from './event-access.js';
@@ -34,7 +39,7 @@ export const dispatchEventStart = async (context: EventStartContext) => {
 };
 
 export const dispatchEventFinished = async (context: EventFinishedContext) => {
-  if (blockedBeforeDispatch.has(context.event)) return;
+  if (blockedBeforeDispatch.has(context.event)) { return; }
 
   const apps = getChildrenApps();
 
@@ -69,6 +74,9 @@ export const dispatchHttpError = async (context: HttpErrorContext): Promise<bool
   }
 };
 
+// Status changes and disposal can also run outside the package loader.
+const runLifecycle = <T>(name: string, run: () => T) => borrowImportContext(() => withAppContext(name, run));
+
 export const dispatchRuntimeStatusChange = async (context: RuntimeStatusChangeContext) => {
   const app = getChildrenApp(context.appName);
   const handler = app?.cycle?.onRuntimeStatusChange;
@@ -78,7 +86,7 @@ export const dispatchRuntimeStatusChange = async (context: RuntimeStatusChangeCo
   }
 
   try {
-    await withAppContext(context.appName, () => handler(context));
+    await runLifecycle(context.appName, () => handler(context));
   } catch (error) {
     swallowLifecycleError(error);
   }
@@ -88,18 +96,19 @@ export const dispatchAppReady = async (appName: string, store: { response: any[]
   const app = getChildrenApp(appName);
   const handler = app?.cycle?.onReady;
 
-  if (!handler) {
-    return;
-  }
+  if (handler) await runLifecycle(appName, () => handler(store));
+  const probe = app?.cycle?.onHealthCheck;
 
-  await withAppContext(appName, () => handler(store));
+  if (probe && (await runLifecycle(appName, () => probe.call(app.cycle))) !== true) {
+    throw new Error('插件启动业务检查未通过');
+  }
 };
 
 export const dispatchAppDispose = async (appName: string, error?: unknown, cycle = getChildrenApp(appName)?.cycle) => {
-  await disposeMediaEvents(appName);
+  await borrowImportContext(() => disposeMediaEvents(appName));
   for (const handler of [cycle?.onDispose, cycle?.unMounted]) {
     try {
-      await withAppContext(appName, () => handler?.call(cycle, error));
+      await runLifecycle(appName, () => handler?.call(cycle, error));
     } catch (disposeError) {
       swallowLifecycleError(disposeError);
     }
@@ -113,3 +122,21 @@ export const dispatchDisposeAllApps = async (error?: unknown) => {
     await dispatchAppDispose(app.name, error);
   }
 };
+
+// DSL commands also accept partial events. Only look up their object identity.
+const blockedCommands: Pick<WeakSet<object>, 'has'> = blockedBeforeDispatch;
+
+export function reportCommand(event: Record<string, any>, name: unknown, app: string, kind: CommandFinishedContext['kind'], command: string, outcome: CommandFinishedContext['outcome']) {
+  finishCommand(event, JSON.stringify([app,kind,command]),outcome);
+  traceStep(event, outcome === 'denied' ? '权限拒绝' : outcome === 'failed' ? '指令异常' : '指令完成', app);
+  if ((name !== 'message.create' && name !== 'private.message.create') || !event.Platform || !event.BotId || event.IsBot || blockedCommands.has(event)) return;
+  const record: CommandFinishedContext = {
+    platform: String(event.Platform), botId: String(event.BotId), scope: name === 'private.message.create' ? 'private' : 'group',
+    app, kind, command, outcome
+  };
+  for (const observer of getChildrenApps()) {
+    const callback = observer.cycle?.onCommandFinished;
+    if (!callback || !isRuntimeAppEventReady(observer.name) || skipConfiguredEvent(name, event as any, observer.name)) continue;
+    void trackRuntimeTask(Promise.resolve().then(() => withAppContext(observer.name, () => callback({ ...record }))).catch(swallowLifecycleError));
+  }
+}

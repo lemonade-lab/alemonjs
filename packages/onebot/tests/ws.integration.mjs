@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket, { WebSocketServer } from 'ws';
+import { consume, OneBotAPI } from '../lib/sdk/api.js';
+import { rejectPendingActions, actionResolves, actionTimeouts } from '../lib/sdk/config.js';
 import { OneBotClient } from '../lib/sdk/wss.js';
 
 globalThis.logger = { info() {}, warn() {}, error() {} };
@@ -36,6 +38,8 @@ const freePort = async () =>
   });
 
 const v12Forward = async () => {
+  let enabled = false;
+  const requests = [];
   const { server, url } = await listen({
     port: 0,
     handleProtocols: protocols => (protocols.has('12') ? '12' : false)
@@ -51,7 +55,9 @@ const v12Forward = async () => {
     );
     ws.on('message', raw => {
       const request = JSON.parse(raw.toString());
-      ws.send(JSON.stringify({ retcode: 0, data: { action: request.action }, echo: request.echo }));
+      requests.push(request);
+      const data = request.action === 'get_supported_actions' ? (enabled ? ['set_group_name'] : []) : { action: request.action };
+      ws.send(JSON.stringify({ retcode: 0, data, echo: request.echo }));
     });
   });
   const client = new OneBotClient({ url, access_token: '', reverse_enable: false, reverse_port: 0, version: 12 });
@@ -59,7 +65,68 @@ const v12Forward = async () => {
   await waitFor(() => client.getConnectionStatus().state === 'ready', 'v12 connection');
   assert.deepEqual(client.getConnectionStatus().bots, [{ id: 'qq:9007199254740993', platform: 'qq', userId: '9007199254740993', online: true }]);
   assert.deepEqual(await client.getV12Status(), { action: 'get_status' });
+  const self = { platform: 'qq', user_id: '9007199254740993' };
+  await assert.rejects(client.renameV12Group('g', '新名称', self), /未声明/);
+  assert.equal(requests.some(r => r.action === 'set_group_name'), false);
+  enabled = true;
+  assert.equal(await client.supportsGroupRename(self), true);
+  await client.renameV12Group('g', '新名称', self);
+  assert.deepEqual(requests.at(-1).self, self);
+  assert.deepEqual(requests.at(-1).params, { group_id: 'g', group_name: '新名称' });
+  assert.equal(requests.at(-1).action, 'set_group_name');
   await close(client, server);
+};
+
+const v12Roster = async () => {
+  const { server, url } = await listen({ port: 0 });
+  const requests = [];
+  const primary = { platform: 'qq', user_id: '42' };
+  const secondary = { platform: 'chat', user_id: 'bot:42' };
+  let socket;
+  const update = (bots, good = true) => socket.send(JSON.stringify({
+    type: 'meta', detail_type: 'status_update', status: { good, bots }
+  }));
+  server.on('connection', ws => {
+    socket = ws;
+    ws.send(JSON.stringify({ type: 'meta', detail_type: 'connect', version: { onebot_version: '12' } }));
+    update([{ self: primary, online: true }, { self: secondary, online: true }]);
+    ws.on('message', raw => {
+      const request = JSON.parse(raw.toString());
+      requests.push(request);
+      const data = request.action === 'upload_file' ? { file_id: 'fixture-image' } : {};
+      ws.send(JSON.stringify({ retcode: 0, data, echo: request.echo }));
+    });
+  });
+  const client = new OneBotClient({ url, access_token: '', reverse_enable: false, reverse_port: 0, version: 12 });
+  client.connect();
+  const online = () => client.getConnectionStatus().bots.filter(bot => bot.online).map(bot => bot.id);
+  try {
+    await waitFor(() => online().length === 2, 'v12 status.bots without top-level self');
+    assert.equal(client.getConnectionStatus().state, 'ready');
+    await assert.rejects(client.getV12GroupList(), /多个/);
+    await client.sendV12Message('group', 'g', [{ type: 'ImageURL', value: 'https://example.invalid/mock.png' }], () => '', secondary);
+    assert.deepEqual(requests.map(r => [r.action, r.self]), [['upload_file', secondary], ['send_message', secondary]]);
+    assert.equal(requests[1].params.message[0].data.file_id, 'fixture-image');
+    await client.getV12GroupList(secondary);
+    assert.deepEqual(requests.at(-1).self, secondary);
+    update([{ self: primary, online: false }]);
+    await waitFor(() => online().length === 1, 'partial roster');
+    assert.deepEqual(online(), ['chat:bot:42']);
+    await assert.rejects(client.getV12GroupList(primary), /离线/);
+    await assert.rejects(client.getV12GroupList({ platform: 'qq', user_id: 'missing' }), /不存在/);
+    await client.getV12GroupList();
+    assert.deepEqual(requests.at(-1).self, secondary);
+    update([], false);
+    await waitFor(() => !online().length, 'implementation offline');
+    await assert.rejects(client.getV12GroupList(secondary), /不可用/);
+    update([]);
+    await waitFor(() => online().length === 1, 'implementation recovered');
+    assert.deepEqual(online(), ['chat:bot:42']);
+    assert.equal(requests.length, 4);
+  } finally {
+    await close(client, server);
+  }
+  await waitFor(() => !online().length, 'disconnected roster');
 };
 
 const v12Fallback = async () => {
@@ -96,14 +163,62 @@ const v12Reverse = async () => {
   );
   await waitFor(() => client.getConnectionStatus().state === 'ready', 'authenticated reverse v12 connection');
   assert.equal(client.getConnectionStatus().bots[0]?.id, 'qq:2');
-  remote.terminate();
+  const uploaded = new Promise(resolve => remote.once('message', data => resolve(JSON.parse(data.toString()))));
+  const pending = assert.rejects(
+    client.sendV12Message('private', 'user', [{type:'ImageURL',value:'https://example.invalid/a.png'}], () => ''),
+    /连接已更换/
+  );
+  assert.equal((await uploaded).action, 'upload_file');
+  const replacement = new WebSocket(`ws://127.0.0.1:${port}`, ['12'], { headers: { Authorization: 'Bearer secret' } });
+  const sent = [];
+  replacement.on('message', data => sent.push(JSON.parse(data.toString())));
+  await new Promise(resolve => replacement.once('open', resolve));
+  replacement.send(JSON.stringify({type:'meta',detail_type:'connect',version:{onebot_version:'12'},self:{platform:'qq',user_id:'3'}}));
+  await pending;
+  await waitFor(() => client.getConnectionStatus().bots[0]?.id === 'qq:3', 'replacement roster');
+  assert.deepEqual(sent, []);
+  replacement.terminate();
 };
 
+async function isolatedReceipts() {
+  const client = new OneBotAPI();
+  let echo;
+  const socket = { readyState: WebSocket.OPEN, send(raw) { echo = JSON.parse(raw).echo; } };
+  client.__ws = socket;
+  const response = client.sendGroupMessage({group_id:'17',message:[]});
+  consume({echo,retcode:0,data:'wrong'}, {});
+  rejectPendingActions(Error('other socket'), {});
+  consume({echo,retcode:0,data:'right'}, socket);
+  assert.equal(await response, 'right');
+  const queued = client.sendPrivateMessage({user_id:'1',message:[]});
+  consume({echo,retcode:1,status:'async'}, socket);
+  await assert.rejects(queued, /未确认/);
+  let expire;
+  const schedule = globalThis.setTimeout;
+  let late;
+  try {
+    globalThis.setTimeout = callback => { expire = callback; return 1; };
+    late = client.sendGroupMessage({group_id:'17',message:[]});
+  } finally {
+    globalThis.setTimeout = schedule;
+  }
+  expire();
+  await assert.rejects(late, /超时/);
+  consume({echo,retcode:0,data:'late'}, socket);
+  assert.equal(actionResolves.size, 0);
+  assert.equal(actionTimeouts.size, 0);
+}
+
 try {
+  await isolatedReceipts();
+  await v12Roster();
   await v12Forward();
   await v12Fallback();
   await v12Reverse();
   console.log('OneBot WebSocket integration fixtures passed');
+} catch (error) {
+  console.error(error);
+  process.exitCode = 1;
 } finally {
   // Reconnect timers deliberately exist in the client; this fixture owns its process.
   process.exit(process.exitCode ?? 0);

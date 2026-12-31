@@ -1,33 +1,27 @@
-# [https://alemonjs.com/](https://alemonjs.com/)
+# @alemonjs/discord
 
-[平台 https://discord.com/developers/applications/](https://discord.com/developers/applications/)
-
-[文档 https://discord.com/developers/docs/intro](https://discord.com/developers/docs/intro)
-
-## USE
-
-- discord
+在 [Discord 开发者后台](https://discord.com/developers/applications/) 创建应用并获取机器人令牌。权限配置参见[平台文档](https://discord.com/developers/docs/intro)。
 
 ```sh
 yarn add @alemonjs/discord
 ```
 
-- alemon.config.yaml
+将以下配置合入 `alemon.config.yaml`，替换示例值并移除不用的选项。请勿提交令牌。
 
-```sh
+```yaml
 discord:
   # 令牌
   token: ''
   # 前缀（非必填）
   intent: null
-  # 活动 非必填）
+  # 活动（非必填）
   shard: null
   # 使用 user_key
   master_key:
-     - 'xxx'
+    - 'xxx'
   # 使用 user_id
   master_id:
-     - 'yyy'
+    - 'yyy'
   # 请求代理（推荐使用）配置参考 axios
   request_config:
     proxy:
@@ -45,9 +39,4 @@ discord:
   # 转换后内容为空时，将跳过发送并输出 info 日志
   hideUnsupported: 1
 
-```
-
-```sh
-# 禁用 SSL 证书验证，允许连接使用无效或自签名的证书
-env.NODE_TLS_REJECT_UNAUTHORIZED=0
 ```

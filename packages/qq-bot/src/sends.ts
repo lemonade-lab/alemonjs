@@ -1,6 +1,6 @@
 import { KeyboardRejected, nativeKeyboard, submitKeyboard } from './keyboard-capabilities.js';
 import { materialReason } from './materials.js';
-import { qqFailure } from './sdk/instance.js';
+import { qqFailure, responseStatus } from './sdk/instance.js';
 import { promptsFor } from './sdk/suggestions';
 import type { MessageDelivery } from 'alemonjs';
 import { readFileSync } from 'fs';
@@ -580,7 +580,9 @@ const sendOpenApiMessage = async (
     if (mdParams.markdown?.content) {
       mdParams.markdown.content = formatQQContent(val, item => extractContent([item], context), false, undefined, context);
     }
-    if (mdParams.markdown && options?.forceVerifyImageResource !== undefined) {
+    if (mdParams.markdown?.content?.includes('![') || mdParams.markdown?.content?.includes('qqbot-media://')) {
+      mdParams.markdown.force_verify_image_resource = true;
+    } else if (mdParams.markdown && options?.forceVerifyImageResource !== undefined) {
       mdParams.markdown.force_verify_image_resource = options.forceVerifyImageResource;
     }
     const res = await submitKeyboard(
@@ -773,7 +775,12 @@ const sendFailure = (error: any) => {
   }
   const result = createResult(ResultCode.Fail, error?.response?.data ?? error?.message ?? error, null);
   const reason = materialReason(error);
-  return reason ? { ...result, media: { stage: 'send', resources: [], reason, failure: qqFailure(error) } } : result;
+  const failure = qqFailure(error);
+  const rejected =
+    responseStatus(error) === 400 &&
+    ['MEDIA_EXPIRED', 'MEDIA_TRANSFER_FAILED'].includes(reason) &&
+    ![failure, failure?.data].some(obj => obj && typeof obj === 'object' && ['id', 'message_id', 'messageId', 'MessageId', 'msg_id'].some(key => key in obj));
+  return reason ? { ...result, media: { stage: 'send', resources: [], reason, failure, ...(rejected && { rejectedBeforeDelivery: true }) } } : result;
 };
 
 /**

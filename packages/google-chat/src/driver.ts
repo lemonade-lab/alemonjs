@@ -39,6 +39,14 @@ export function createDriver(ctx: Context, SDK: any = { chat, GoogleAuth, OAuth2
     return { text: text(content), ...(widgets.length ? { cardsV2: [{ cardId: 'alemon', card: { sections: [{ widgets }] } }] } : {}) };
   };
   const actions = {
+    'social.directory': async ({ params: { kind, after } }: any) => {
+      if (kind !== 'groups') throw Error('Expected groups');
+      const r = (await client.spaces.list({ pageSize: 100, pageToken: after })).data;
+      return {
+        items: (r.spaces ?? []).filter((x: any) => x.spaceType !== 'DIRECT_MESSAGE' && x.type !== 'DM').map((x: any) => ({ id: x.name, name: x.displayName })),
+        next: r.nextPageToken
+      };
+    },
     ...sendActions(async (t, f, p) => {
       let space =
         (isContextTarget(p, t) ? p.event?.ChannelId ?? p.event?.value?.space?.name : undefined) ?? (t.scope === 'direct' || !t.private ? t.id : undefined);
@@ -60,7 +68,10 @@ export function createDriver(ctx: Context, SDK: any = { chat, GoogleAuth, OAuth2
     }),
     'channel.info': async (p: any) => (await client.spaces.get({ name: p.ChannelId })).data,
     'channel.list': async (p: any) => (await client.spaces.list({ pageSize: p.params?.limit, pageToken: p.params?.after })).data,
-    'member.list': async (p: any) => (await client.spaces.members.list({ parent: p.GuildId, pageSize: p.params?.limit, pageToken: p.params?.after })).data,
+    'member.list': async (p: any) => {
+      const result = (await client.spaces.members.list({ parent: p.GuildId, pageSize: p.params?.limit, pageToken: p.params?.after })).data;
+      return { ...result, members: (result.memberships ?? result.members ?? []).filter((m: any) => m.member?.name || m.user_id) };
+    },
     'message.get': async (p: any) => (await client.spaces.messages.get({ name: p.MessageId })).data,
     'message.delete': async (p: any) => (await client.spaces.messages.delete({ name: p.MessageId })).data,
     'message.edit': async (p: any) =>

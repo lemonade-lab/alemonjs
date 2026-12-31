@@ -1,3 +1,5 @@
+import { isolatedTask, type TaskOptions } from './isolated-task.js';
+import { AsyncResource } from 'node:async_hooks';
 import { currentAppContext } from './app-context.js';
 import {
   recordRuntimeError,
@@ -96,28 +98,141 @@ const generateId = (): ScheduleId => {
 /**
  * 安全执行回调
  */
-const safeInvoke = (callback: ScheduleCallback, id: ScheduleId, type: string) => {
-  try {
-    const result = callback();
-
-    if (result instanceof Promise) {
-      trackRuntimeTask(result).catch(err => {
-        logger.error({
-          code: ResultCode.Fail,
-          message: `Schedule ${type} error [${id}]: ${err?.message ?? err}`,
-          data: null
-        });
-      });
-    }
-  } catch (err: any) {
-    recordRuntimeError(err);
-    logger.error({
-      code: ResultCode.Fail,
-      message: `Schedule ${type} error [${id}]: ${err?.message ?? err}`,
-      data: null
-    });
-  }
+type Run = { start: number; elapsed: number; outcome: string; reason?: string };
+type Execution = {
+  options?: TaskOptions;
+  controller?: AbortController;
+  failures?: number;
+  pending?: Promise<void>;
+  running: boolean;
+  timeout: number;
+  next?: number;
+  skipped: number;
+  history: Run[];
+  invoke: ScheduleCallback;
 };
+const executions = new WeakMap<ScheduleItem, Execution>();
+const completed = scopedMap<string, { id: string; appName?: string; type: string; history: Run[] }>();
+function own(item: ScheduleItem) {
+  scheduleMap.set(item.id, item);
+  executions.set(item, {
+    running: false,
+    timeout: 0,
+    next: item.ms === undefined ? undefined : runtimeNow() + item.ms,
+    skipped: 0,
+    history: [],
+    // 隔离运行时由时钟为每次触发建立新执行上下文，不能绑定到已经结束的注册请求。
+    invoke: runtimeScope.getStore() ? item.callback : AsyncResource.bind(item.callback)
+  });
+}
+function safeInvoke(id: string, type: string, manual = false) {
+  const item = scheduleMap.get(id);
+  const state = item && executions.get(item);
+  if (!state || (!manual && item.status !== 'active')) return false;
+  if (!manual && item.ms) state.next = runtimeNow() + item.ms;
+  if (state.running) {
+    state.skipped++;
+    return false;
+  }
+  state.running = true;
+  const row: Run = { start: runtimeNow(), elapsed: 0, outcome: '执行中' };
+  state.history.unshift(row);
+  state.history.length = Math.min(20, state.history.length);
+  const options = state.options;
+  if (options) state.controller = new AbortController();
+  const deadline = state.timeout;
+  const timer = deadline
+    ? setTimeout(() => {
+        row.elapsed = runtimeNow() - row.start;
+        row.outcome = '超时，等待结束';
+        state.controller?.abort(new Error('任务超时'));
+      }, deadline)
+    : undefined;
+  const finish = (failed: boolean, error?: unknown) => {
+    if (timer) clearTimeout(timer);
+    row.elapsed = runtimeNow() - row.start;
+    row.outcome = (row.outcome.startsWith('超时') || (deadline && row.elapsed >= deadline) ? '超时后' : '') + (failed ? '失败' : '成功');
+    if (state.controller?.signal.aborted && !row.outcome.startsWith('超时')) row.outcome = '已取消';
+    state.controller = undefined;
+    state.running = false;
+    state.pending = undefined;
+    state.failures = row.outcome === '已取消' ? state.failures ?? 0 : failed || row.outcome.startsWith('超时') ? (state.failures || 0) + 1 : 0;
+    if (options?.pauseAfter && state.failures >= options.pauseAfter) schedulePause(id);
+    if (failed) {
+      row.reason = error instanceof Error ? error.name : '任务执行异常';
+      logger.error({ code: ResultCode.Fail, message: 'Schedule ' + type + ' error [' + id + ']', data: error });
+    }
+  };
+  try {
+    const invoke = state.invoke;
+    const result = invoke();
+    if (result && typeof result.then === 'function')
+      state.pending = trackRuntimeTask(result).then(
+        () => finish(false),
+        err => finish(true, err)
+      );
+    else finish(false);
+  } catch (error) {
+    recordRuntimeError(error);
+    finish(true, error);
+  }
+  return true;
+}
+function completeTimeout(item: ScheduleItem) {
+  const state = executions.get(item);
+  if (state) completed.set(item.id, { id: item.id, appName: item.appName, type: item.type, history: state.history });
+  if (completed.size > 50) completed.delete(completed.keys().next().value);
+  item.status = 'stopped';
+  item._timer = null;
+  scheduleMap.delete(item.id);
+}
+export function schedulePanel() {
+  const tasks = scheduleList().map(row => {
+    const item = scheduleMap.get(row.id);
+    const state = executions.get(item);
+    let next = state.next;
+    if (row.type === 'cron' && item._timer) {
+      try {
+        next = (item._timer as CronJob).nextDate().toMillis();
+      } catch {
+        next = undefined;
+      }
+    }
+    return {
+      ...row,
+      mode: state.options?.mode ?? 'main',
+      label: state.options?.name,
+      cancellable: !!state.controller,
+      failures: state.failures || 0,
+      timeout: state.timeout,
+      skipped: state.skipped,
+      running: state.running,
+      history: state.history,
+      next: row.status === 'active' ? next : undefined
+    };
+  });
+  return { tasks, completed: [...completed.values()].reverse() };
+}
+export function controlSchedule(id: string, action: string, ms?: number) {
+  const item = scheduleMap.get(id);
+  if (!item) return false;
+  const state = executions.get(item);
+  if (action === 'abort' && state.controller && !state.controller.signal.aborted) {
+    state.controller.abort();
+    return true;
+  }
+  if (action === 'pause') return schedulePause(id);
+  if (action === 'resume') return scheduleResume(id);
+  if (action === 'timeout' && Number.isSafeInteger(ms) && ms >= 0 && ms <= 86400000) {
+    state.timeout = ms;
+    return true;
+  }
+  if (action !== 'run' || state.running) return false;
+  if (item.type === 'timeout') clearTimer(item);
+  const ran = safeInvoke(id, item.type, true);
+  if (item.type === 'timeout') completeTimeout(item);
+  return ran;
+}
 
 // ============ 核心 API ============
 
@@ -132,7 +247,7 @@ export const scheduleInterval = (callback: ScheduleCallback, ms: number, appName
   const resolvedApp = appName ?? resolveAppName();
   const id = generateId();
   const timer = setInterval(() => {
-    safeInvoke(callback, id, 'interval');
+    safeInvoke(id, 'interval');
   }, ms);
 
   const item: ScheduleItem = {
@@ -146,7 +261,7 @@ export const scheduleInterval = (callback: ScheduleCallback, ms: number, appName
     createdAt: runtimeNow()
   };
 
-  scheduleMap.set(id, item);
+  own(item);
 
   return id;
 };
@@ -162,16 +277,10 @@ export const scheduleTimeout = (callback: ScheduleCallback, ms: number, appName?
   const resolvedApp = appName ?? resolveAppName();
   const id = generateId();
   const timer = setTimeout(() => {
-    safeInvoke(callback, id, 'timeout');
+    safeInvoke(id, 'timeout');
 
     const item = scheduleMap.get(id);
-
-    if (item) {
-      item.status = 'stopped';
-      item._timer = null;
-    }
-
-    scheduleMap.delete(id);
+    if (item) completeTimeout(item);
   }, ms);
 
   const item: ScheduleItem = {
@@ -185,7 +294,7 @@ export const scheduleTimeout = (callback: ScheduleCallback, ms: number, appName?
     createdAt: runtimeNow()
   };
 
-  scheduleMap.set(id, item);
+  own(item);
 
   return id;
 };
@@ -203,7 +312,7 @@ export const scheduleCron = (expression: CronExpression, callback: ScheduleCallb
   const job = CronJob.from({
     cronTime: expression,
     onTick: () => {
-      safeInvoke(callback, id, 'cron');
+      safeInvoke(id, 'cron');
     },
     start: true
   });
@@ -219,7 +328,7 @@ export const scheduleCron = (expression: CronExpression, callback: ScheduleCallb
     createdAt: runtimeNow()
   };
 
-  scheduleMap.set(id, item);
+  own(item);
 
   return id;
 };
@@ -253,6 +362,8 @@ export const schedulePause = (id: ScheduleId): boolean => {
     return false;
   }
 
+  const state = executions.get(item);
+  if (item.type === 'timeout') state.next = Math.max(0, state.next - runtimeNow());
   clearTimer(item);
   item.status = 'paused';
 
@@ -269,9 +380,21 @@ export const scheduleResume = (id: ScheduleId): boolean => {
     return false;
   }
 
+  const state = executions.get(item);
+  if (item.type === 'timeout') {
+    const delay = state.next;
+    state.next = runtimeNow() + delay;
+    item.status = 'active';
+    item._timer = setTimeout(() => {
+      safeInvoke(id, item.type);
+      completeTimeout(item);
+    }, delay);
+    return true;
+  }
   if (item.type === 'interval' && item.ms) {
+    state.next = runtimeNow() + item.ms;
     item._timer = setInterval(() => {
-      safeInvoke(item.callback, id, 'interval');
+      safeInvoke(id, 'interval');
     }, item.ms);
     item.status = 'active';
 
@@ -282,7 +405,7 @@ export const scheduleResume = (id: ScheduleId): boolean => {
     const job = CronJob.from({
       cronTime: item.cron,
       onTick: () => {
-        safeInvoke(item.callback, id, 'cron');
+        safeInvoke(id, 'cron');
       },
       start: true
     });
@@ -306,6 +429,7 @@ export const scheduleCancel = (id: ScheduleId): boolean => {
     return false;
   }
 
+  executions.get(item)?.controller?.abort();
   clearTimer(item);
   item.status = 'stopped';
   scheduleMap.delete(id);
@@ -385,3 +509,43 @@ export const scheduleList = (
 
   return result;
 };
+
+export function scheduleTask(options: TaskOptions) {
+  const opt = { ...options };
+  if (!opt.name || !['worker', 'process', 'main'].includes(opt.mode) || [opt.intervalMs, opt.cron].filter(v => v !== undefined).length !== 1)
+    throw Error('请指定任务名和一种调度规则');
+  if (opt.intervalMs !== undefined && (!Number.isInteger(opt.intervalMs) || opt.intervalMs <= 0 || opt.intervalMs > 2147483647)) throw Error('无效的调度间隔');
+  for (const n of [opt.timeout ?? 0, opt.graceMs ?? 0, opt.retries ?? 0, opt.pauseAfter ?? 0])
+    if (!Number.isSafeInteger(n) || n < 0 || n > 86400000) throw Error('无效任务选项');
+  if (opt.retries && (!opt.idempotent || opt.retries > 3)) throw Error('只可重试明确声明幂等的任务，最多三次');
+  if (opt.mode !== 'main' && runtimeScope.getStore()) throw Error('离线测试禁止启动隔离任务');
+  let state: Execution;
+  const callback = async () => {
+    const signal = state.controller.signal;
+    for (let n = 0; ; n++) {
+      signal.throwIfAborted();
+      try {
+        if (opt.mode === 'main') await opt.handler({ signal });
+        else await isolatedTask(opt, signal);
+        return;
+      } catch (error) {
+        if (signal.aborted || n >= (opt.retries ?? 0)) throw error;
+      }
+    }
+  };
+  const id = opt.cron !== undefined ? scheduleCron(opt.cron, callback) : scheduleInterval(callback, opt.intervalMs);
+  state = executions.get(scheduleMap.get(id));
+  state.options = opt;
+  state.timeout = opt.timeout ?? (opt.mode === 'main' ? 0 : 30000);
+  return id;
+}
+export function drainTasks(name: string) {
+  const pending: Promise<void>[] = [];
+  for (const item of scheduleMap.values())
+    if (item.appName === name) {
+      const state = executions.get(item);
+      if (state?.options && state.pending) pending.push(state.pending);
+    }
+  scheduleCancelByApp(name);
+  return Promise.allSettled(pending);
+}

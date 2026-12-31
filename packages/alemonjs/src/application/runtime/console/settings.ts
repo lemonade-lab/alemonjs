@@ -43,7 +43,7 @@ export function settings() {
     })
   );
 
-  return { snapshot, doc, raw, apps, values, data };
+  return { snapshot, doc, raw, apps, values, data, beforeWrite: undefined as (() => void) | undefined };
 }
 type Settings = ReturnType<typeof settings>;
 // Match getAppConfig's top-level package namespace. Do not infer fields from YAML.
@@ -106,6 +106,7 @@ function commit(s: Settings) {
     throw new ConsoleError('修改未通过配置校验，原文件未改动');
   }
   check(readConfigFiles(cfg.path).revision === s.raw, '配置已更新，请刷新', 409);
+  s.beforeWrite?.();
   writeConfigFiles(s.snapshot, YAML.parse(output), output);
   cfg.reload();
 }
@@ -202,7 +203,13 @@ export function configureApp(s: Settings, name: string, patch: Record<string, un
   for (const [key, value] of Object.entries(patch)) {
     const path = ['apps', name, key];
 
-    if (key === 'prefix') {
+    if (key === 'access') {
+      if(value===null) s.doc.deleteIn(path);
+      else {
+        check(mapping(value),'无效范围');
+        s.doc.setIn(path,value);
+      }
+    } else if (key === 'prefix') {
       check(typeof value === 'string' && value.length <= 64 && !/\s/.test(value), '前缀不能含空白');
       if (value) {
         s.doc.setIn(['apps', name, 'command', 'prefix'], value);
@@ -287,6 +294,7 @@ export function configMoveNames(s: Settings, action: 'split' | 'merge', input: {
 
 export function moveConfigs(s: Settings, names: string[], split: boolean) {
   try {
+    s.beforeWrite?.();
     moveConfigSections(s.snapshot, names, split);
   } catch {
     throw new ConsoleError('配置移动失败，请刷新并检查文件权限、目标路径及 YAML 锚点引用');
@@ -384,6 +392,7 @@ export function transferConfig(s: Settings, action: 'import' | 'export', input: 
   } catch {
     throw new ConsoleError('访问策略无效');
   }
+  s.beforeWrite?.();
   writeConfigFiles(s.snapshot, next);
   getConfig().reload();
 }
@@ -404,4 +413,18 @@ export function changeManagedApp(s: Settings, name: string, add: boolean, remove
     }
   }
   commit(s);
+}
+
+export function restoreConfiguration(s: Settings, data: Record<string, unknown>) {
+  validateTree(data);
+  for (const field of fields) {
+    const value = keys(field.path).reduce((v, k) => v?.[k], data);
+    if (value !== undefined) validateField(field, value);
+  }
+  validateAccessConfig(data);
+  normalizeAppsConfig(data.apps);
+  check(settings().raw === s.raw, '配置已变化', 409);
+  s.beforeWrite?.();
+  writeConfigFiles(s.snapshot, data);
+  getConfig().reload();
 }

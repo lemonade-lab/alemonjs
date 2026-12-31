@@ -1,3 +1,4 @@
+import { isEventMountCurrent } from './event-mounts.js';
 import type { EventErrorContext } from '../../types/index.js';
 import { getChildrenApp } from './store.js';
 import { showErrorModule } from '../../common/utils.js';
@@ -7,6 +8,9 @@ import { showErrorModule } from '../../common/utils.js';
  * 返回 true 表示继续当前链路，false 表示终止。
  */
 export const dispatchEventError = async (context: EventErrorContext): Promise<boolean> => {
+  if (!isEventMountCurrent(context.appName)) {
+    return true;
+  }
   const app = getChildrenApp(context.appName);
   const onEventError = app?.cycle?.onEventError;
 

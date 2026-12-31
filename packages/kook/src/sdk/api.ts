@@ -442,10 +442,11 @@ export class KOOKAPI {
   // ─── 服务器（Guild） ───
 
   /** 获取服务器列表 */
-  guildList(): Promise<any> {
+  guildList(params?: { page: number; page_size: number }): Promise<any> {
     return this.service({
       method: 'get',
-      url: ApiEnum.GuildList
+      url: ApiEnum.GuildList,
+      params
     });
   }
 

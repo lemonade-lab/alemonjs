@@ -1,5 +1,9 @@
+import { admission, maintenanceReply } from './console/traffic.js';
+import {bufferMessage} from './handover.js';
+import {onCurrentEventFinished} from './hook-event-context.js';
+import { beginTrace, traceStep } from './console/traces.js';
 import { runMediaEvent } from '../../common/media-event.js';
-import { observe } from './console/social.js';
+import { observeConnection } from './console/connections.js';
 import { matchEventReply, respondToEvent } from './console/event-replies.js';
 import { trackRuntimeTask, runtimeScope, runtimeNow, scopedMap } from '../../common/runtime-scope.js';
 import { conversationIdentity } from '../conversation.js';
@@ -132,15 +136,22 @@ const startProcessorCleanup = () => {
  * @returns
  */
 export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data?: any) => {
+  if((name==='message.create'||name==='private.message.create')&&bufferMessage(event, done=>processAdmitted(name,event,data,done)))return;
+  processAdmitted(name,event,data);
+};
+function processAdmitted<T extends EventKeys>(name:T,event:Events[T],data:any,done?:()=>void){
   startProcessorCleanup();
   void trackRuntimeTask(
     runMediaEvent(() =>
       withProcessorTrace(name, event, async () => {
+        if(done)onCurrentEventFinished(done);
         try {
+          if (name === 'message.create' || name === 'private.message.create') beginTrace(event);
           event['name'] = name;
           event['IsPrivate'] = event['IsPrivate'] ?? name.startsWith('private.');
           event['IsAtMe'] = event['IsAtMe'] ?? false;
 
+          traceStep(event, '补齐事件字段');
           if (skipConfiguredEvent(name, event)) {
             blockedBeforeDispatch.add(event);
             finishCurrentTrace('filtered');
@@ -306,6 +317,15 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
           }
 
           if (isMessage) {
+            const reason=admission(event);
+            if(reason){
+              blockedBeforeDispatch.add(event);
+              traceStep(event,reason);
+              await capture;
+              if(reason==='维护中')await maintenanceReply(event);
+              finishCurrentTrace('filtered');
+              return;
+            }
             const decision = checkMessageRateLimit(event, value?.processor ?? {});
 
             if (decision.allowed === false) {
@@ -326,7 +346,8 @@ export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data
             event['value'] = data;
           }
 
-          observe(event);
+          traceStep(event, '通过事件过滤与限流');
+          observeConnection(event);
           const response = !runtimeScope.getStore() && matchEventReply(name);
 
           if (response && !response.forward) {

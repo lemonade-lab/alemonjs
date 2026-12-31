@@ -1,3 +1,8 @@
+import { markPhase } from './health.js';
+import { releaseResources } from './resources.js';
+import { startOperations, stopOperations } from './console/operations.js';
+import { exclusiveOperations } from './console/api.js';
+import { answerConsoleCheck } from './console/auth.js';
 import { disposeMediaEvents } from '../../common/media-event.js';
 import { mediaStorage } from '../media-storage.js';
 import { startFlows, stopFlows } from './console/workflow.js';
@@ -14,8 +19,8 @@ import { cbpClient } from './cbp/index.js';
 import { loadModels } from './load-modules/load.js';
 import { defaultPort } from '../../common/variable.js';
 import { createServer } from './http-server.js';
-import { disposeAllRuntimeApps } from './store.js';
-import { scheduleCancelByApp, unregisterAppDir } from './schedule-store.js';
+import { listRuntimeApps, disposeAllRuntimeApps } from './store.js';
+import { drainTasks, scheduleCancelByApp, unregisterAppDir } from './schedule-store.js';
 import { dispatchDisposeAllApps } from './lifecycle-callbacks.js';
 import { clearActiveContexts } from './context-registry.js';
 
@@ -29,12 +34,17 @@ export const disposeClientRuntime = async () => {
     return;
   }
   runtimeDisposed = true;
+  markPhase('stopping');
+  process.off('message', answerConsoleCheck);
+  stopOperations();
   stopFlows();
+  await Promise.all(listRuntimeApps().map(app => drainTasks(app.name)));
   await dispatchDisposeAllApps();
   await disposeMediaEvents();
   clearActiveContexts();
   const apps = disposeAllRuntimeApps();
 
+  await Promise.allSettled(apps.map(app => releaseResources(app.name)));
   apps.forEach(app => {
     scheduleCancelByApp(app.name);
     unregisterAppDir(app.name);
@@ -46,6 +56,9 @@ const mainServer = () => {
 
   if (!port) {
     return;
+  }
+  if (process.send) {
+    process.on('message', answerConsoleCheck);
   }
   createServer(port, actualPort => {
     process.env._serverPort = String(actualPort);
@@ -92,6 +105,8 @@ export const startClientRuntime = async () => {
   await loadModels();
   if (!runtimeDisposed) {
     startFlows();
+    startOperations(exclusiveOperations);
+    markPhase('ready');
   }
 
   if (process.send) {

@@ -1,3 +1,4 @@
+import { observeHandler } from './observation.js';
 import { freemem, totalmem } from 'node:os';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
 import { runtimeScope } from '../../../common/runtime-scope.js';
@@ -74,10 +75,14 @@ export function countSent() {
     minute().sent++;
   }
 }
+export const failureStreaks = new Map<string, number>();
 export function countHandler(name: string, ms: number, error: boolean) {
   if (!name || runtimeScope.getStore()) {
     return;
   }
+  observeHandler(name, error, ms);
+  if (error) failureStreaks.set(name, (failureStreaks.get(name) || 0) + 1);
+  else failureStreaks.delete(name);
   const map = minute().plugins;
   const p = map.get(name) ?? { count: 0, total: 0, errors: 0 };
 

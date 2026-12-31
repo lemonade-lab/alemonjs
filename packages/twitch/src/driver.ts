@@ -49,6 +49,13 @@ export function createDriver(ctx: Context, SDK: any = { ChatClient, StaticAuthPr
   }
   const client = { api, chat, events };
   const actions = {
+    'social.directory': async ({ params: { kind, after } }: any) => {
+      if (kind !== 'groups') throw Error('Expected channels');
+      const names = chat.currentChannels.map((name: string) => name.replace(/^#/, '')).sort();
+      const i = Number(after || 0);
+      const users = names.length ? await api.users.getUsersByNames(names.slice(i, i + 100)) : [];
+      return { items: users.map((u: any) => ({ id: u.id, name: u.displayName })), next: i + 100 < names.length ? String(i + 100) : undefined };
+    },
     ...sendActions(async (t, f, p) => {
       if (t.private) {
         await api.whispers.sendWhisper(c.user_id, t.id, text(f));

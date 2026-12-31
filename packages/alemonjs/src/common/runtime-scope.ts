@@ -1,5 +1,6 @@
 import { trackMediaTask } from './media-event.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { ImportContext } from './import-context.js';
 
 /** Internal dependency boundary. Production execution keeps its existing defaults. */
 export type RuntimeScope = {
@@ -23,7 +24,7 @@ export type RuntimeExecution = {
   closed?: boolean;
 };
 export const runtimeScope = new AsyncLocalStorage<RuntimeScope>();
-export const runtimeExecution = new AsyncLocalStorage<RuntimeExecution>();
+export const runtimeExecution = new ImportContext<RuntimeExecution>();
 export const runtimeNow = () => runtimeScope.getStore()?.now() ?? Date.now();
 
 export function scopedResource<T>(key: symbol, create: () => T, fallback: T): T {

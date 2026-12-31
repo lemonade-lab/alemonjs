@@ -16,10 +16,11 @@ const { C2C_MESSAGE_CREATE, GROUP_AT_MESSAGE_CREATE } = await import('../lib/sen
 const { createMarkdownText } = await import('../lib/format.js');
 
 const requests = [];
+const images = [];
 const server = createServer(async (req, res) => {
   if (req.method === 'GET' && req.url.split('?')[0] === '/v2/media-images') {
     res.writeHead(200, { 'content-type': 'application/json', connection: 'close' });
-    return res.end(JSON.stringify({ images: [], total: 0 }));
+    return res.end(JSON.stringify({ images, total: images.length }));
   }
   let json = '';
   for await (const chunk of req) json += chunk;
@@ -46,7 +47,7 @@ try {
   requests.length = 0;
   const handlers = new Map();
   client.on = (name, handler) => handlers.set(name, handler);
-  const adapter = register(client, { botId: 'test', cbp: { send: event => onProcessor(event.name, event), onactions() {}, onapis() {} } });
+  const adapter = register(client, { botId: 'test', mediaDirectory: dir, cbp: { send: event => onProcessor(event.name, event), onactions() {}, onapis() {} } });
   const reply = Promise.withResolvers();
   setDirectSend(envelope => {
     queueMicrotask(() =>
@@ -113,6 +114,10 @@ try {
     .addImage(material)
     .addButtonGroup(Format.createButtonGroup().addRow().addButton('帮助', '/帮助', { type: 'command' }));
   const before = requests.length;
+  const [missing] = await message.send({ format: resourceBubble, replyId: 'private-inbound' });
+  assert.equal(missing.media.reason, 'MEDIA_EXPIRED');
+  assert.equal(requests.length, before);
+  images.push({ image_id: material.id, url: material.reference });
   const [converted] = await message.send({ format: resourceBubble, replyId: 'private-inbound' });
   assert.equal(converted.code, 2000);
   assert.equal(converted.delivery.actual, 'markdown');
@@ -124,6 +129,7 @@ try {
   assert.equal(posted.body.keyboard.content.rows[0].buttons[0].action.data, '/帮助');
   assert(posted.body.markdown.content.includes('@小柠檬'));
   assert(posted.body.markdown.content.includes(material.reference));
+  assert.equal(posted.body.markdown.force_verify_image_resource, true);
   const content = { markdown: { content: '<qqbot-at-user id="sender" />帮助' } };
   await adapter.onAction({ action: 'message.send', payload: { target, event, params: { content } } }, results => {
     assert.equal(results[0].code, 2000);

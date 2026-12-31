@@ -1,6 +1,8 @@
-## alemonc
+# alemonc
 
-ALemonJS 项目 CLI 工具，用于配置管理、平台管理、版本更新等。
+[版本管理](#版本管理) · [项目诊断](#项目诊断) · [平台管理](#平台管理) · [登录配置](#登录配置)
+
+`alemonc` 管理项目配置和依赖。启动机器人使用 `alemonjs start`，修复入口见[控制台指南](https://github.com/lemonade-lab/alemonjs/blob/main/docs/console.md#故障恢复)。
 
 ### 帮助
 
@@ -114,6 +116,8 @@ alemonc version update
 
 #### publish — 智能发布当前包
 
+以下是可选命令，任选其一。默认会推送 Git 产物分支，预演请使用 `--dry-run`。仓库 npm 发包流程见[发布清单](https://github.com/lemonade-lab/alemonjs/blob/main/README_PUSH.md)。
+
 ```sh
 alemonc publish
 alemonc publish patch
@@ -122,50 +126,33 @@ alemonc publish v1.0.33-rc.0
 alemonc publish --dry-run
 ```
 
-源码分支与产物分支：
+命令从当前 HEAD 创建隔离工作树，保留本地未提交和已暂存的修改。未提交的发布配置不会生效。
 
-| 当前源码分支      | 默认产物分支            | git tag                |
-| ----------------- | ----------------------- | ---------------------- |
-| `main` / `master` | `release`               | 创建并推送 `v<版本号>` |
-| `develop`         | `develop-release`       | 不创建、不推送         |
-| `feature/login`   | `feature-login-release` | 不创建、不推送         |
+- `main` 和 `master` 默认发布到 `release`。其他分支将斜杠替换成连字符并追加 `-release`，例如 `feature/login` 对应 `feature-login-release`。
+- `--branch <branch>` 指定产物分支，不能与源码分支相同。目标为 `release` 或以 `-release` 结尾时一并推送版本标签，其他目标只推送分支。
+- 从本地和远端的版本标签确定基线。默认递增最新正式版本的 patch，首次发布为 `0.0.1`。可指定版本（可带 v 前缀）或 `patch/minor/major/prepatch/preminor/premajor/prerelease`。预发布标识用 `--preid` 指定，默认 beta。
+- 按锁文件安装依赖。构建脚本优先使用 `alemonjs.build` 指定的名称，然后依次查找 `bundle`、`build`。`--skip-build` 仅使用提交中已有的文件。
+- 默认选择 lib、package.json、README.md。有 .npmignore 或非空 files 时使用 npm 的打包清单。保留源码中的 .gitignore 规则并添加 node_modules 和 __pycache__。
+- 只修改产物中的版本和 gitHead，移除开发依赖、工作区配置和构建生命周期脚本。默认保留其他脚本。需要全部移除或检查额外文件时，可在项目 package.json 中声明以下配置。
 
-`codex/soul-path-v1` 对应 `codex-soul-path-v1-release`，不打 tag。
-
-命令始终构建当前检出的源码分支，非主分支的产物分支名将源码分支名中的所有 `/` 替换为 `-`，再追加 `-release`。detached HEAD 状态下需先切换到源码分支。
-`--branch <branch>` 可以覆盖产物目标分支，但不能与当前源码分支相同；是否打 tag 仍由源码分支决定。
-
-```sh
-# 在 develop 分支：发布到 develop-release，保持本地版本，不打 tag
-alemonc publish
-# 在 develop 分支：递增本地版本，发布到 develop-release，不打 tag
-alemonc publish prepatch --preid beta
-# 在 main 分支：发布到 release，并创建版本 tag
-alemonc publish patch
+```json
+{
+  "alemonjs": {
+    "publish": {
+      "stripScripts": true,
+      "requiredFiles": ["lib/index.js", ".puppeteerrc.cjs"]
+    }
+  }
+}
 ```
 
-版本与打包行为：
+声明的 main 和 requiredFiles 必须在最终产物中存在且非空。requiredFiles 只检查包内相对路径，不会将 files 排除的文件加入产物。`--dry-run` 也检查文件，但不会推送。发布期间若产物分支或自动计算的目标版本发生变化，重新确认版本后再执行。分支和标签原子推送，已有标签不会被覆盖。
 
-- 只有主分支（`main` / `master`）查询 git tag 历史作为版本基线；其他分支只使用本地 `package.json.version`
-- 版本格式严格为：
-  - 正式版：`v1.0.33`
-  - 预发布版：`v1.0.33-alpha.0`、`v1.0.33-beta.0`、`v1.0.33-rc.0`、`v1.0.33-next.0`
-- `package.json.version` 保存为不带 `v` 的形式，如 `1.0.33`、`1.0.33-beta.0`
-- 不传参数时：
-  - 主分支：没有 tag 或本地版本高于最新 tag 时，直接发布本地版本；否则按最新 tag `patch +1`
-  - 其他分支：直接发布本地版本，不自动递增，可重复发布更新产物
-- 传 `patch/minor/major/prepatch/preminor/premajor/prerelease` 时会自动递增
-- 传具体版本号时可写 `v1.0.33` 或 `1.0.33`
-- `--preid` 仅允许 `alpha`、`beta`、`rc`、`next`
-- 默认先执行 `npm run build`
-- 默认发布内容是 `lib/`、`package.json`、`README.md`
-- 如果项目配置了 `.npmignore` 或 `package.json.files`，则切换为 npm 文件选择规则
-- 两种文件选择方式都会在发布分支提交 `.gitignore`，默认忽略 `node_modules/` 和 `__pycache__/`，并在后面保留源码提交中当前包的 `.gitignore` 规则。选中的构建产物仍会提交，例如源码忽略的 `lib/`
-- 获取 npm 文件清单时禁用生命周期脚本（如 `prepack`、`prepare`、`postpack`），避免重复构建和日志干扰；产物生成请放在 `build` 脚本中
-- 推送前清理产物目录中的 `package.json`：移除 `private`、`workspaces`、`devDependencies`、`packageManager`，以及 `build`、`prepublish`、`prepare`、`prepublishOnly`、`prepack`、`postpack`、`publish`、`postpublish` 脚本；清理后没有脚本则移除 `scripts`。保留运行时依赖、入口、安装脚本及其他元数据，源码中的对应字段不变
-- 最终把产物提交并推送到对应的产物分支；仅主分支创建并推送 tag
-- 默认要求 git 工作区干净，发布成功后仅在版本变化时自动提交当前源码分支中的 `package.json`
-- `--dry-run` 执行构建和文件选择，不推送分支或创建 tag，并恢复本地版本号
+##### GitHub Actions
+
+使用具有仓库写权限的 checkout，准备 Node.js 和项目包管理器，然后执行 `alemonc publish`。GitHub Actions 自动启用 CI 模式，使用机器人提交身份，检查 GITHUB_REF、GITHUB_SHA 和远端源码分支，允许匹配的 detached HEAD。成功后写入步骤摘要及 name、version、source_branch、source_commit、release_branch、release_commit、tag 输出。
+
+其他 CI 可用 `--ci` 禁用 Git 提示并在构建前和推送前核对远端源码。工作流检出其他仓库或从标签触发时，可用 `--source-branch main` 指定实际源码分支，当前 HEAD 仍须与该远端分支最新提交一致。普通本地发布保持当前分支和 Git 身份，无需 CI 参数。
 
 ---
 

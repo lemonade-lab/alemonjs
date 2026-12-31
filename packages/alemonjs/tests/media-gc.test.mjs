@@ -1,3 +1,5 @@
+import process from 'node:process';
+import { URL } from 'node:url';
 import test, { after } from 'node:test';
 import { execFileSync, spawn } from 'node:child_process';
 import assert from 'node:assert/strict';
@@ -6,6 +8,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { setImmediate, setTimeout } from 'node:timers';
 import { MediaGC, mediaGCPolicy, MediaReceiptCache, shutdownLogger } from 'alemonjs';
 after(() => shutdownLogger());
 
@@ -279,6 +282,7 @@ test('a fresh Node process collects manual and automatic uploads after release',
   const script = `
     import { createServer } from 'node:http';
 import { once } from 'node:events';
+import { setImmediate, setTimeout } from 'node:timers';
 import { MediaGC, mediaGCPolicy, MediaReceiptCache, shutdownLogger } from 'alemonjs';
     import assert from 'node:assert/strict';
     const [directory, inventory] = process.argv.slice(1);
@@ -1426,7 +1430,7 @@ test('manual references owned by the parent event never make an automatic send w
 });
 
 test('partial snapshots retain the original key across restarts and release only stable unleased misses', async t => {
-  const { gc, make, upload, tick, remote } = pool(t, { ...managed, reconcile: { ...managed.reconcile, takeoverHistory: false } });
+  const { gc, make, upload, tick, remote } = pool(t, { ...managed, capacityWaitMs: 0, reconcile: { ...managed.reconcile, takeoverHistory: false } });
   for (let i = 0; i < 89; i++) (await upload()).last = 1000000;
   const a = await gc.resolve('same', upload, true);
   await gc.retainScope('owner', a.reference);
@@ -1435,7 +1439,8 @@ test('partial snapshots retain the original key across restarts and release only
   for (const wait of [1000, 30000, 60000, 120000, 600000]) {
     tick(wait);
     const other = make();
-    assert.equal((await other.resolve('same', upload)).id, a.id);
+    await other.collect('emergency');
+    await assert.rejects(other.resolve('same', upload, false, undefined, 'owner'), { code: 'MEDIA_QUOTA_EXCEEDED' });
     assert.equal(other.stats().estimatedUsed, 90);
     assert.equal(other.stats().missingItems, 1);
     await assert.rejects(other.resolve('extra', upload, false, undefined, 'owner'), { code: 'MEDIA_QUOTA_EXCEEDED' });
@@ -1444,9 +1449,10 @@ test('partial snapshots retain the original key across restarts and release only
   assert.equal((await make().resolve('same', upload)).id, a.id);
   await gc.releaseScope('owner');
   remote.delete(a.id);
-  assert.equal((await make().resolve('same', upload)).id, a.id);
+  await assert.rejects(make().resolve('same', upload), { code: 'MEDIA_QUOTA_EXCEEDED' });
+  await make().collect('emergency');
   tick(299999);
-  assert.equal((await make().resolve('same', upload)).id, a.id);
+  await assert.rejects(make().resolve('same', upload), { code: 'MEDIA_QUOTA_EXCEEDED' });
   tick(2);
   const b = await make().resolve('same', upload);
   assert.notEqual(b.id, a.id);
@@ -1525,4 +1531,363 @@ test('a failed manual delete does not leak a removal lock or invalidate a live c
   await gc.delete(a);
   assert.equal(attempts, 2);
   assert.equal(remote.size, 0);
+});
+
+test('a slow cold inventory is verified once and leaves a bounded high-pressure wave', async t => {
+  const batches = [];
+  let active = 0,
+    peak = 0,
+    calls = 0;
+  const { gc, remote, upload } = pool(t, {
+    ...managed,
+    onCollection: s => batches.push(s),
+    inventory: async () => {
+      calls++;
+      await new Promise(done => setTimeout(done, 1050));
+      return [...remote.values()];
+    },
+    remove: async r => {
+      peak = Math.max(peak, ++active);
+      await new Promise(done => setTimeout(done, 6));
+      remote.delete(r.id);
+      active--;
+    }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = i + 1;
+  assert.equal(await gc.collect(), 10);
+  assert.equal(calls, 1);
+  assert.equal(peak, 3);
+  const b = batches[0];
+  assert.equal(b.reason, 'pressure');
+  assert.equal(b.inventoryChecks, 1);
+  assert(b.inventoryMs >= 1000 && b.deleteWallMs >= 15);
+  assert.deepEqual([b.waves, b.peakConcurrency, b.failed], [4, 3, 0]);
+  const stats = gc.stats();
+  assert.equal(stats.collectionReasons.pressure, 1);
+  assert(stats.deleteMs > stats.deleteWallMs && stats.meanDeleteMs > 0);
+  stats.collectionReasons.pressure = 0;
+  assert.equal(gc.stats().collectionReasons.pressure, 1);
+});
+
+test('an in-flight wave protects completed siblings and waits for 429 before launching more', async t => {
+  const started = Promise.withResolvers(),
+    resume = Promise.withResolvers();
+  const seen = [];
+  const { gc, remote, upload } = pool(t, {
+    ...managed,
+    reconcile: { ...managed.reconcile, rateLimited: e => e.message === '429' },
+    remove: async r => {
+      seen.push(r.reference);
+      const n = seen.length;
+      if (n === 4) {
+        started.resolve();
+        await resume.promise;
+        throw Error('429');
+      }
+      remote.delete(r.id);
+    }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = i + 1;
+  const run = gc.collect('emergency');
+  await started.promise;
+  try {
+    await new Promise(done => setImmediate(done));
+    await assert.rejects(gc.hold([seen[1]]), /removal in progress/);
+  } finally {
+    resume.resolve();
+  }
+  assert.equal(await run, 3);
+  assert.equal(await gc.collect('emergency'), 0);
+  assert.equal(seen.length, 4);
+  assert.equal(gc.stats().deleteFailures, 1);
+  assert.equal(gc.stats().collectionReasons.emergency, 1);
+});
+
+test('an idle eviction counts one successful reupload per hash within five minutes', async t => {
+  const { gc, upload, tick } = pool(t, managed);
+  await gc.resolve('redacted-source', upload);
+  tick(60000);
+  assert.equal(await gc.collect(), 1);
+  assert.equal(gc.stats().collectionReasons.idle, 1);
+  await Promise.all(Array.from({ length: 12 }, () => gc.resolve('redacted-source', upload)));
+  assert.equal(gc.stats().reuploads5m, 1);
+  tick(60000);
+  assert.equal(await gc.collect(), 1);
+  tick(300001);
+  await gc.resolve('redacted-source', upload);
+  assert.equal(gc.stats().reuploads5m, 1);
+  assert(!JSON.stringify(gc.stats()).includes('redacted-source'));
+});
+
+test('inventory failures are classified without retaining payloads and recover on a valid snapshot', async t => {
+  let step = 0;
+  const reasons = [];
+  const { gc, upload, tick, remote } = pool(t, {
+    ...managed,
+    onError: (_e, stage, reason) => {
+      if (stage === 'inventory') reasons.push(reason);
+    },
+    inventory: async () => {
+      const rows = [...remote.values()];
+      switch (step++) {
+        case 0:
+          return [...rows, rows[0]];
+        case 1:
+          return [...rows, { ...rows[0], id: 'other' }];
+        case 2:
+          return [{ ...rows[0], account: 'other' }];
+        case 3:
+          throw Object.assign(Error('private-url'), { code: 'ETIMEDOUT' });
+        case 4:
+          throw Object.assign(Error('private-url'), { code: 'private-key' });
+        default:
+          return rows;
+      }
+    }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = 1;
+  for (let i = 0; i < 5; i++) {
+    assert.equal(await gc.collect('emergency'), 0);
+    tick(61000);
+  }
+  assert.deepEqual(reasons, ['DUPLICATE_ID', 'DUPLICATE_REFERENCE', 'OWNER_MISMATCH', 'ETIMEDOUT', 'INVENTORY_REQUEST_FAILED']);
+  assert.equal(gc.stats().listFailures, 5);
+  assert(!JSON.stringify(gc.stats()).includes('private'));
+  assert.equal(await gc.collect('emergency'), 10);
+  assert.equal(gc.stats().inventoryFailures.ETIMEDOUT, 1);
+});
+
+test('a lease acquired during the probe protects the next candidate in the same batch', async t => {
+  const started = Promise.withResolvers(),
+    resume = Promise.withResolvers();
+  const removed = [];
+  const { gc, remote, upload } = pool(t, {
+    ...managed,
+    remove: async r => {
+      removed.push(r.id);
+      if (removed.length === 1) {
+        started.resolve();
+        await resume.promise;
+      }
+      remote.delete(r.id);
+    }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = i + 1;
+  const batch = gc.collect('emergency');
+  await started.promise;
+  const lease = gc.hold(['ref-file-2']);
+  resume.resolve();
+  const [count, release] = await Promise.all([batch, lease]);
+  assert.equal(count, 10);
+  assert(!removed.includes('file-2'));
+  assert.equal(new Set(removed).size, 10);
+  await release();
+});
+
+test('a deleted reference stays unusable after tombstone expiry in three fresh processes', { timeout: 20000 }, async t => {
+  const { gc, upload, tick, directory, remote } = pool(t, managed);
+  const item = await gc.resolve('reusable', upload);
+  tick(60001);
+  assert.equal(await gc.collect('major'), 1);
+  assert.equal(remote.size, 0);
+  await gc.collect('emergency');
+  tick(601000);
+  const code = `
+ import { MediaGC, shutdownLogger } from 'alemonjs';
+ import assert from 'node:assert/strict';
+ const gc=new MediaGC({directory:process.argv[1],namespace:['demo','bot','files'],now:()=>1661001,
+ capability:{upload:true,list:true,delete:true,maxItems:100},owns:()=>true,validUntil:()=>9999999,
+ reconcile:{takeoverHistory:true,lastUsedAt:r=>r.last},inventory:async()=>[],remove:async()=>assert.fail(),isQuota:()=>false});
+ try {
+ await assert.rejects(gc.touch(process.argv[2],false,process.argv[3]),{code:'MEDIA_EXPIRED'});
+ await assert.rejects(gc.verifyReferences([process.argv[2]]),{code:'MEDIA_EXPIRED'});
+ }finally{gc.close();await shutdownLogger();}
+ `;
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', code, directory, item.reference, item.id], {
+        cwd: new URL('..', import.meta.url),
+        stdio: ['ignore', 'ignore', 'inherit']
+      });
+      assert.equal((await once(child, 'exit'))[0], 0);
+    })
+  );
+  assert.notEqual((await gc.resolve('reusable', upload)).reference, item.reference);
+});
+
+test('successful send protection is durable, scales at 90 and failed sends do not extend it', async t => {
+  const { gc, make, upload, remote, tick } = pool(t, managed);
+  const a = await gc.resolve('sent', upload);
+  const b = await gc.resolve('failed', upload);
+  await (
+    await gc.hold([a.reference])
+  )(true);
+  await (
+    await gc.hold([b.reference])
+  )(false);
+  for (let i = 2; i < 90; i++) (await upload()).last = 1000000;
+  tick(29999);
+  const other = make({ reconcile: { ...managed.reconcile, takeoverHistory: false } });
+  assert.equal(await other.collect('emergency'), 1);
+  assert(remote.has(a.id) && !remote.has(b.id));
+  assert.equal(other.stats().postSendProtected, 1);
+  (await upload()).last = 1000000;
+  tick(2);
+  assert.equal(await other.collect('emergency'), 1);
+  assert(!remote.has(a.id));
+});
+
+test('aged simultaneous cache hits share one full verification and reject an unavailable inventory', async t => {
+  let offline = false,
+    reads = 0;
+  const { gc, remote, tick, upload } = pool(t, {
+    ...managed,
+    inventory: async () => {
+      reads++;
+      if (offline) throw Object.assign(Error('offline'), { code: 'ETIMEDOUT' });
+      return [...remote.values()];
+    }
+  });
+  const a = await gc.resolve('same', upload);
+  tick(60001);
+  const before = reads;
+  const values = await Promise.all(Array.from({ length: 24 }, () => gc.resolve('same', upload)));
+  assert(values.every(v => v.id === a.id));
+  assert.equal(reads - before, 1);
+  tick(60001);
+  offline = true;
+  await assert.rejects(gc.resolve('same', upload), { code: 'MEDIA_VERIFICATION_FAILED' });
+  assert.equal(gc.stats().resourceVerifyFailed, 1);
+  tick(61000);
+  offline = false;
+  remote.clear();
+  const b = await gc.resolve('same', upload);
+  assert.notEqual(a.id, b.id);
+  assert.equal(gc.stats().missingItems, 1);
+});
+
+test('default low inventory retains idle and hot temporary uploads for 24 and 72 hours', async t => {
+  const hour = 3600000;
+  const { gc, tick, remote, upload } = pool(t, { ...managed, graceMs: undefined, idleMs: undefined, validUntil: () => 90 * 24 * hour });
+  const cold = await gc.resolve('low', upload, true);
+  const hot = await gc.resolve('hot', upload);
+  await gc.resolve('hot', upload);
+  await gc.resolve('hot', upload);
+  tick(24 * hour - 1);
+  assert.equal(await gc.collect(), 0);
+  tick(1);
+  assert.equal(await gc.collect(), 1);
+  assert(!remote.has(cold.id) && remote.has(hot.id));
+  tick(48 * hour);
+  assert.equal(await gc.collect(), 1);
+  assert.equal(remote.size, 0);
+});
+
+test('post-send protection persists through reload at each pressure tier', async t => {
+  for (const [used, duration] of [
+    [60, 600000],
+    [70, 180000],
+    [80, 60000],
+    [90, 30000]
+  ]) {
+    const { gc, make, tick, upload } = pool(t, { ...managed, reconcile: { ...managed.reconcile, takeoverHistory: false } });
+    for (let n = 1; n < used; n++) (await upload()).last = 1;
+    const item = await gc.resolve('sent', upload);
+    await (
+      await gc.hold([item.reference])
+    )(true);
+    const other = make();
+    tick(duration - 1);
+    assert.equal(await other.collect(), 0);
+    assert.equal(other.stats().postSendProtected, 1);
+    tick(1);
+    assert.equal(await other.collect(), 1);
+    assert.equal(other.stats().postSendProtected, 0);
+  }
+});
+
+test('listed references expire inside a fresh snapshot and recover after confirmed renewal', async t => {
+  const { gc, upload, make, tick } = pool(t, { ...managed, validUntil: r => r.until });
+  const item = await upload();
+  item.until = 1000500;
+  await gc.verifyReferences([item.reference]);
+  tick(500);
+  await assert.rejects(make().touch(item.reference, false, item.id), { code: 'MEDIA_EXPIRED' });
+  await assert.rejects(gc.verifyReferences([item.reference]), { code: 'MEDIA_EXPIRED' });
+  item.until += 60000;
+  await gc.verifyReferences([item.reference]);
+  await make({ inventory: async () => assert.fail('fresh deadline should be shared') }).touch(item.reference, false, item.id);
+});
+
+for (const method of ['persist', 'load'])
+  test('sent protection survives transient lease ' + method + ' failure and retry', async t => {
+    const { MediaIndex } = await import('../lib/platform/media-index.js');
+    const { gc, make, upload, tick, deleted } = pool(t, managed);
+    const item = await gc.resolve('retry', upload);
+    const release = await gc.hold([item.reference]);
+    const original = MediaIndex.prototype[method];
+    let failed = false;
+    try {
+      MediaIndex.prototype[method] = async function (...args) {
+        if (!failed) {
+          failed = true;
+          throw new Error('transient lease failure');
+        }
+        return original.apply(this, args);
+      };
+      await release(true);
+    } finally {
+      MediaIndex.prototype[method] = original;
+    }
+    assert(failed);
+    await new Promise(resolve => setTimeout(resolve, 1300));
+    tick(61000);
+    const peer = make();
+    await peer.collect('major');
+    assert.equal(peer.stats().postSendProtected, 1);
+    assert.deepEqual(deleted, []);
+    tick(540000);
+    await peer.collect('major');
+    assert.deepEqual(deleted, [item.id]);
+  });
+
+test('three processes reject expired inventory and respect another sender’s protected delete boundary', { timeout: 20000 }, async t => {
+  const { gc, upload, tick, directory, remote, deleted } = pool(t, { ...managed, validUntil: r => r.until });
+  const expired = await upload();
+  expired.until = 1000010;
+  const good = await upload();
+  good.until = 9999999;
+  await gc.verifyReferences([expired.reference, good.reference]);
+  await (
+    await gc.hold([good.reference])
+  )(true);
+  tick(10);
+  const code = `
+    import { MediaGC, shutdownLogger } from 'alemonjs';
+    import assert from 'node:assert/strict';
+    const items=JSON.parse(process.argv[2]);
+    const gc=new MediaGC({directory:process.argv[1],namespace:['demo','bot','files'],now:()=>1000010,
+      capability:{upload:true,list:true,delete:true,maxItems:100},owns:()=>true,validUntil:r=>r.until,
+      reconcile:{takeoverHistory:true,lastUsedAt:r=>r.last},inventory:async()=>items,remove:async()=>assert.fail(),isQuota:()=>false});
+    try{
+      await assert.rejects(gc.verifyReferences([items[0].reference]),{code:'MEDIA_EXPIRED'});
+      await gc.verifyReferences([items[1].reference]);
+      await assert.rejects(gc.delete(items[1]),{code:'MEDIA_BUSY'});
+    }finally{gc.close();await shutdownLogger();}
+  `;
+  await Promise.all(
+    Array.from({ length: 3 }, async () => {
+      const child = spawn(process.execPath, ['--input-type=module', '-e', code, directory, JSON.stringify([...remote.values()])], {
+        cwd: new URL('..', import.meta.url),
+        stdio: ['ignore', 'ignore', 'inherit']
+      });
+      assert.equal((await once(child, 'exit'))[0], 0);
+    })
+  );
+  tick(599989);
+  await assert.rejects(gc.delete(good), { code: 'MEDIA_BUSY' });
+  assert.deepEqual(deleted, []);
+  tick(1);
+  await gc.delete(good);
+  assert.deepEqual(deleted, [good.id]);
 });

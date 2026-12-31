@@ -17,7 +17,7 @@
   </a>
 </p>
 
-ALemonJS 是支持 30 个平台的 Node.js 聊天机器人框架。可在控制台配置指令和回复，也可用 Router、Hook 和 Format 编写插件。
+ALemonJS 是 Node.js 聊天机器人框架。用控制台管理插件、排查连接问题，用 Router、Hook 和 Format 编写消息处理逻辑。
 
 [文档首页](./docs/README.md) · [控制台](./docs/console.md) · [消息组合](./packages/alemonjs/docs/adapter-combinations.md) · [离线测试](./packages/alemonjs/docs/testing.md)
 
@@ -31,6 +31,8 @@ cd alemonjs
 yarn install
 yarn dev
 ```
+
+已有机器人请先备份 YAML、同名 `.console` 目录和插件数据，再按[更新与回退](./docs/console.md#更新与回退)操作。
 
 ## 核心能力
 
@@ -128,23 +130,7 @@ export default async () => {
 
 ## 软件包
 
-### 平台适配器
-
-以下包名均省略 `@alemonjs/` 前缀。
-
-- **QQ** [qq-bot](https://www.npmjs.com/package/@alemonjs/qq-bot) · [icqq](https://www.npmjs.com/package/@alemonjs/icqq) · [onebot](https://www.npmjs.com/package/@alemonjs/onebot) · [milky](https://www.npmjs.com/package/@alemonjs/milky)
-- **微信** [wechat](https://www.npmjs.com/package/@alemonjs/wechat) · [wechat-clawbot](https://www.npmjs.com/package/@alemonjs/wechat-clawbot) · [wechat-kf](https://www.npmjs.com/package/@alemonjs/wechat-kf) · [wechat-official](https://www.npmjs.com/package/@alemonjs/wechat-official) · [wecom](https://www.npmjs.com/package/@alemonjs/wecom)
-- **协作** [dingtalk](https://www.npmjs.com/package/@alemonjs/dingtalk) · [feishu](https://www.npmjs.com/package/@alemonjs/feishu) · [google-chat](https://www.npmjs.com/package/@alemonjs/google-chat) · [mattermost](https://www.npmjs.com/package/@alemonjs/mattermost) · [slack](https://www.npmjs.com/package/@alemonjs/slack) · [teams](https://www.npmjs.com/package/@alemonjs/teams) · [zulip](https://www.npmjs.com/package/@alemonjs/zulip)
-- **社区** [bubble](https://www.npmjs.com/package/@alemonjs/bubble) · [discord](https://www.npmjs.com/package/@alemonjs/discord) · [heybox](https://www.npmjs.com/package/@alemonjs/heybox) · [irc](https://www.npmjs.com/package/@alemonjs/irc) · [kook](https://www.npmjs.com/package/@alemonjs/kook) · [matrix](https://www.npmjs.com/package/@alemonjs/matrix) · [telegram](https://www.npmjs.com/package/@alemonjs/telegram)
-- **社交与直播** [douyin](https://www.npmjs.com/package/@alemonjs/douyin) · [douyinbot](https://www.npmjs.com/package/@alemonjs/douyinbot) · [instagram](https://www.npmjs.com/package/@alemonjs/instagram) · [line](https://www.npmjs.com/package/@alemonjs/line) · [messenger](https://www.npmjs.com/package/@alemonjs/messenger) · [twitch](https://www.npmjs.com/package/@alemonjs/twitch) · [whatsapp](https://www.npmjs.com/package/@alemonjs/whatsapp)
-
-### 扩展
-
-| Package                                                                | Description        |
-| ---------------------------------------------------------------------- | ------------------ |
-| [`@alemonjs/db`](https://www.npmjs.com/package/@alemonjs/db)           | 数据库模块         |
-| [`@alemonjs/process`](https://www.npmjs.com/package/@alemonjs/process) | 桌面端进程通信模块 |
-| [`create-alemonjs`](https://www.npmjs.com/package/create-alemonjs)     | 项目脚手架         |
+[核心包](./packages/alemonjs/README.md) · [平台适配器](./docs/README.md#平台适配器) · [数据库](./packages-ex/db/README.md) · [脚手架](./packages-cl/create-alemonjs/README.md)
 
 ## 生态
 
@@ -152,10 +138,8 @@ export default async () => {
 | ------------------------------------------------------------------------- | ---------------------- |
 | [`lvyjs`](https://github.com/lemonade-lab/lvyjs/tree/main/packages/lvyjs) | Node.js 开发与打包工具 |
 | [`jsxp`](https://github.com/lemonade-lab/lvyjs/tree/main/packages/jsxp)   | 截图工具               |
-| [`alemondesk`](https://github.com/lemonade-lab/alemondesk)                | 桌面端项目             |
-| [`alemongo`](https://github.com/lemonade-lab/alemongo)                    | 服务端项目             |
-| [`alemonapp`](https://github.com/lemonade-lab/alemonapp)                  | 手机端项目             |
-| [`alemonx`](https://github.com/lemonade-lab/alemonx)                      | Agent 开发运维         |
+| [`alemonre`](https://github.com/lemonade-lab/alemonapp)                  | 手机端             |
+| [`alemonx`](https://github.com/lemonade-lab/alemonx)                      | 开发运维工作台         |
 
 ## 仓库结构
 

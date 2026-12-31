@@ -1,4 +1,4 @@
-import { AsyncLocalStorage } from 'node:async_hooks';
+import { ImportContext } from './import-context.js';
 import { randomUUID } from 'node:crypto';
 
 type Notify = (action: 'media.resource.releaseScope' | 'media.resource.renewScope') => Promise<unknown>;
@@ -11,7 +11,7 @@ export type MediaEvent = {
   timer?: NodeJS.Timeout;
 };
 
-const storage = new AsyncLocalStorage<MediaEvent>();
+const storage = new ImportContext<MediaEvent>();
 const active = new Set<MediaEvent>();
 
 async function finish(scope: MediaEvent) {
@@ -130,3 +130,5 @@ export const disposeMediaEvents = (app?: string) =>
       })
       .map(finish)
   );
+
+export const borrowMediaEvent = <R>(run: () => R) => storage.borrow(run);

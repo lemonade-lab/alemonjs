@@ -1,3 +1,5 @@
+import { drainHttpServers } from '../../common/http-drain.js';
+import { FileRegistration, FileTreeView, FileView, findDirectoryMiddleware, type FileSource } from '../file-router/storage.js';
 import { runtimeScope, scopedResource, scopedMap } from '../../common/runtime-scope.js';
 /**
  * 全部挂在全局变量上，
@@ -5,13 +7,14 @@ import { runtimeScope, scopedResource, scopedMap } from '../../common/runtime-sc
  * 出现不同位置的模块也读取同一个数据
  * @description 存储器
  */
+import { getAppGeneration, releaseAppGeneration } from './load-modules/app-import.js';
 import { SinglyLinkedList } from '../../common/SinglyLinkedList.js';
 import {
   childrenCallbackRes,
   ChildrenCycle,
   EventCycleEnum,
   EventKeys,
-  FileTreeNode,
+  FileRouterStore,
   ResponseRoute,
   StoreMiddlewareItem,
   StoreResponseItem,
@@ -30,6 +33,7 @@ export type RuntimeAppCapability = {
   event: boolean;
   httpApi: boolean;
   web: boolean;
+  panelTitle?: string;
   schedule: boolean;
   expose: boolean;
 };
@@ -80,8 +84,7 @@ export const setConfiguredAppOrder = (names: readonly string[]) => {
 
 const configuredAppRank = (name: string) => (name === 'main' ? -1 : configuredAppOrder.get(name) ?? Number.MAX_SAFE_INTEGER);
 
-const orderedChildrenNames = () =>
-  Object.keys(getRuntimeCore().storeChildrenApp).sort(
+const orderedChildrenNames = () => Object.keys(getRuntimeCore().storeChildrenApp).sort(
     (left, right) => configuredAppRank(left) - configuredAppRank(right) || (appOrder.get(left) ?? -1) - (appOrder.get(right) ?? -1)
   );
 
@@ -104,6 +107,35 @@ export class Core {
 
 // Store 版本计数器 — ChildrenApp 注册/卸载时递增，用于脏标记缓存
 let _storeVersion = 0;
+
+// A replacement can reuse the same name and path. Compare the actual mounted records.
+// Weak membership avoids keeping retired plugin code alive through long-running messages.
+type MountCheck = (name: string) => boolean;
+const mountSnapshots = new WeakMap<object, { version: number; check: MountCheck }>();
+
+export function captureEventMounts() {
+  const core = getRuntimeCore();
+  const cached = mountSnapshots.get(core);
+
+  if (cached?.version === _storeVersion) {
+    return cached.check;
+  }
+  const version = _storeVersion;
+  const names = new Set(Object.keys(core.storeChildrenApp));
+  const ready = new WeakSet([...names].filter(isRuntimeAppEventReady).map(name => core.storeChildrenApp[name]));
+  const check = (name: string) => {
+    if (version === _storeVersion) {
+      return true;
+    }
+    const current = core.storeChildrenApp[name];
+
+    return current ? ready.has(current) && isRuntimeAppEventReady(name) : !names.has(name);
+  };
+
+  mountSnapshots.set(core, { version, check });
+
+  return check;
+}
 
 const createEmptyRuntimeCapabilities = (): RuntimeAppCapability => ({
   event: false,
@@ -156,7 +188,12 @@ const normalizeRuntimeAppError = (error?: unknown): RuntimeAppError | undefined 
 
 const sameRuntimeAppCapabilities = (left: RuntimeAppCapability, right: RuntimeAppCapability) => {
   return (
-    left.event === right.event && left.httpApi === right.httpApi && left.web === right.web && left.schedule === right.schedule && left.expose === right.expose
+    left.event === right.event
+    && left.httpApi === right.httpApi
+    && left.web === right.web
+    && left.panelTitle === right.panelTitle
+    && left.schedule === right.schedule
+    && left.expose === right.expose
   );
 };
 
@@ -364,6 +401,7 @@ export const listRuntimeApps = () => {
 
 export const disposeRuntimeApp = (name: string) => {
   clearRuntimeAppKoaRouters(name);
+  releaseAppGeneration(name, getAppGeneration(name));
 
   return updateRuntimeAppStatus(name, 'disposed');
 };
@@ -386,127 +424,49 @@ export const bumpStoreVersion = () => {
   _storeVersion++;
 };
 
-export class Response {
-  #cache: StoreResponseItem[] | null = null;
-  #cacheVersion = -1;
+export const fileSource: FileSource = {
+  version: () => runtimeScope.getStore() ? undefined : _storeVersion,
+  apps: () => {
+    const apps = getRuntimeCore().storeChildrenApp;
 
-  get value() {
-    if (!runtimeScope.getStore() && this.#cacheVersion === _storeVersion && this.#cache !== null) {
-      return this.#cache;
-    }
-    const data = eventChildrenNames().map(key => {
-      return getRuntimeCore().storeChildrenApp[key].response;
-    });
+    return eventChildrenNames().map(name => apps[name]);
+  }
+};
 
-    this.#cache = data.flat();
-    this.#cacheVersion = runtimeScope.getStore() ? -1 : _storeVersion;
-
-    return this.#cache;
+// 保留旧版公开入口，文件集合及树缓存统一由 file-router 管理。
+export class Response extends FileView<StoreResponseItem[]> {
+  constructor() {
+    super(fileSource, apps => apps.flatMap(app => app.response));
   }
 }
 
-/**
- * @deprecated 已被 ResponseTree 替代，保留仅为兼容
- */
+export class Middleware extends FileView<StoreMiddlewareItem[]> {
+  constructor() {
+    super(fileSource, apps => apps.flatMap(app => app.middleware));
+  }
+}
+
+/** @deprecated 已被 ResponseTree 替代，保留仅为兼容 */
 export class ResponseMiddleware {
   find(name: string, stateKey: string) {
-    if (typeof name !== 'string' || typeof stateKey !== 'string') {
-      return [];
-    }
-    if (!isRuntimeAppEventReady(name) || !getRuntimeCore().storeChildrenApp[name]) {
+    if (typeof name !== 'string' || typeof stateKey !== 'string' || !isRuntimeAppEventReady(name)) {
       return [];
     }
     const app = getRuntimeCore().storeChildrenApp[name];
 
-    if (!app.middlewareResponse) {
-      return [];
-    }
-    // 找根据
-    const state = stateKey.split(':');
-    // 慢慢的去掉最后一个。并识别是否存在对应的 middlewareResponse
-    const mr: StoreResponseItem[] = [];
-
-    // main:response 不算
-    while (state.length > 1) {
-      const key = state.join(':');
-
-      if (app.middlewareResponse[key]) {
-        mr.push(app.middlewareResponse[key]);
-      }
-      state.pop();
-    }
-
-    return mr;
+    return app ? findDirectoryMiddleware(app, stateKey) : [];
   }
 }
 
-// ─── 文件树构建 ───────────────────────────────────────────────
-
-function createTreeNode(): FileTreeNode {
-  return { files: [], children: new Map() };
+export class MiddlewareTree extends FileTreeView {
+  constructor() {
+    super(fileSource, 'middleware');
+  }
 }
 
-/**
- * 将扁平的 response 数组 + middlewareResponse 字典按 stateKey 层级组装为树
- */
-function buildFileTree(files: StoreResponseItem[], middlewareResponse: { [key: string]: StoreResponseItem } | undefined): FileTreeNode {
-  const root = createTreeNode();
-
-  for (const file of files) {
-    if (!file.stateKey) {
-      root.files.push(file);
-      continue;
-    }
-    const parts = file.stateKey.split(':');
-    let node = root;
-
-    for (const part of parts) {
-      if (!node.children.has(part)) {
-        node.children.set(part, createTreeNode());
-      }
-      node = node.children.get(part)!;
-    }
-    node.files.push(file);
-  }
-
-  if (middlewareResponse) {
-    for (const [key, mw] of Object.entries(middlewareResponse)) {
-      const parts = key.split(':');
-      let node = root;
-
-      for (const part of parts) {
-        if (!node.children.has(part)) {
-          node.children.set(part, createTreeNode());
-        }
-        node = node.children.get(part)!;
-      }
-      node.middleware = mw;
-    }
-  }
-
-  return root;
-}
-
-/**
- * 合并两棵文件树
- */
-function mergeFileTree(target: FileTreeNode, source: FileTreeNode) {
-  target.files.push(...source.files);
-
-  if (source.middleware) {
-    if (!target.middleware) {
-      target.middleware = source.middleware;
-    } else {
-      console.warn(`[mergeFileTree] middleware conflict at same stateKey, keeping first (${target.middleware.path}), discarding (${source.middleware.path})`);
-    }
-  }
-
-  for (const [key, child] of source.children) {
-    if (target.children.has(key)) {
-      mergeFileTree(target.children.get(key), child);
-    } else {
-      target.children.set(key, child);
-    }
+export class ResponseTree extends FileTreeView {
+  constructor() {
+    super(fileSource, 'response');
   }
 }
 
@@ -517,63 +477,6 @@ const attachRouteAppName = (appName: string, routes: ResponseRoute[] = []): Resp
     children: route.children ? attachRouteAppName(appName, route.children) : route.children
   }));
 };
-
-/**
- * 中间件文件树 — 替代扁平 Middleware 数组
- * 复用 buildFileTree / mergeFileTree，无 middlewareResponse（中间件无嵌套中间件概念）
- */
-export class MiddlewareTree {
-  #cache: FileTreeNode | null = null;
-  #cacheVersion = -1;
-
-  get value(): FileTreeNode {
-    if (!runtimeScope.getStore() && this.#cacheVersion === _storeVersion && this.#cache !== null) {
-      return this.#cache;
-    }
-
-    const root = createTreeNode();
-
-    for (const appKey of eventChildrenNames()) {
-      const app = getRuntimeCore().storeChildrenApp[appKey];
-      const subTree = buildFileTree(app.middleware ?? [], undefined);
-
-      mergeFileTree(root, subTree);
-    }
-
-    this.#cache = root;
-    this.#cacheVersion = runtimeScope.getStore() ? -1 : _storeVersion;
-
-    return this.#cache;
-  }
-}
-
-/**
- * 文件响应体树 — 替代扁平 Response + ResponseMiddleware 的组合
- */
-export class ResponseTree {
-  #cache: FileTreeNode | null = null;
-  #cacheVersion = -1;
-
-  get value(): FileTreeNode {
-    if (!runtimeScope.getStore() && this.#cacheVersion === _storeVersion && this.#cache !== null) {
-      return this.#cache;
-    }
-
-    const root = createTreeNode();
-
-    for (const appKey of eventChildrenNames()) {
-      const app = getRuntimeCore().storeChildrenApp[appKey];
-      const subTree = buildFileTree(app.response ?? [], app.middlewareResponse);
-
-      mergeFileTree(root, subTree);
-    }
-
-    this.#cache = root;
-    this.#cacheVersion = runtimeScope.getStore() ? -1 : _storeVersion;
-
-    return this.#cache;
-  }
-}
 
 export class ResponseRouter {
   #cache: any[] | null = null;
@@ -625,25 +528,6 @@ export class MiddlewareRouter {
       }
 
       return [];
-    });
-
-    this.#cache = data.flat();
-    this.#cacheVersion = runtimeScope.getStore() ? -1 : _storeVersion;
-
-    return this.#cache;
-  }
-}
-
-export class Middleware {
-  #cache: StoreMiddlewareItem[] | null = null;
-  #cacheVersion = -1;
-
-  get value() {
-    if (!runtimeScope.getStore() && this.#cacheVersion === _storeVersion && this.#cache !== null) {
-      return this.#cache;
-    }
-    const data = eventChildrenNames().map(key => {
-      return getRuntimeCore().storeChildrenApp[key].middleware;
     });
 
     this.#cache = data.flat();
@@ -760,14 +644,7 @@ export class State {
 export class ChildrenApp {
   // 名字
   #name = null;
-  // 中间件
-  #middleware: StoreMiddlewareItem[] = [];
-  // 响应体
-  #response: StoreResponseItem[] = [];
-  // 响应体下的中间件
-  #middlewareResponse: {
-    [key: string]: StoreResponseItem;
-  } = {};
+  #files = new FileRegistration();
   // 周期
   #cycle: ChildrenCycle = null;
 
@@ -778,34 +655,24 @@ export class ChildrenApp {
 
   #registerRes: childrenCallbackRes = {};
 
-  register(config: childrenCallbackRes) {
-    this.#registerRes = config;
+  register(config: childrenCallbackRes): FileRouterStore {
+    const files = this.#files.register(config?.fileRouter?.(this.#name));
+
+    this.#registerRes = config ?? {};
+
+    return files;
   }
 
-  /**
-   * 推送响应体
-   * @param data
-   */
   pushResponse(data: StoreResponseItem[]) {
-    this.#response = this.#response.concat(data);
+    this.#files.pushResponse(data);
   }
 
-  /**
-   * 推送响应下的中间件
-   */
-  pushResponseMiddleware(data: { [key: string]: StoreResponseItem }) {
-    this.#middlewareResponse = {
-      ...this.#middlewareResponse,
-      ...data
-    };
+  pushResponseMiddleware(data: FileRouterStore['responseMiddleware']) {
+    this.#files.pushResponseMiddleware(data);
   }
 
-  /**
-   * 推送中间件
-   * @param data
-   */
   pushMiddleware(data: StoreMiddlewareItem[]) {
-    this.#middleware = this.#middleware.concat(data);
+    this.#files.pushMiddleware(data);
   }
 
   /**
@@ -825,9 +692,7 @@ export class ChildrenApp {
     }
     getRuntimeCore().storeChildrenApp[this.#name] = {
       name: this.#name,
-      middleware: this.#middleware,
-      middlewareResponse: this.#middlewareResponse,
-      response: this.#response,
+      ...this.#files.snapshot(),
       cycle: this.#cycle,
       register: this.#registerRes
     };
@@ -894,9 +759,13 @@ const shutdown = async (reason: string) => {
   }
 
   stopping = true;
+  const drain = drainHttpServers();
+
+  if (drain !== undefined) { await drain; }
   logger.info?.(`[alemonjs][${reason}] 收到信号，正在关闭...`);
   await shutdownLogger();
-  process.exit(0);
+  // Preserve an explicit startup failure when a replacement worker disconnects.
+  process.exit(process.exitCode ?? 0);
 };
 
 // 各插件可能加载不同副本，进程退出和共享日志只由首个副本负责。

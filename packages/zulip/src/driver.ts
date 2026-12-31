@@ -19,6 +19,14 @@ export async function createDriver(ctx: Context, init: any = zulipInit) {
   };
   const request = async (path: string, method = 'GET', params: any = {}) => check(await client.callEndpoint(path, method, params));
   const actions = {
+    'social.directory': async ({ params: { kind } }: any) => {
+      if (kind === 'friends') {
+        const r = await request('/users');
+        return { items: r.members.filter((u: any) => u.is_active !== false && !u.is_bot).map((u: any) => ({ id: String(u.user_id), name: u.full_name })) };
+      }
+      const r = await request('/users/me/subscriptions');
+      return { items: r.subscriptions.map((x: any) => ({ id: x.name, name: x.name })) };
+    },
     ...sendActions(async (t, f, p) => {
       const topic = p.params?.topic ?? p.event?.value?.subject ?? c.default_topic;
 

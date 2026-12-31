@@ -1,12 +1,10 @@
-# [https://alemonjs.com/](https://alemonjs.com/)
+# @alemonjs/db
 
 提供 KV、Cache、Redis、Sequelize、本地文件和 S3 兼容对象存储。插件需要长期保存文件时，见[持久桶与临时桶](#持久桶与临时桶)。
 
-当前 SQL 方言支持：
+[安装](#安装) · [多实例](#多实例) · [配置示例](#配置示例) · [插件文件存储](#插件文件存储)
 
-- `pgsql`
-- `mysql`
-- `sqlite`
+SQL 方言支持 `pgsql`、`mysql` 和 `sqlite`。
 
 ```ts
 import { getIoRedis, getSequelize } from '@alemonjs/db';

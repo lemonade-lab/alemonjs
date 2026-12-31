@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  useSocial,
+  useGuildDirectory,
   useAnnounce,
   useAudio,
   useChannel,
@@ -165,6 +167,36 @@ const guildContext = {
   ChannelId: 'channel',
   Target: { scope: 'channel', targetId: 'channel', BotId: 'app' }
 };
+// Exercise the public directory path without an incoming QQ event.
+const social = useSocial({ Platform: 'qq-bot', BotId: 'app' })[0];
+const originalGuildServer = client.guildServer;
+const pages = [];
+client.guildServer = async request => {
+  pages.push(request);
+  if (request.url === '/users/@me/guilds') {
+    const start = request.params.after ? 101 : 1;
+    return Array.from({ length: start === 1 ? 100 : 1 }, (_, index) => ({ id: String(start + index), name: '频道' + (start + index), member_count: 8 }));
+  }
+  if (request.url === '/guilds/101/members') return [{ user: { id: '23', username: '测试' } }];
+  if (request.url === '/guilds/101') return { id: '101', name: '频道101', owner_id: '90' };
+  if (request.url === '/guilds/101/members/23') return { user: { id: '23', username: '测试' } };
+  throw Error('unexpected route');
+};
+try {
+  const directory = await social.directory('groups');
+  assert.equal(directory.rows.length, 101);
+  assert.deepEqual(directory.rows.at(-1), { id: '101', name: '频道101', note: '8' });
+  assert.deepEqual(pages.map(r => r.params.after), ['', '100']);
+  assert.equal((await social.members('101')).rows[0].id, '23');
+  const ctx = { Platform: 'qq-bot', BotId: 'app', GuildId: '101', SpaceId: 'GUILD:101' };
+  assert.equal((await useGuildDirectory(ctx)[0].info()).data.ownerId, '90');
+  assert.equal((await useMember(ctx)[0].profile({ userId: '23' })).data.userId, '23');
+  const before = pages.length;
+  await assert.rejects(useSocial({ Platform: 'qq-bot', BotId: 'other' })[0].directory('groups'));
+  assert.equal(pages.length, before);
+} finally {
+  client.guildServer = originalGuildServer;
+}
 const [guild] = useGuild(guildContext);
 await check(() => guild.info(), 'GET', '/guilds/guild');
 await check(() => guild.list(), 'GET', '/users/@me/guilds');

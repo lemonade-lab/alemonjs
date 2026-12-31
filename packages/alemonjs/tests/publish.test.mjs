@@ -1,3 +1,5 @@
+import process from 'node:process';
+import { URL } from 'node:url';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -14,6 +16,7 @@ function fixture(t, branch) {
   const remote = path.join(root, 'remote.git');
   fs.mkdirSync(cwd);
   const env = { ...process.env, GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1', HUSKY: '0' };
+  delete env.GITHUB_ACTIONS;
   const git = (...args) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
   git('init', '--bare', remote);
   git('init', '-b', branch);
@@ -457,5 +460,124 @@ for (const configured of ['missing', '', true]) {
     assert.match(result.stderr, /alemonjs.build 必须指定/);
     assert.equal(f.remoteGit('for-each-ref'), '');
     assertSourceUnchanged(f, before);
+  });
+}
+
+test('GitHub publishes detached branch HEAD with scoped bot identity and release outputs', t => {
+  const f = fixture(t, 'main');
+  const file = path.join(f.cwd, 'package.json');
+  const pkg = JSON.parse(fs.readFileSync(file, 'utf8'));
+  pkg.files = ['lib', '.puppeteerrc.cjs'];
+  pkg.scripts = { prepare: 'echo prepare-log', dev: 'node source.js' };
+  pkg.alemonjs = { publish: { stripScripts: true } };
+  fs.writeFileSync(file, JSON.stringify(pkg));
+  fs.writeFileSync(path.join(f.cwd, '.puppeteerrc.cjs'), 'module.exports = {}');
+  f.git('add', '.');
+  f.git('commit', '-m', 'CI package');
+  f.git('push', 'origin', 'main');
+  f.git('checkout', '--detach');
+  Object.assign(f.env, {
+    GITHUB_ACTIONS: 'true',
+    GITHUB_REF: 'refs/heads/main',
+    GITHUB_REF_NAME: 'main',
+    GITHUB_SHA: f.git('rev-parse', 'HEAD'),
+    GITHUB_OUTPUT: path.join(f.cwd, 'output'),
+    GITHUB_STEP_SUMMARY: path.join(f.cwd, 'summary')
+  });
+  f.succeed('patch', { dryRun: true });
+  assert.equal(fs.existsSync(f.env.GITHUB_OUTPUT), false);
+  f.succeed('patch');
+  const commit = f.remoteGit('rev-parse', 'release');
+  assert.equal(commit, f.remoteGit('rev-parse', 'v0.0.1'));
+  assert.equal(f.remoteGit('log', '-1', '--format=%an', 'release'), 'github-actions[bot]');
+  assert.equal(f.git('config', 'user.name'), 'Publish Test');
+  assert.equal(f.remoteGit('show', 'release:.puppeteerrc.cjs'), 'module.exports = {}');
+  assert.equal(JSON.parse(f.remoteGit('show', 'release:package.json')).scripts, undefined);
+  assert.ok(fs.readFileSync(f.env.GITHUB_OUTPUT, 'utf8').includes('release_commit=' + commit));
+  assert.ok(fs.readFileSync(f.env.GITHUB_STEP_SUMMARY, 'utf8').includes(f.env.GITHUB_SHA));
+});
+
+test('CI refuses stale sources, GitHub tag refs and mismatched checkouts', t => {
+  const f = fixture(t, 'main');
+  f.git('push', 'origin', 'main');
+  const sha = f.git('rev-parse', 'HEAD');
+  for (const [ref, commit] of [
+    ['refs/tags/main', sha],
+    ['refs/heads/main', 'bad'],
+    ['refs/heads/dev', sha]
+  ]) {
+    Object.assign(f.env, { GITHUB_ACTIONS: 'true', GITHUB_REF: ref, GITHUB_REF_NAME: ref.split('/').pop(), GITHUB_SHA: commit });
+    assert.match(f.publish().stderr, /GitHub/);
+  }
+  delete f.env.GITHUB_ACTIONS;
+  f.git('commit', '--allow-empty', '-m', 'unpublished');
+  assert.match(f.publish('patch', { ci: true }).stderr, /远端源码分支/);
+  assert.equal(f.remoteGit('branch', '--list', 'release'), '');
+  assert.equal(f.remoteGit('tag'), '');
+});
+
+for (const [label, main, requiredFiles, pattern] of [
+  ['missing main', './lib/missing.js', [], /lib\/missing.js/],
+  ['omitted config', './lib/index.js', ['.puppeteerrc.cjs'], /puppeteerrc/],
+  ['empty entry', './lib/empty.js', [], /empty.js/],
+  ['outside package', './lib/index.js', ['../package.json'], /包内相对路径/],
+  ['invalid rule', './lib/index.js', 'lib/index.js', /路径数组/]
+]) {
+  test('rejects incomplete artifact before publishing: ' + label, t => {
+    const f = fixture(t, 'main');
+    const pkg = { name: 'fixture', version: '1.0.0', main, files: ['lib'], alemonjs: { publish: { requiredFiles } } };
+    fs.writeFileSync(path.join(f.cwd, 'package.json'), JSON.stringify(pkg));
+    fs.writeFileSync(path.join(f.cwd, 'lib/empty.js'), '');
+    fs.writeFileSync(path.join(f.cwd, '.puppeteerrc.cjs'), 'module.exports = {}');
+    f.git('add', '.');
+    f.git('commit', '-m', 'rules');
+    const before = snapshot(f);
+    const result = f.publish('patch');
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, pattern);
+    assert.equal(f.remoteGit('for-each-ref'), '');
+    assertSourceUnchanged(f, before);
+  });
+}
+
+test('CI source override checks the actual checkout against the selected remote branch', t => {
+  const f = fixture(t, 'main');
+  f.git('push', 'origin', 'main');
+  f.git('checkout', '--detach');
+  Object.assign(f.env, {
+    GITHUB_ACTIONS: 'true',
+    GITHUB_REF: 'refs/tags/v0.1.0',
+    GITHUB_SHA: 'other-repo',
+    GITHUB_OUTPUT: path.join(f.cwd, 'output'),
+    GITHUB_STEP_SUMMARY: path.join(f.cwd, 'summary')
+  });
+  assert.match(f.publish('patch', { sourceBranch: 'missing' }).stderr, /远端源码分支/);
+  f.succeed('patch', { sourceBranch: 'main' });
+  assert.equal(f.remoteGit('rev-parse', 'release'), f.remoteGit('rev-parse', 'v0.0.1'));
+});
+
+for (const [ref, pattern] of [
+  ['refs/heads/release', /发布分支已变化/],
+  ['refs/tags/v3.0.0', /版本基线已变化/],
+  ['refs/heads/main', /远端源码分支/]
+]) {
+  test('rejects concurrent change during artifact commit: ' + ref, t => {
+    const f = fixture(t, 'main');
+    f.git('push', 'origin', 'main');
+    f.succeed('patch');
+    const base = f.remoteGit('rev-parse', 'release');
+    const remote = f.git('remote', 'get-url', 'origin');
+    const next = ref === 'refs/heads/main' ? base : f.git('rev-parse', 'HEAD');
+    fs.writeFileSync(
+      path.join(f.cwd, '.git/hooks/post-commit'),
+      `#!/bin/sh\nunset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE\ngit --git-dir="${remote}" update-ref ${ref} ${next}\n`,
+      { mode: 0o755 }
+    );
+    const result = f.publish('patch', { ci: true });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, pattern);
+    assert.equal(f.remoteGit('rev-parse', ref), next);
+    assert.equal(f.remoteGit('tag', '--list', 'v0.0.2'), '');
+    if (ref !== 'refs/heads/release') assert.equal(f.remoteGit('rev-parse', 'release'), base);
   });
 }

@@ -1,4 +1,7 @@
+import type WebSocket from 'ws';
 type PromiseHandlers = {
+  socket: WebSocket;
+  sending: boolean;
   resolve: (value: any) => void;
   reject: (reason?: any) => void;
 };
@@ -14,15 +17,17 @@ export const generateUniqueId = () => {
 // 超时时间
 export const timeoutTime = 1000 * 12; // 12秒
 
-/** Reject every in-flight action when a transport can no longer deliver it. */
-export const rejectPendingActions = (reason: Error) => {
-  for (const [id, { reject }] of actionResolves) {
+/** Reject only requests owned by the disconnected socket. */
+export const rejectPendingActions = (reason: Error, socket: WebSocket) => {
+  for (const [id, { reject, socket: owner }] of actionResolves) {
+    if (owner !== socket) continue;
+    actionResolves.delete(id);
     const timeout = actionTimeouts.get(id);
+    actionTimeouts.delete(id);
     if (timeout) {
       clearTimeout(timeout);
     }
     reject(reason);
   }
-  actionResolves.clear();
-  actionTimeouts.clear();
+
 };

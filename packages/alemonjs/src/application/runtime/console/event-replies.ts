@@ -41,12 +41,12 @@ export const eventNames = {
 type Rule = { event: keyof typeof eventNames; enabled: boolean; forward: boolean; blocks: ReplyBlock[] };
 let cache: { path: string; rules: Map<string, Rule> };
 
-function validate(item: unknown): Rule {
+export function validateEventReply(item: unknown, hasAsset?: (id: string) => boolean): Rule {
   check(item && typeof item === 'object' && 'event' in item && typeof item.event === 'string' && Object.hasOwn(eventNames, item.event), '未知事件');
   check('enabled' in item && typeof item.enabled === 'boolean' && 'forward' in item && typeof item.forward === 'boolean', '请设置启用和传递开关');
   check('blocks' in item && Array.isArray(item.blocks), '无效响应内容');
 
-  return { event: item.event as Rule['event'], enabled: item.enabled, forward: item.forward, blocks: item.blocks.length ? validateBlocks(item.blocks) : [] };
+  return { event: item.event as Rule['event'], enabled: item.enabled, forward: item.forward, blocks: item.blocks.length ? validateBlocks(item.blocks, hasAsset) : [] };
 }
 
 export function eventReplies(refresh = false) {
@@ -63,7 +63,7 @@ export function eventReplies(refresh = false) {
 
       check(stored.version === 1 && Array.isArray(stored.rules), '无效事件响应文件');
       for (const entry of stored.rules) {
-        const rule = validate(entry);
+        const rule = validateEventReply(entry);
 
         check(!rules.has(rule.event), '重复事件');
         rules.set(rule.event, rule);
@@ -79,8 +79,19 @@ export function eventReplies(refresh = false) {
 }
 
 export function saveEventReply(input: unknown) {
-  const rule = validate(input);
-  const rules = new Map(eventReplies()).set(rule.event, rule);
+  saveEventReplies([input]);
+}
+
+export function saveEventReplies(items: unknown[]) {
+  check(Array.isArray(items) && items.length > 0 && items.length <= Object.keys(eventNames).length, '无效事件响应列表');
+  const rules = new Map(eventReplies(true));
+  const seen = new Set<string>();
+  for (const item of items) {
+    const rule = validateEventReply(item);
+    check(!seen.has(rule.event), '事件响应重复');
+    seen.add(rule.event);
+    rules.set(rule.event, rule);
+  }
 
   atomic(cache.path, JSON.stringify({ version: 1, rules: [...rules.values()] }, null, 2));
   cache.rules = rules;

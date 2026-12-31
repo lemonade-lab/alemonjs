@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/twitch",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "twitch social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",

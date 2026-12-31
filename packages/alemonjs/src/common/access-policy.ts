@@ -1,6 +1,7 @@
 import type { ActionTarget } from '../types/index.js';
 
 export type AccessSelector = {
+  userId?: string;
   platform?: string;
   botId?: string;
   channelId?: string;
@@ -10,6 +11,7 @@ export type AccessSelector = {
 export type AccessPolicy = { allow?: AccessSelector[]; deny?: AccessSelector[] };
 
 export type AccessEvent = {
+  UserId?: string;
   Platform?: string;
   BotId?: string;
   ChannelId?: string;
@@ -25,7 +27,7 @@ export function getAccessTarget(name: string, event: AccessEvent): AccessSelecto
   const isPrivate =
     name.startsWith('private.') || event.IsPrivate || (target ? target.scope === 'direct' || target.scope === 'c2c' : event.OpenId?.startsWith('DIRECT:'));
   const channelId = isPrivate ? undefined : target?.targetId ?? (event.SpaceId?.startsWith('GROUP:') ? event.SpaceId.slice(6) : event.ChannelId);
-  return { platform: event.Platform, botId: target?.BotId ?? event.BotId, scope: isPrivate ? 'private' : 'channel', channelId };
+  return { ...(event.UserId ? {userId:String(event.UserId)} : {}), platform: event.Platform, botId: target?.BotId ?? event.BotId, scope: isPrivate ? 'private' : 'channel', channelId };
 }
 
 function matches(selector: AccessSelector, target: AccessSelector): boolean {
@@ -96,7 +98,7 @@ export function validateAccessConfig(config: unknown): void {
         if (!isRecord(rule) || !Object.keys(rule).length) throw new Error(`${rulePath} must specify at least one selector`);
         for (const [field, value] of Object.entries(rule)) {
           if (field === 'scope' && (value === 'channel' || value === 'private')) continue;
-          if (['platform', 'botId', 'channelId'].includes(field) && typeof value === 'string' && value.trim() === value && value.length) continue;
+          if (['platform', 'botId', 'channelId', 'userId'].includes(field) && typeof value === 'string' && value.trim() === value && value.length) continue;
           throw new Error(`${rulePath}.${field} is not a valid selector`);
         }
         if (rule.scope === 'private' && Object.hasOwn(rule, 'channelId')) throw new Error(`${rulePath}.channelId cannot match private events`);

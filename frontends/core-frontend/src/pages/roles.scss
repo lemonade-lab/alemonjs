@@ -1,0 +1,77 @@
+.roles .roleItem,
+.roles > .row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  overflow-wrap: anywhere;
+}
+.roles .roleEmpty {
+  text-align: center;
+  padding: 48px 16px;
+}
+.roleEmpty svg {
+  margin: 0 auto 12px;
+  color: var(--accent);
+}
+.roleForm {
+  overflow-wrap: anywhere;
+}
+.roleForm label {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.roleForm input[type='checkbox'] {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.roleForm select {
+  width: 100%;
+  padding: 9px;
+  background: var(--page);
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  border-radius: 8px;
+  color: inherit;
+}
+.roleApp {
+  padding: 14px;
+  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
+  border-radius: 12px;
+}
+.roleApp small,
+.roleItem small {
+  color: var(--dim);
+}
+.roleApp > label small {
+  margin-left: auto;
+}
+.roleApp .actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.roleApp summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  padding: 12px 0 6px;
+}
+.roleApp details label {
+  padding: 6px 0;
+  flex-wrap: nowrap;
+}
+.roleApp details:not([open]) svg {
+  transform: rotate(-90deg);
+}
+.roleSave {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 8px 0;
+}

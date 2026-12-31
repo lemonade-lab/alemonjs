@@ -1,19 +1,10 @@
 # CBP v1
 
+[协议边界](#2-当前边界) · [消息结构](#4-envelope) · [错误处理](#7-结果与错误) · [动作表](#10-当前标准-action-名称表) · [兼容说明](./cbp-compatibility.md)
+
 ## 1. 定位
 
-CBP v1 是 `packages/alemonjs` 当前版本下已经落地的协议标准。
-
-它解决的是 4 件事：
-
-- 固定统一 envelope
-- 停止通过旧字段猜消息类型
-- 固定 `event / action / api / control` 四类语义
-- 为未来新接入端提供稳定协议面
-
-CBP v1 只描述协议层，不绑定具体传输层。
-
----
+CBP v1 统一消息封装和 `event / action / api / control` 四类语义。接入端根据协议字段区分消息，传输方式由具体实现选择。
 
 ## 2. 当前边界
 

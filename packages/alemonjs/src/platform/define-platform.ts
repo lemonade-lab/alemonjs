@@ -1,3 +1,4 @@
+import { drainHttpServers } from '../common/http-drain.js';
 import { logger, shutdownLogger } from '../common/logger.js';
 
 type Options = {
@@ -29,6 +30,9 @@ export const definePlatform = (options: Options) => {
       }
 
       stopping = true;
+      const drain = drainHttpServers();
+
+      if (drain !== undefined) { await drain; }
       logger.info?.(`[${platformName}][${reason}] 收到信号，正在关闭...`);
       if (runtimeCleanup) {
         let timer: ReturnType<typeof setTimeout> | undefined;
@@ -49,7 +53,7 @@ export const definePlatform = (options: Options) => {
         }
       }
       await shutdownLogger();
-      process.exit(0);
+      process.exit(process.exitCode ?? 0);
     };
 
     ['SIGINT', 'SIGTERM', 'SIGQUIT', 'disconnect'].forEach(sig => {

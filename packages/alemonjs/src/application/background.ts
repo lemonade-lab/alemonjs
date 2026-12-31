@@ -1,6 +1,7 @@
 import { runtimeExecution, runtimeScope } from '../common/runtime-scope.js';
 import { currentCallerApp } from './expose.js';
-import { withAppContext } from './runtime/app-context.js';
+import { captureGeneration, getAppGeneration } from './runtime/load-modules/app-import.js';
+import { currentAppContext, runAppContext } from './runtime/app-context.js';
 import { withoutEventContext } from './runtime/hook-event-context.js';
 
 /**
@@ -16,11 +17,17 @@ export function createBackgroundRunner<Args extends unknown[], Result>(callback:
     throw new Error('Background callbacks require a plugin context');
   }
 
+  const context = currentAppContext();
+  const generation = context?.name === owner ? context.generation : getAppGeneration(owner);
+  const retain = captureGeneration(generation);
+
   return (...args: Args): Result => {
     if (scope?.disposed) {
       throw new Error('Background callback runtime is disposed');
     }
 
-    return runtimeScope.run(scope, () => runtimeExecution.run(undefined, () => withAppContext(owner, () => withoutEventContext(() => callback(...args)))));
+    const run = () => runAppContext({ name: owner, generation }, () => callback(...args), retain());
+
+    return runtimeScope.run(scope, () => runtimeExecution.run(undefined, () => withoutEventContext(run)));
   };
 }

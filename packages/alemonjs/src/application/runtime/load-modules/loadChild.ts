@@ -1,16 +1,20 @@
+import { assertCanMount } from './upgrade-guard.js';
+import { openResources, releaseResources } from '../resources.js';
+import { beginHandover } from '../handover.js';
+import { hasApiFiles } from '../../api-router/discovery.js';
+import { defaultApiRouter, releaseDefaultApiRouter } from '../api-router.js';
 import { managedDir } from './managed.js';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { withAppContext } from '../app-context.js';
 import { dirname, join } from 'path';
 import { existsSync, readFileSync, realpathSync } from 'fs';
-import { createEventName, showErrorModule } from '../../../common/utils.js';
-import { getRecursiveDirFiles } from '../../../common/utils.js';
-import type { StoreMiddlewareItem, StoreResponseItem, DefineChildrenValue, childrenCallback } from '../../../types/index.js';
+import { showErrorModule } from '../../../common/utils.js';
+import { createFileRouter } from '../../file-router/discovery.js';
+import type { DefineChildrenValue, childrenCallback, childrenCallbackRes } from '../../../types/index.js';
 import { ChildrenApp, getRuntimeApp, getChildrenApp } from '../store.js';
 import { registerExpose } from '../../../application/expose.js';
 import { ResultCode } from '../../../common/variable.js';
-import { fileSuffixMiddleware } from '../../../common/variable.js';
-import { scheduleCancelByApp, registerAppDir, unregisterAppDir } from '../schedule-store.js';
+import { drainTasks, scheduleCancelByApp, registerAppDir, unregisterAppDir } from '../schedule-store.js';
 import { validateContextRegistration } from '../../context.js';
 import module from 'module';
 import {
@@ -23,9 +27,10 @@ import {
 } from '../store.js';
 import { normalizeAppsConfig } from '../../../common/apps-config.js';
 import { getConfig } from '../../../common/config.js';
+import { borrowImportContext } from '../hook-event-context.js';
 import { scopedMap } from '../../../common/runtime-scope.js';
 import { isValidPackageName } from '../http/routers/utils.js';
-import { prepareAppGeneration, getAppGeneration, importAppFile } from './app-import.js';
+import { releaseAppGeneration, includeApiDirectory, prepareAppGeneration, getAppGeneration, importAppFile } from './app-import.js';
 import { dispatchAppDispose, dispatchAppReady, dispatchRuntimeStatusChange } from '../lifecycle-callbacks.js';
 
 const initRequire = () => {};
@@ -39,6 +44,10 @@ export const resolvePackageDir = (appName: string) => {
   if (managed) {
     return managed;
   }
+  return unmanagedPackageDir(appName);
+};
+
+export const unmanagedPackageDir = (appName: string) => {
   const resolveWithPaths = require.resolve as typeof require.resolve & {
     paths?: (request: string) => string[] | null;
   };
@@ -145,18 +154,44 @@ const detectWebCapability = (startDir: string) => {
  * @param appName
  * @throws {Error} - 如果 mainPath 无效，抛出错误。
  */
-export const loadChildren = (mainPath: string, appName: string) => withAppContext(appName, () => loadChildrenInContext(mainPath, appName));
+export const loadChildren = (mainPath: string, appName: string) => {
+  // Keep the caller as owner across evaluation, factory, registration and mount.
+  assertCanMount(appName);
+  return borrowImportContext(() => withAppContext(appName, () => loadChildrenInContext(mainPath, appName)));
+};
+
+// A timed-out disposer still owns its resources. Never mount over it.
+const draining = scopedMap<string, Promise<void>>();
+export class DisposalPendingError extends Error {
+  constructor(name: string) {
+    super(name + ' 的资源释放超时，已阻止重复加载。请等待释放后重试，持续超时需重启机器人进程');
+  }
+}
 
 const deactivateApp = async (appName: string, status: 'failed' | 'disposed', error?: unknown, cycle = getChildrenApp(appName)?.cycle) => {
+  const generation = getAppGeneration(appName);
+
   clearRuntimeAppKoaRouters(appName);
+  releaseDefaultApiRouter(getRuntimeApp(appName));
   updateRuntimeAppStatus(appName, status, error);
   new ChildrenApp(appName).un();
-  scheduleCancelByApp(appName);
-  try {
-    await dispatchAppDispose(appName, error, cycle);
-  } finally {
+  const cleanup = drainTasks(appName).then(()=>dispatchAppDispose(appName, error, cycle)).then(()=>releaseResources(appName)).finally(() => {
+    draining.delete(appName);
+    releaseAppGeneration(appName, generation);
     scheduleCancelByApp(appName);
     unregisterAppDir(appName);
+  });
+  draining.set(appName, cleanup);
+  let timer: ReturnType<typeof setTimeout>;
+  try {
+    await Promise.race([
+      cleanup,
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new DisposalPendingError(appName)), 15000);
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
   }
 };
 
@@ -171,17 +206,18 @@ const loadChildrenInContext = async (mainPath: string, appName: string) => {
     return;
   }
   const mainDir = dirname(mainPath);
+  openResources(appName);
   const App = new ChildrenApp(appName);
   const kind = appName === 'main' ? 'main' : 'plugin';
   const baseCapabilities = {
     event: false,
-    httpApi: existsSync(join(mainDir, 'route', 'api')),
+    httpApi: hasApiFiles(mainPath),
     web: detectWebCapability(mainDir),
     schedule: false,
     expose: false
   };
 
-  registerRuntimeApp({
+  const runtimeApp = registerRuntimeApp({
     name: appName,
     kind,
     enabled: true,
@@ -190,6 +226,7 @@ const loadChildrenInContext = async (mainPath: string, appName: string) => {
     mainPath,
     capabilities: baseCapabilities
   });
+
   updateRuntimeAppStatus(appName, 'loading');
 
   // 注册应用目录，用于 schedule 自动推断 appName
@@ -198,9 +235,8 @@ const loadChildrenInContext = async (mainPath: string, appName: string) => {
   let app: childrenCallback = null;
 
   try {
-    const moduleApp: {
-      default: DefineChildrenValue;
-    } = await importAppFile(mainPath, getAppGeneration(appName));
+    const generation = getAppGeneration(appName);
+    const moduleApp: { default: DefineChildrenValue } = await importAppFile(mainPath, generation);
 
     if (!moduleApp?.default) {
       throw new Error('The Children is not default');
@@ -230,141 +266,45 @@ const loadChildrenInContext = async (mainPath: string, appName: string) => {
 
     await app?.onCreated?.();
 
-    const registerMounted = async () => {
-      const res = await app?.register();
+    const res: childrenCallbackRes = app?.register ? await app.register() : createFileRouter(mainPath);
 
-      validateContextRegistration(res);
-      const hasEventCapability = Boolean(
-        res && (res?.response || res?.middleware || res?.responseRouter || res?.middlewareRouter || res?.middlewareContent || res?.responseContent)
-      );
-      const hasExposeCapability = Boolean(res?.expose);
-      const hasKoaRouterCapability = Boolean(res?.koaRouter);
+    validateContextRegistration(res);
+    const hasEventCapability = Boolean(
+      res && (res?.response || res?.middleware || res?.responseRouter || res?.middlewareRouter || res?.middlewareContent || res?.responseContent)
+    );
+    const hasExposeCapability = Boolean(res?.expose);
+    const hasKoaRouterCapability = Boolean(res?.koaRouter);
 
-      // 注册接口的结果。
-      if (res && (hasEventCapability || res.consoleVariables || res.consoleActions)) {
-        App.register(res);
-      }
+    // HTTP file discovery also applies to apps with an explicit message register().
+    const apiRouter = res?.apiRouter ?? defaultApiRouter(runtimeApp, mainPath);
 
-      setRuntimeAppKoaRouters(appName, res?.koaRouter);
-
-      // 注册 expose 协议
-      if (res?.expose) {
-        registerExpose(appName, res.expose.getConfigs());
-      }
-      updateRuntimeAppCapabilities(appName, {
-        ...baseCapabilities,
-        httpApi: baseCapabilities.httpApi || hasKoaRouterCapability,
-        event: hasEventCapability,
-        expose: hasExposeCapability
-      });
-
-      // 加载完成
-      App.on();
-
-      // mounted
-      const emptyStore = { response: [], responseMiddleware: {}, middleware: [] };
-
-      await app?.onMounted?.(emptyStore);
-      await dispatchAppReady(appName, emptyStore);
-      updateRuntimeAppStatus(appName, 'ready');
-    };
-
-    const fileMounted = async () => {
-      const appsDir = join(mainDir, 'apps');
-      const appsFiles = getRecursiveDirFiles(appsDir);
-      // 使用 新 目录 response
-      const responseDir = join(mainDir, 'response');
-      const responseFiles = getRecursiveDirFiles(responseDir);
-      const files = [...appsFiles, ...responseFiles];
-      const resData: StoreResponseItem[] = [];
-
-      for (const file of files) {
-        // 切掉 mainDir
-        const url = file.path.replace(mainDir, '');
-        const stateKey = createEventName(url, appName);
-        const responseItem: StoreResponseItem = {
-          input: mainDir,
-          dir: dirname(file.path),
-          path: file.path,
-          name: file.name,
-          stateKey,
-          appName: appName
-        };
-
-        resData.push(responseItem);
-      }
-      App.pushResponse(resData);
-
-      /**
-       * load response middleware files
-       */
-      const responseAndMiddlewareFiles = getRecursiveDirFiles(responseDir, item => fileSuffixMiddleware.test(item.name));
-      const resAndMwData: {
-        [key: string]: StoreResponseItem;
-      } = {};
-
-      for (const file of responseAndMiddlewareFiles) {
-        // 切掉 mainDir
-        const url = file.path.replace(mainDir, '');
-        const stateKey = createEventName(url, appName);
-        const responseItem: StoreResponseItem = {
-          input: mainDir,
-          dir: dirname(file.path),
-          path: file.path,
-          name: file.name,
-          stateKey,
-          appName: appName
-        };
-
-        resAndMwData[stateKey] = responseItem;
-      }
-
-      App.pushResponseMiddleware(resAndMwData);
-
-      /**
-       * load middleware files
-       */
-      const mwDir = join(mainDir, 'middleware');
-      const mwFiles = getRecursiveDirFiles(mwDir, item => fileSuffixMiddleware.test(item.name));
-      const mwData: StoreMiddlewareItem[] = [];
-
-      for (const file of mwFiles) {
-        // 切掉 mainDir
-        const url = file.path.replace(mainDir, '');
-        const stateKey = createEventName(url, appName);
-        const middleware: StoreMiddlewareItem = {
-          input: mainDir,
-          dir: dirname(file.path),
-          path: file.path,
-          name: file.name,
-          stateKey,
-          appName: appName
-        };
-
-        mwData.push(middleware);
-      }
-      App.pushMiddleware(mwData);
-      updateRuntimeAppCapabilities(appName, {
-        ...baseCapabilities,
-        event: resData.length > 0 || Object.keys(resAndMwData).length > 0 || mwData.length > 0
-      });
-
-      // 加载完成
-      App.on();
-
-      // mounted
-      const mountedStore = { response: resData, responseMiddleware: resAndMwData, middleware: mwData };
-
-      await app?.onMounted?.(mountedStore);
-      await dispatchAppReady(appName, mountedStore);
-      updateRuntimeAppStatus(appName, 'ready');
-    };
-
-    if (app?.register) {
-      await registerMounted();
-    } else {
-      await fileMounted();
+    if (res?.apiRouter?.entryDir && existsSync(res.apiRouter.entryDir)) {
+      includeApiDirectory(getAppGeneration(appName), res.apiRouter.entryDir);
     }
+
+    const mountedStore = App.register(res);
+    const hasFiles = mountedStore.response.length > 0 || mountedStore.middleware.length > 0 || Object.keys(mountedStore.responseMiddleware).length > 0;
+
+    setRuntimeAppKoaRouters(appName, res?.koaRouter);
+
+    // 注册 expose 协议
+    if (res?.expose) {
+      registerExpose(appName, res.expose.getConfigs());
+    }
+    updateRuntimeAppCapabilities(appName, {
+      ...baseCapabilities,
+      panelTitle: baseCapabilities.web && typeof res?.panelTitle === 'string' ? res.panelTitle.trim().slice(0, 48) || undefined : undefined,
+      httpApi: apiRouter.available || hasKoaRouterCapability,
+      event: hasEventCapability || hasFiles,
+      expose: hasExposeCapability
+    });
+
+    // 加载完成
+    App.on();
+
+    await app?.onMounted?.(mountedStore);
+    await dispatchAppReady(appName, mountedStore);
+    updateRuntimeAppStatus(appName, 'ready');
   } catch (error) {
     showErrorModule(error);
     await deactivateApp(appName, 'failed', error, app);
@@ -380,7 +320,9 @@ export const refreshAppPackageOrder = () => {
 };
 
 const pending = scopedMap<string, Promise<unknown>>();
-const packageOperations = new AsyncLocalStorage<ReadonlyMap<string, { active: boolean }>>();
+
+type PackageOperation = { name?: string; parent?: PackageOperation };
+const packageOperations = new AsyncLocalStorage<PackageOperation>();
 
 const managePackage = <T>(appName: string, operation: () => Promise<T>, refreshOrder = true): Promise<T> => {
   if (typeof appName !== 'string' || appName === 'main' || !isValidPackageName(appName)) {
@@ -389,17 +331,21 @@ const managePackage = <T>(appName: string, operation: () => Promise<T>, refreshO
 
   const parentOperations = packageOperations.getStore();
 
-  if (parentOperations?.get(appName)?.active) {
-    return Promise.reject(new Error('Reentrant application package operation: ' + appName));
+  for (let current = parentOperations; current; current = current.parent) {
+    if (current.name === appName) {
+      return Promise.reject(new Error('Reentrant application package operation: ' + appName));
+    }
   }
 
   const task = (pending.get(appName) ?? Promise.resolve())
     .catch(() => {})
     .then(async () => {
-      const state = { active: true };
-      const operations = new Map(parentOperations);
+      if (draining.has(appName)) throw new DisposalPendingError(appName);
+      let parent = parentOperations;
 
-      operations.set(appName, state);
+      while (parent && !parent.name) { parent = parent.parent; }
+      const operations: PackageOperation = { name: appName, parent };
+
       try {
         return await packageOperations.run(operations, () => {
           if (refreshOrder) {
@@ -409,7 +355,7 @@ const managePackage = <T>(appName: string, operation: () => Promise<T>, refreshO
           return operation();
         });
       } finally {
-        state.active = false;
+        operations.name = undefined;
       }
     });
 
@@ -453,6 +399,7 @@ const resolvePackage = (appName: string, refresh: boolean) => {
 };
 
 const mountPackage = async (appName: string, reload: boolean) => {
+  assertCanMount(appName);
   const current = getRuntimeApp(appName);
 
   if (current?.status === 'ready' && !reload) {
@@ -460,6 +407,7 @@ const mountPackage = async (appName: string, reload: boolean) => {
   }
 
   const refresh = Boolean(current?.mainPath);
+  let mountedGeneration: string | undefined;
 
   try {
     const mainPath = resolvePackage(appName, refresh);
@@ -469,9 +417,13 @@ const mountPackage = async (appName: string, reload: boolean) => {
     if (current?.status === 'ready') {
       await deactivateApp(appName, 'disposed');
     }
-    activateGeneration?.();
+    if (activateGeneration) {
+      activateGeneration();
+      mountedGeneration = getAppGeneration(appName);
+    }
     await loadChildren(mainPath, appName);
   } catch (error) {
+    releaseAppGeneration(appName, mountedGeneration);
     if (current?.status !== 'ready') {
       registerRuntimeApp({
         name: appName,
@@ -499,15 +451,23 @@ const mountPackage = async (appName: string, reload: boolean) => {
 export const loadAppPackage = (appName: string) => managePackage(appName, () => mountPackage(appName, false));
 
 /** Detach an application and await its disposal hooks. */
-export const unloadAppPackage = (appName: string) =>
-  managePackage(appName, async () => {
-    if (getRuntimeApp(appName)?.status === 'ready') {
-      await deactivateApp(appName, 'disposed');
-    }
-  });
+export const unloadAppPackage = (appName: string) => managePackage(appName, async () => {
+  if (getRuntimeApp(appName)?.status === 'ready') {
+    await deactivateApp(appName, 'disposed');
+  } else {
+    await releaseResources(appName);
+  }
+});
 
 /** Replace an installed ESM application with the code currently on disk. */
-export const reloadAppPackage = (appName: string) => managePackage(appName, () => mountPackage(appName, true));
+export const reloadAppPackage = (appName: string) => managePackage(appName, async () => {
+  const finish = beginHandover(appName, getChildrenApp(appName)?.cycle?.bufferCommands);
+  try {
+    return await mountPackage(appName, true);
+  } finally {
+    finish(getRuntimeApp(appName)?.status === 'ready');
+  }
+});
 
 /** Startup loader keeps a failed package from preventing other apps from loading. */
 export const loadChildrenFile = async (appName: string) => {

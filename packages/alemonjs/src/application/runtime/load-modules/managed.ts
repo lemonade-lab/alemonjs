@@ -11,7 +11,7 @@ export function installed(): Managed[] {
   }
   const items: Managed[] = JSON.parse(readFileSync(manifest(), 'utf8'));
 
-  if (!Array.isArray(items) || items.some(x => ![x.active, x.previous].filter(Boolean).every(v => /^release-[a-zA-Z0-9]+$/.test(v.dir)))) {
+  if (!Array.isArray(items) || items.some(x => ![x.active, x.previous, ...(x.older ?? [])].filter(Boolean).every(v => /^release-[a-zA-Z0-9]+$/.test(v.dir)))) {
     throw Error('Invalid installed.json');
   }
 

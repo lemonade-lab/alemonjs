@@ -127,6 +127,22 @@ export function createDriver(ctx: Context, SDK: any = { App }) {
     return results.length === 1 ? results[0] : results;
   };
   const actions = {
+    'social.directory': async ({ params: { kind, after } }: any) => {
+      if (kind === 'friends') {
+        const r = await client.users.list({ cursor: after, limit: 200 });
+        return {
+          items: r.members
+            .filter((u: any) => !u.deleted && !u.is_bot && u.id !== 'USLACKBOT')
+            .map((u: any) => ({ id: u.id, name: u.profile?.display_name || u.real_name || u.name })),
+          next: r.response_metadata?.next_cursor
+        };
+      }
+      const r = await client.conversations.list({ types: 'public_channel,private_channel', exclude_archived: true, cursor: after, limit: 200 });
+      return {
+        items: r.channels.filter((x: any) => x.is_member !== false).map((x: any) => ({ id: x.id, name: x.name })),
+        next: r.response_metadata?.next_cursor
+      };
+    },
     ...sendActions(send),
     'me.info': () => client.auth.test(),
     'user.info': (p: any) => client.users.info({ user: p.UserId ?? p.params?.userId }),

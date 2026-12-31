@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import type { Predicate, Workflow, WorkflowContext, FlowSample, FlowReport, Operation } from '../../../types/workflow.js';
 import { evaluateAccess } from '../../../common/access-policy.js';
@@ -10,6 +11,29 @@ import { MessageDirect } from '../../format/message-api.js';
 import { composeBubbles } from './blocks.js';
 import { check, ConsoleError } from './storage.js';
 import { activeFlows, watchSchedule, capabilities, field, flows, validateFlow, outputText } from './workflow-store.js';
+
+export type FinishedFlow = FlowReport & { executionId: string };
+type Observer = (record: FinishedFlow) => void | Promise<void>;
+const observers = new Set<Observer>();
+
+/** Observe completed real runs without payloads, rendered output or action arguments. */
+export function onWorkflowFinished(observer: Observer) {
+  observers.add(observer);
+  return () => { observers.delete(observer); };
+}
+
+function notifyFinished(report: FlowReport) {
+  if (!observers.size) return;
+  const executionId = randomUUID();
+  for (const observer of observers) {
+    try {
+      const steps = report.steps.map(({ status, ms }, i) => ({ title: '步骤 ' + (i + 1), status, ms, detail: '' }));
+      void Promise.resolve(observer({ ...report, executionId, steps })).catch(() => logger.warn('工作流记录订阅失败'));
+    } catch {
+      logger.warn('工作流记录订阅失败');
+    }
+  }
+}
 
 const history: FlowReport[] = [];
 const waiting = new Map<AbortController, Workflow>();
@@ -360,6 +384,7 @@ async function execute(w: Workflow, c: WorkflowContext, date: Date, dry: boolean
   }
   if (!dry) {
     history.unshift(report);
+    notifyFinished(report);
     history.length = Math.min(100, history.length);
   }
 

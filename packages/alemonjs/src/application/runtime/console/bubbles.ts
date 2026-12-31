@@ -67,11 +67,15 @@ export const multipleAttachments = (blocks: ReplyBlock[]) => blocks.filter(isAtt
 
 // Shared by the editor preview and all console send paths. A segment-capable
 // adapter can preserve the order in one send. Attachment adapters cannot.
-export function imageDelivery(blocks: ReplyBlock[], platform: string) {
+export function imageDelivery(blocks: ReplyBlock[], platform: string, direct = false) {
   const inline = blocks.some(b => b.type === 'markdown' && b.items?.some(p => p.kind === 'image'));
   const qq = platform === 'qq-bot' || platform === 'qq-text';
   if (!inline) {
-    if (!qq || !multipleAttachments(blocks)) return { mode: 'unchanged', groups: [blocks] } as const;
+    if (
+      !(qq || (platform === 'telegram' && (blocks.some(b => b.type === 'buttons') || blocks.filter(isAttachment).length > 10))) ||
+      !multipleAttachments(blocks)
+    )
+      return { mode: 'unchanged', groups: [blocks] } as const;
     // Keep captions and buttons with their image. Start a new delivery only
     // when a second attachment would otherwise be lost.
     const groups: ReplyBlock[][] = [[]];
@@ -85,7 +89,12 @@ export function imageDelivery(blocks: ReplyBlock[], platform: string) {
     }
     return { mode: 'separate', groups } as const;
   }
-  const segments = platform === 'onebot' || platform === 'milky';
+  // Keep a single inline photo, caption and keyboard in one direct message.
+  const singlePhoto =
+    direct &&
+    platform === 'telegram' &&
+    blocks.reduce((n, b) => n + (isAttachment(b) ? 1 : b.type === 'markdown' ? b.items?.filter(x => x.kind === 'image').length ?? 0 : 0), 0) === 1;
+  const segments = singlePhoto || platform === 'onebot' || platform === 'milky' || (direct && !qq && !['telegram', 'discord', 'kook'].includes(platform));
   const mixedQQ = platform === 'qq-bot' && blocks.some(isAttachment);
   if (!segments && !mixedQQ && !['qq-text', 'discord', 'telegram', 'kook'].includes(platform)) return { mode: 'inline', groups: [blocks] } as const;
 

@@ -2,6 +2,8 @@
 export type ConnectionState = 'idle' | 'connecting' | 'ready' | 'reconnecting' | 'offline' | 'stopped';
 
 export type ConnectionBotStatus = {
+  /** Adapter validates and routes actions by explicit BotId. */
+  canRouteByBotId?: boolean;
   BotId: string;
   state: ConnectionState;
   transport?: string | null;

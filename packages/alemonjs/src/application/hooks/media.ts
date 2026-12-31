@@ -208,7 +208,9 @@ export const useMedia = (event?: ActionContext) => {
       return mediaGCPolicy(result.code === ResultCode.Ok ? result.data?.usages?.[usage] : undefined);
     },
     /** Fetch one page for its authoritative total. Missing limits never imply unlimited capacity. */
-    async quota({ usage }: { usage: MediaUsage }): Promise<Result<MediaQuota>> {
+    async quota({ usage, snapshot }: { usage: MediaUsage; snapshot?: MediaCapabilities }): Promise<Result<MediaQuota>> {
+      // A caller preparing a message may already have read capabilities for this account.
+      if (snapshot) return queryMediaQuota(call, snapshot, usage);
       const capabilities = await call('media.resource.capabilities', {});
       if (capabilities.code !== ResultCode.Ok) return { ...capabilities, data: null };
       return queryMediaQuota(call, capabilities.data, usage);

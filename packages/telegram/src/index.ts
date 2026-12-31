@@ -289,25 +289,23 @@ const main = () => {
   // 动画消息(GIF)
   client.on('animation', event => void handleMediaMessage(event));
 
-  client.on('new_chat_members', async event => {
-    // 机器人消息不处理
-    if (event?.from.is_bot) {
-      return;
-    }
-
-    const UserId = String(event?.from?.id);
+  const emitMember = (name: 'member.add' | 'member.remove', event: any, member: any) => {
+    if (!member?.id || !event.chat?.id) return;
+    const UserId = String(member.id);
     const [isMaster, UserKey] = getMaster(UserId);
-    const UserAvatar = await getUserProfilePhotosUrl(event?.from?.id);
-
+    const GuildId = String(event.chat.id);
     cbp.send(
-      FormatEvent.create('member.add')
+      FormatEvent.create(name)
         .addPlatform({ Platform: platform, value: event, BotId: botId })
-        .addGuild({ GuildId: String(event?.chat.id), SpaceId: String(event?.chat.id) })
-        .addChannel({ ChannelId: String(event?.chat.id) })
-        .addUser({ UserId: UserId, UserKey: UserKey, UserName: event?.from?.username, UserAvatar: UserAvatar, IsMaster: isMaster, IsBot: false })
-        .addMessage({ MessageId: String(event?.message_id) })
-        .add({ tag: 'txt' }).value
+        .addGuild({ GuildId, SpaceId: GuildId })
+        .addChannel({ ChannelId: GuildId })
+        .addUser({ UserId, MemberId: UserId, UserKey, UserName: member.username || member.first_name, IsMaster: isMaster, IsBot: !!member.is_bot })
+        .addMessage({ MessageId: String(event.message_id) })
+        .add({ tag: name === 'member.add' ? 'txt' : 'left_chat_member' }).value
     );
+  };
+  client.on('new_chat_members', event => {
+    for (const member of event.new_chat_members ?? []) emitMember('member.add', event, member);
   });
 
   // 消息编辑
@@ -342,25 +340,7 @@ const main = () => {
   });
 
   // 成员离开
-  client.on('left_chat_member', async event => {
-    if (!event?.from) {
-      return;
-    }
-
-    const UserId = String(event?.from?.id);
-    const [isMaster, UserKey] = getMaster(UserId);
-    const UserAvatar = await getUserProfilePhotosUrl(event?.from?.id);
-
-    cbp.send(
-      FormatEvent.create('member.remove')
-        .addPlatform({ Platform: platform, value: event, BotId: botId })
-        .addGuild({ GuildId: String(event?.chat.id), SpaceId: String(event?.chat.id) })
-        .addChannel({ ChannelId: String(event?.chat.id) })
-        .addUser({ UserId: UserId, UserKey: UserKey, UserName: event?.from?.username, UserAvatar: UserAvatar, IsMaster: isMaster, IsBot: false })
-        .addMessage({ MessageId: String(event?.message_id) })
-        .add({ tag: 'left_chat_member' }).value
-    );
-  });
+  client.on('left_chat_member', event => emitMember('member.remove', event, event.left_chat_member));
 
   // 按钮交互回调
   client.on('callback_query', async event => {
@@ -648,7 +628,7 @@ const main = () => {
 
           results.push(r);
         }
-        consume([createResult(ResultCode.Ok, data.action, results)]);
+        consume([createResult(results.length && results.every(x => x === true) ? ResultCode.Ok : ResultCode.Fail, data.action, results)]);
       } else if (data.action === 'guild.leave') {
         const res = await client
           .leaveChat(data.payload.GuildId)
@@ -656,11 +636,15 @@ const main = () => {
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
         consume([res]);
+      } else if (data.action === 'guild.capabilities') {
+        return consume([createResult(ResultCode.Ok, data.action, { rename: true, muteAll: true })]);
       } else if (data.action === 'guild.mute') {
         // Telegram 通过 setChatPermissions 实现全员禁言
         const chatId = data.payload.GuildId;
-        const duration = data.payload.params?.duration ?? 0;
-        const muted = duration > 0;
+        const { enable, duration } = data.payload.params ?? {};
+        if (typeof enable !== 'boolean' && !(enable === undefined && typeof duration === 'number' && Number.isFinite(duration) && duration >= 0))
+          return consume([createResult(ResultCode.FailParams, data.action, null)]);
+        const muted = enable ?? duration > 0;
         const res = await client
           .setChatPermissions(chatId, {
             can_send_messages: !muted,

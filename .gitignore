@@ -13,3 +13,5 @@ log
 *.logs
 .nx
 /.npmrc
+/.data
+null.console/

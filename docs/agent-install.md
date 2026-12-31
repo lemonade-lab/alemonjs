@@ -1,6 +1,6 @@
 # ALemonJS 安装指南
 
-目标：从没有 Node.js 的环境创建一个 ALemonJS 机器人开发项目，并验证依赖、测试和构建。
+首次安装请从环境检查开始。已有 Node.js 和 Yarn 可直接[创建项目](#3-创建项目)。仅运行机器人请用 [bot 模板](#5-只需要运行机器人时bot-模板)。参与框架开发请看[源码仓库](#7-维护-alemonjs-框架源码仓库)。
 
 ## 1. 检查环境与工作目录
 
@@ -23,8 +23,9 @@ yarn --version
 已安装 nvm 时跳过安装脚本，直接加载并安装 Node.js。尚未安装时，按 [nvm 官方安装说明](https://github.com/nvm-sh/nvm#installing-and-updating) 执行以下固定版本的安装脚本（需要 curl、网络以及可用的 bash）：
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh -o /tmp/alemonjs-install-nvm.sh
-bash /tmp/alemonjs-install-nvm.sh
+installer="$(mktemp)" &&
+  curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.40.8/install.sh -o "$installer" &&
+  bash "$installer"
 ```
 
 在当前终端加载 nvm，然后安装 Node.js：

@@ -1,11 +1,10 @@
 import { recordRuntimeError } from './runtime-scope.js';
 import { createHash as cryptoCreateHash } from 'node:crypto';
-import { readdirSync, Dirent, existsSync } from 'fs';
-import { join } from 'path';
+export { createEventName, getRecursiveDirFiles } from '../application/file-router/discovery.js';
 import path from 'path';
 import fs from 'fs';
 import module from 'module';
-import { fileSuffixResponse, ResultCode } from './variable.js';
+import { ResultCode } from './variable.js';
 import { logger } from './logger.js';
 
 export { createUserHashKey, fastHash, isMaster, matchIn, useUserHashKey } from './identity.js';
@@ -40,19 +39,6 @@ export const getCachedRegExp = (pattern: string | RegExp): RegExp => {
   return cached;
 };
 
-export const createEventName = (url: string, appKey: string) => {
-  let uri = url;
-
-  if (process.platform === 'win32') {
-    uri = uri.replace(/\\/g, '/');
-  }
-  const names = uri.split('/').filter(item => item !== '');
-
-  names.pop();
-
-  return `${appKey}:${names.join(':')}`;
-};
-
 export const stringToNumber = (str: string, size = 33) => {
   let hash = 5381;
   let i = str.length;
@@ -62,39 +48,6 @@ export const stringToNumber = (str: string, size = 33) => {
   }
 
   return hash >>> 0;
-};
-
-export const getRecursiveDirFiles = (
-  dir: string,
-  condition: (func: Dirent) => boolean = item => fileSuffixResponse.test(item.name)
-): {
-  path: string;
-  name: string;
-}[] => {
-  let results: {
-    path: string;
-    name: string;
-  }[] = [];
-
-  if (!existsSync(dir)) {
-    return results;
-  }
-  const list = readdirSync(dir, { withFileTypes: true });
-
-  list.forEach(item => {
-    const fullPath = join(dir, item.name);
-
-    if (item.isDirectory()) {
-      results = results.concat(getRecursiveDirFiles(fullPath, condition));
-    } else if (item.isFile() && condition(item)) {
-      results.push({
-        path: fullPath,
-        name: item.name
-      });
-    }
-  });
-
-  return results;
 };
 
 export const showErrorModule = (e: Error) => {

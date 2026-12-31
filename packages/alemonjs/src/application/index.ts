@@ -1,4 +1,7 @@
+export type {TaskOptions} from './runtime/isolated-task.js';
 export * from '../types/index.js';
+export type {UpgradeContext,UpgradeHooks} from './runtime/console/upgrade.js';
+export {trackResource} from './runtime/resources.js';
 export { defineChildren } from './define-children.js';
 export { defineResponse } from './define-response.js';
 export { defineMiddleware } from './define-middleware.js';
@@ -77,6 +80,7 @@ export {
 export {
   registerAppDir,
   unregisterAppDir,
+  scheduleTask,
   scheduleInterval,
   scheduleTimeout,
   scheduleCron,

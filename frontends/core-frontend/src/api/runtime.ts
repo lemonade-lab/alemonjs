@@ -19,6 +19,6 @@ export type RuntimeApp = {
   kind: 'main' | 'plugin';
   status: 'discovered' | 'loading' | 'ready' | 'failed' | 'disposed';
   enabled: boolean;
-  capabilities: { event?: boolean; web?: boolean; httpApi?: boolean; schedule?: boolean; expose?: boolean };
+  capabilities: { event?: boolean; web?: boolean; panelTitle?: string; httpApi?: boolean; schedule?: boolean; expose?: boolean };
   error?: { message?: string };
 };

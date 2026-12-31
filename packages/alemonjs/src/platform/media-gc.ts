@@ -18,6 +18,28 @@ class CapacityError extends Error {
   }
 }
 
+// Only these diagnostics may become counter keys. Never retain response text.
+const inventoryCodes = new Set([
+  'INVALID_TOTAL',
+  'TOTAL_CHANGED',
+  'INVALID_ITEMS',
+  'INVALID_ITEM',
+  'PAGE_OVERFLOW',
+  'INCOMPLETE_PAGE',
+  'INVALID_CURSOR',
+  'REPEATED_CURSOR',
+  'PAGE_LIMIT',
+  'DUPLICATE_ID',
+  'DUPLICATE_REFERENCE',
+  'OWNER_MISMATCH',
+  'LEASE_CONFLICT',
+  'ETIMEDOUT',
+  'ECONNABORTED',
+  'ECONNRESET',
+  'ECONNREFUSED',
+  'EAI_AGAIN',
+  'ENOTFOUND'
+]);
 class Scope<R extends Handle> {
   revision = 0;
   // One bounded, process-local counter set per shared account pool. No source
@@ -32,6 +54,19 @@ class Scope<R extends Handle> {
     maxPrepareMs: 0,
     collectionBatches: 0,
     emergencyBatches: 0,
+    collectionReasons: { quota: 0, emergency: 0, pressure: 0, idle: 0, major: 0 },
+    deleteWaves: 0,
+    peakDeleteConcurrency: 0,
+    deleteMs: 0,
+    deleteWallMs: 0,
+    reuploads5m: 0,
+    reuploads1h: 0,
+    resourceVerifyCount: 0,
+    resourceVerifyFailed: 0,
+    staleReferenceBlocked: 0,
+    unknownReferenceChecked: 0,
+    inventoryFailures: {} as Record<string, number>,
+    lastInventoryFailure: undefined as string | undefined,
     uploads: 0,
     uploadAttempts: 0,
     platformQuotaErrors: 0,
@@ -55,6 +90,8 @@ class Scope<R extends Handle> {
     peakInventory: 0,
     peakPending: 0
   };
+  // Hashed content keys only. Bounded diagnostic history, never used for admission.
+  readonly recentEvictions = new Map<string, number>();
   resolving = 0;
   running = 0;
   readonly waiters: Array<() => void> = [];
@@ -72,6 +109,7 @@ class Scope<R extends Handle> {
   blockedUntil = 0;
   readonly orphaned = new Set<string>();
   readonly active = new Map<string, number>();
+  readonly pendingSent = new Map<string, number>();
   readonly released = new Map<string, number>();
   readonly events = new Map<string, { started: number; refs: Set<string>; timer: NodeJS.Timeout }>();
   releaseEpoch = 0;
@@ -138,7 +176,7 @@ export type MediaGCOptions<R extends Handle> = {
   idleMs?: number;
   batchSize?: number;
   capacityWaitMs?: number;
-  onError?: (error: unknown, stage?: string) => void;
+  onError?: (error: unknown, stage?: string, reason?: string) => void;
   onRecovery?: (stats: { recovered: boolean; retries: number; waitMs: number; pending: number }) => void;
   onCollection?: (stats: {
     mode: string;
@@ -152,6 +190,18 @@ export type MediaGCOptions<R extends Handle> = {
     freed: number;
     pending: number;
     elapsedMs: number;
+    reason: string;
+    inventoryMs: number;
+    inventoryChecks: number;
+    deleteWallMs: number;
+    waves: number;
+    peakConcurrency: number;
+    failed: number;
+    cacheHitRate: number;
+    reuploads5m: number;
+    reuploads1h: number;
+    postSendProtected: number;
+    staleReferenceBlocked: number;
   }) => void;
 };
 
@@ -174,7 +224,15 @@ export class MediaGC<R extends Handle> {
   #deleteMs = 500;
   #observedFailureCount = 0;
   readonly #index: MediaIndex;
+  #postSendUntil(ref: string) {
+    const expiry = Math.max(this.#index.sent.get(ref) ?? 0, this.#scope.pendingSent.get(ref) ?? 0);
+    if (!expiry) return 0;
+    const ratio = (this.#scope.observed ?? 0) / this.policy.maxItems;
+    const protection = ratio >= 0.9 ? 30000 : ratio >= 0.8 ? 60000 : ratio >= 0.7 ? 180000 : 600000;
+    return expiry - 600000 + protection;
+  }
   #protected(e: Entry<R>) {
+    if (this.#postSendUntil(e.resource.reference) > this.#now()) return true;
     return !!this.options.reconcile?.protectedIds?.includes(e.resource.id) || (this.#index.grace.get(e.resource.reference) ?? 0) > this.#now();
   }
   get #managed() {
@@ -191,9 +249,26 @@ export class MediaGC<R extends Handle> {
     return this.#scope.active.has(ref) || Object.entries(this.#index.leases).some(([pid, refs]) => pid !== String(process.pid) && refs.includes(ref));
   }
   #inventoryError(error: unknown) {
-    if (this.options.reconcile?.rateLimited?.(error)) this.#scope.blockedUntil = this.#now() + 30000;
+    const limited = this.options.reconcile?.rateLimited?.(error);
+
+    if (limited) {
+      this.#scope.blockedUntil = this.#now() + 30000;
+    }
     this.#cooldown = this.#now() + Math.min(60000, 1000 * 2 ** Math.min(this.#observedFailureCount++, 6));
-    this.options.onError?.(error, 'inventory');
+    const m = this.#scope.metrics;
+    const code = (error as NodeJS.ErrnoException)?.code;
+    const reason =
+      code && inventoryCodes.has(code)
+        ? code
+        : limited
+        ? 'RATE_LIMITED'
+        : this.options.reconcile?.unavailable?.(error)
+        ? 'UNAVAILABLE'
+        : 'INVENTORY_REQUEST_FAILED';
+
+    m.inventoryFailures[reason] = (m.inventoryFailures[reason] ?? 0) + 1;
+    m.lastInventoryFailure = reason;
+    this.options.onError?.(error, 'inventory', reason);
   }
   #confirmationDelay = 1000;
   #cooldown = 0;
@@ -207,10 +282,14 @@ export class MediaGC<R extends Handle> {
     const finished = m.requests - scope.resolving;
     return {
       ...m,
+      inventoryFailures: { ...m.inventoryFailures },
+      collectionReasons: { ...m.collectionReasons },
+      meanDeleteMs: m.deleteAttempts ? m.deleteMs / m.deleteAttempts : 0,
       capacity: this.policy.capacity,
       estimatedUsed: scope.observed,
       missingItems: this.#index.capacity.missing.size,
       pendingDeletes: this.#index.capacity.deleting.size,
+      postSendProtected: [...this.#index.sent.keys()].filter(ref => this.#postSendUntil(ref) > this.#now()).length,
       platformQuotaErrorRate: m.uploadAttempts ? m.platformQuotaErrors / m.uploadAttempts : 0,
       meanScopeMs: m.releasedScopes ? m.scopeMs / m.releasedScopes : 0,
       meanListMs: m.lists ? m.listMs / m.lists : 0,
@@ -271,6 +350,16 @@ export class MediaGC<R extends Handle> {
     this.#batch = Math.max(1, Math.min(16, options.batchSize ?? 4));
   }
 
+  #mergeSent() {
+    for (const [ref, until] of this.#scope.pendingSent) {
+      if (until <= this.#now()) {
+        this.#scope.pendingSent.delete(ref);
+      } else {
+        this.#index.sent.set(ref, Math.max(until, this.#index.sent.get(ref) ?? 0));
+      }
+    }
+  }
+
   async #load() {
     const version = this.#scope.revision;
     if (!this.#managed && this.#revision === version) return;
@@ -283,6 +372,7 @@ export class MediaGC<R extends Handle> {
     try {
       if (this.#managed) {
         const snapshot = await this.#index.load(this.#now(), valid);
+        this.#mergeSent();
         const ledger = this.#index.capacity;
         if (ledger.learned?.until > this.#now() && ledger.learned.maxItems < this.#policy.maxItems) this.#scope.learned = ledger.learned;
         // Pending DELETEs outlive the ordinary expired-reference cache.
@@ -338,7 +428,14 @@ export class MediaGC<R extends Handle> {
       if (this.#managed) {
         if (this.#scope.active.size) this.#index.leases[process.pid] = [...this.#scope.active.keys()];
         else Reflect.deleteProperty(this.#index.leases, String(process.pid));
+        this.#mergeSent();
         await this.#index.persist();
+        // A newer release may have arrived while the write was in flight.
+        for (const [ref, until] of this.#scope.pendingSent) {
+          if ((this.#index.sent.get(ref) ?? 0) >= until) {
+            this.#scope.pendingSent.delete(ref);
+          }
+        }
         // A durable lease is sufficient to send. A failed cache replacement
         // is repairable from inventory and must not block an active send.
         required = false;
@@ -421,6 +518,8 @@ export class MediaGC<R extends Handle> {
     if (this.#policy) {
       const pressure = this.#managed && this.#pressure() > 0;
       for (const entry of this.#entries.values()) {
+        const post = this.#postSendUntil(entry.resource.reference);
+        if (pressure && post > now) delay = Math.min(delay, post - now);
         if (pressure && !this.#protected(entry)) {
           const ready = Math.max(entry.retryAfter, entry.last + this.#pressureGrace(entry), (entry.firstSeen ?? -Infinity) + this.#idle);
           if (ready > now) delay = Math.min(delay, ready - now);
@@ -541,7 +640,10 @@ export class MediaGC<R extends Handle> {
   #persistLease(refs: Iterable<string>) {
     return this.#run(async () => {
       for (const ref of refs) {
-        if (this.#index.retired.has(ref)) throw new Error('Media was removed before dispatch');
+        if (this.#index.retired.has(ref)) {
+          this.#scope.metrics.staleReferenceBlocked++;
+          throw Object.assign(new Error('Media was removed before dispatch'), { code: 'MEDIA_EXPIRED' });
+        }
       }
       await this.#save(true);
     });
@@ -612,29 +714,179 @@ export class MediaGC<R extends Handle> {
       }
     };
     let releasing: Promise<void> | undefined;
-    return () =>
-      (releasing ??= this.#run(async () => {
+
+    return (sent = false) => {
+      if (releasing !== undefined) {
+        return releasing;
+      }
+      if (sent && this.#managed && !released) {
+        const until = this.#now() + 600000;
+
+        for (const ref of refs) {
+          this.#scope.pendingSent.set(ref, Math.max(until, this.#scope.pendingSent.get(ref) ?? 0));
+        }
+      }
+
+      return (releasing = this.#run(async () => {
         drop();
         let changed = false;
-        for (const entry of this.#entries.values())
+
+        for (const entry of this.#entries.values()) {
           if (refs.has(entry.resource.reference)) {
             entry.last = this.#now();
             changed = true;
           }
-        if (changed || this.#managed) await this.#save(this.#managed);
+        }
+        if (changed || this.#managed) {
+          await this.#save(this.#managed);
+        }
         this.#schedule();
       }).catch(error => {
         // A lock/read failure can happen before the transaction even starts.
         drop();
-        if (!this.#managed) throw error;
+        if (!this.#managed) {
+          throw error;
+        }
         releasing = undefined;
         this.#retryLease(error);
       }));
+    };
   }
 
-  async touch(reference: string, _manual = false) {
+  #visible(expectedId?: string) {
+    const ledger = this.#index.capacity;
+    const now = this.#now();
+    const visible = new Set<string>();
+
+    for (const [id, ref] of ledger.known) {
+      if (expectedId && id !== expectedId) {
+        continue;
+      }
+      if ((this.#index.validity.get(id) ?? -Infinity) <= now || this.#index.retired.has(ref)) {
+        continue;
+      }
+      if (!ledger.missing.has(id) && !ledger.deleting.has(id) && !ledger.cleared.has(id)) {
+        visible.add(ref);
+      }
+    }
+
+    return visible;
+  }
+
+  #mediaExpiry(item: R, now: number) {
+    const until = this.#validUntil(item, now);
+
+    return Number.isFinite(until) ? until : 0;
+  }
+
+  // Occupancy and sendability are independent. Missing IDs retain their
+  // capacity reservation even when their content key needs a new upload.
+  async #verify(refs: Set<string>, generation: number, expectedId?: string) {
+    if (!this.#managed || !refs.size) {
+      return true;
+    }
+    const ledger = this.#index.capacity;
+    const m = this.#scope.metrics;
+    const valid = () => {
+      const visible = this.#visible(expectedId);
+
+      return [...refs].every(ref => visible.has(ref));
+    };
+    const now = this.#now();
+    const age = now - (ledger.verifiedAt ?? -Infinity);
+    const known = valid();
+
+    if (known && age >= 0 && age < 60000) {
+      return true;
+    }
+    // A concurrent failed read is not proof that a handle was removed.
+    if (generation !== m.lists && this.#cooldown > now) {
+      m.resourceVerifyFailed++;
+      throw Object.assign(new Error('Cannot verify media reference'), { code: 'MEDIA_VERIFICATION_FAILED' });
+    }
+    if (!known) {
+      m.unknownReferenceChecked++;
+    }
+    if (generation === m.lists && ![...refs].some(ref => this.#index.retired.has(ref))) {
+      await this.#refreshReferences();
+    }
+    const fresh = this.#now() - (ledger.verifiedAt ?? -Infinity);
+
+    if (fresh >= 0 && fresh < 60000 && valid()) {
+      return true;
+    }
+    m.staleReferenceBlocked++;
+
+    return false;
+  }
+
+  async #refreshReferences() {
+    const now = this.#now();
+    const m = this.#scope.metrics;
+
+    if (this.#cooldown > now || this.#scope.blockedUntil > now) {
+      m.resourceVerifyFailed++;
+      throw Object.assign(new Error('Cannot verify media reference'), { code: 'MEDIA_VERIFICATION_FAILED' });
+    }
+    m.resourceVerifyCount++;
+    try {
+      await this.#refresh();
+    } catch (error) {
+      m.resourceVerifyFailed++;
+      this.#inventoryError(error);
+      throw Object.assign(new Error('Cannot verify media reference'), { code: 'MEDIA_VERIFICATION_FAILED' });
+    }
+  }
+
+  /** A batch rejection does not identify the failed attachment. Recheck once
+   * and evict only invalid content keys. Missing slots remain charged. */
+  reconcileRejected(references: Iterable<string>) {
+    const refs = new Set(references);
+
+    if (!this.#managed || !refs.size) {
+      return Promise.resolve(new Set<string>());
+    }
+
+    return this.#run(async () => {
+      try {
+        await this.#refreshReferences();
+      } catch {
+        // Preserve the original delivery error and avoid speculative eviction.
+        return new Set<string>();
+      }
+      const visible = this.#visible();
+
+      for (const ref of visible) {
+        refs.delete(ref);
+      }
+      if (refs.size) {
+        for (const [key, e] of this.#entries) {
+          if (refs.has(e.resource.reference)) {
+            this.#entries.delete(key);
+          }
+        }
+        await this.#save();
+      }
+
+      return refs;
+    });
+  }
+
+  async verifyReferences(references: Iterable<string>) {
+    const refs = new Set(references);
+    const generation = this.#scope.metrics.lists;
     await this.#run(async () => {
-      if (this.options.reconcile?.takeoverHistory) await this.#initialize();
+      if (!(await this.#verify(refs, generation))) throw Object.assign(new Error('Expired media reference'), { code: 'MEDIA_EXPIRED' });
+    });
+  }
+
+  async touch(reference: string, _manual = false, expectedId?: string) {
+    const generation = this.#scope.metrics.lists;
+    await this.#run(async () => {
+      if (expectedId !== undefined) {
+        if (!expectedId || !(await this.#verify(new Set([reference]), generation, expectedId)))
+          throw Object.assign(new Error('Expired media reference'), { code: 'MEDIA_EXPIRED' });
+      } else if (this.options.reconcile?.takeoverHistory) await this.#initialize();
       if (this.#index.retired.has(reference)) throw Object.assign(new Error('Expired media reference'), { code: 'MEDIA_EXPIRED' });
       for (const e of this.#entries.values()) {
         if (e.resource.reference !== reference) continue;
@@ -659,7 +911,13 @@ export class MediaGC<R extends Handle> {
     const start = performance.now();
     m.lists++;
     try {
-      return await this.options.inventory!();
+      const items = await this.options.inventory();
+
+      if (!Array.isArray(items)) {
+        throw Object.assign(new Error('Invalid media inventory'), { code: 'INVALID_ITEMS' });
+      }
+
+      return items;
     } catch (error) {
       m.listFailures++;
       throw error;
@@ -679,10 +937,24 @@ export class MediaGC<R extends Handle> {
       // An empty listing is sometimes a transient platform snapshot.
       inventory = await this.#list();
     }
-    const remote = new Map(inventory.map(r => [r.id, r]));
-    if (remote.size !== inventory.length || new Set(inventory.map(r => r.reference)).size !== inventory.length || inventory.some(r => !this.options.owns(r))) {
+    const invalid = (code: string): never => {
       this.#scope.metrics.listFailures++;
-      throw new Error('Invalid media inventory');
+      throw Object.assign(new Error('Invalid media inventory'), { code });
+    };
+
+    if (inventory.some(r => !r)) {
+      invalid('INVALID_ITEMS');
+    }
+    const remote = new Map(inventory.map(r => [r.id, r]));
+
+    if (remote.size !== inventory.length) {
+      invalid('DUPLICATE_ID');
+    }
+    if (new Set(inventory.map(r => r.reference)).size !== inventory.length) {
+      invalid('DUPLICATE_REFERENCE');
+    }
+    if (inventory.some(r => !this.options.owns(r))) {
+      invalid('OWNER_MISMATCH');
     }
     this.#scope.metrics.lastInventory = inventory.length;
     this.#scope.metrics.peakInventory = Math.max(this.#scope.metrics.peakInventory, inventory.length);
@@ -698,9 +970,15 @@ export class MediaGC<R extends Handle> {
       }
       for (const [id, item] of remote) {
         const prior = ledger.known.get(id);
-        if (prior && prior !== item.reference && this.#held(prior)) throw new Error('Conflicting leased media identity');
+
+        if (prior && prior !== item.reference && this.#held(prior)) {
+          invalid('LEASE_CONFLICT');
+        }
       }
+      const validity = new Map(inventory.map(item => [item.id, this.#mediaExpiry(item, now)] as const));
+
       ledger.reconcile(remote, now, ref => this.#held(ref));
+      this.#index.validity = validity;
       for (const id of ledger.deleting.keys()) {
         const item = remote.get(id);
         if (item) this.#index.retired.set(item.reference, now + 300000);
@@ -770,7 +1048,7 @@ export class MediaGC<R extends Handle> {
       return;
     }
     try {
-      await this.#refresh();
+      return await this.#refresh();
     } catch (error) {
       // An unavailable list endpoint must not block ordinary uploads.
       this.#inventoryError(error);
@@ -783,6 +1061,15 @@ export class MediaGC<R extends Handle> {
   }
 
   #pressureGrace(entry: Entry<R>, emergency = this.#managed && (this.#scope.observed ?? 0) >= this.policy.maxItems * 0.8) {
+    if (this.#managed && this.options.graceMs === undefined && !isHistorical(entry.key)) {
+      const ratio = (this.#scope.observed ?? 0) / this.policy.maxItems;
+      const hot = entry.hits >= 3;
+      if (ratio >= 0.9 || (emergency && ratio < 0.8)) return hot ? 30000 : 5000;
+      if (ratio >= 0.8) return hot ? 120000 : 30000;
+      if (ratio >= 0.7) return hot ? 600000 : 120000;
+      if (ratio >= 0.6) return hot ? 3600000 : 600000;
+      if (ratio >= 0.5) return hot ? 7200000 : 1800000;
+    }
     if (this.#managed && entry.hits >= 3) {
       return emergency ? this.#grace : Math.max(this.#grace, Math.min(this.#idle / 2, 300000));
     }
@@ -790,6 +1077,8 @@ export class MediaGC<R extends Handle> {
   }
 
   #idleFor(entry: Entry<R>) {
+    if (this.#managed && this.options.idleMs === undefined && (this.#scope.observed ?? 0) < this.policy.maxItems * 0.5)
+      return entry.hits >= 3 ? 259200000 : 86400000;
     if (entry.hits >= 3) return this.#idle * 6;
     return this.#managed && this.#scope.observed >= this.policy.maxItems * 0.5 ? Math.max(this.#grace, this.#idle / 2) : this.#idle;
   }
@@ -835,17 +1124,14 @@ export class MediaGC<R extends Handle> {
 
   async #resolve(identity: string, create: () => Promise<R>, onReuse?: () => void, scopeId?: string, eventScopeId?: string) {
     const key = createHash('sha256').update(identity).digest('hex');
+    const generation = this.#scope.metrics.lists;
     const result = await this.#run(async () => {
       await this.#initialize();
       const now = this.#now();
       let entry = this.#entries.get(key);
-      if (entry && this.#managed && this.#index.capacity.needsCheck(entry.resource.id, now) && this.#cooldown <= now) {
-        try {
-          await this.#refresh();
-        } catch (error) {
-          this.#inventoryError(error);
-        }
-        entry = this.#entries.get(key);
+      if (entry && this.#managed) {
+        const valid = await this.#verify(new Set([entry.resource.reference]), generation, entry.resource.id);
+        entry = valid ? this.#entries.get(key) : undefined;
       }
       if (
         entry &&
@@ -1108,7 +1394,11 @@ export class MediaGC<R extends Handle> {
       try {
         await this.#run(async () => {
           const ledger = this.#index.capacity;
+
           ledger.settle(token, this.#now(), ambiguous ? undefined : resource?.id, ambiguous, resource?.reference);
+          if (resource && !ambiguous) {
+            this.#index.validity.set(resource.id, this.#mediaExpiry(resource, this.#now()));
+          }
           if (resource && !ambiguous && observed > 0 && observed < this.#policy.maxItems) {
             ledger.learned = this.#scope.learned = { maxItems: Math.min(observed, this.policy.maxItems), until: this.#now() + 600000 };
           }
@@ -1185,6 +1475,15 @@ export class MediaGC<R extends Handle> {
     }
     if (!this.options.owns(resource)) throw new Error('Invalid media ownership');
     const now = this.#now();
+    const evicted = scope.recentEvictions.get(key);
+
+    if (evicted !== undefined) {
+      if (now >= evicted && now - evicted <= 3600000) scope.metrics.reuploads1h++;
+      if (now >= evicted && now - evicted <= 300000) {
+        scope.metrics.reuploads5m++;
+      }
+      scope.recentEvictions.delete(key);
+    }
     this.#uploadMs = 0.75 * this.#uploadMs + 0.25 * Math.max(1, now - started);
     await this.#run(async () => {
       const until = this.#validUntil(resource, now);
@@ -1215,6 +1514,8 @@ export class MediaGC<R extends Handle> {
   #removed(resource: R) {
     const { reference, id } = resource;
     this.#index.grace.delete(reference);
+    this.#index.sent.delete(reference);
+    this.#index.validity.delete(id);
     if (this.#managed) {
       this.#index.retired.set(reference, this.#now() + 300000);
       this.#admissionChecked = false;
@@ -1233,13 +1534,16 @@ export class MediaGC<R extends Handle> {
     if (this.#scope.active.has(reference)) throw busy();
     await this.#run(async () => {
       const ledger = this.#index.capacity;
-      if (this.#index.quietUntil > this.#now() || this.#held(reference)) throw busy();
+
+      if (this.#index.quietUntil > this.#now() || this.#held(reference) || this.#postSendUntil(reference) > this.#now()) {
+        throw busy();
+      }
       if (this.#managed) {
         if (ledger.deleting.has(id) || ledger.cleared.has(id)) return;
         if (!ledger.known.has(id)) await this.#refresh();
         if (ledger.known.get(id) !== reference) throw Object.assign(new Error('Unverified media identity'), { code: 'MEDIA_SCOPE_MISMATCH' });
       }
-      if (this.#held(reference) || this.#scope.removing.has(reference)) throw busy();
+      if (this.#held(reference) || this.#postSendUntil(reference) > this.#now() || this.#scope.removing.has(reference)) throw busy();
       if ([...this.#entries.values()].some(e => e.resource.id === id && this.#scope.pending.has(e.key))) throw busy();
       this.#scope.removing.add(reference);
       try {
@@ -1280,8 +1584,17 @@ export class MediaGC<R extends Handle> {
         return 0;
       }
       const start = Date.now();
+      const metrics = this.#scope.metrics;
+      const initialLists = metrics.lists,
+        initialListMs = metrics.listMs;
+      const initialFailures = metrics.deleteFailures;
+      let waves = 0,
+        peakConcurrency = 0,
+        deleteWallMs = 0;
 
-      if (this.#managed && !this.#initialized && !this.#entries.size && !urgent) await this.#initialize();
+      if (this.#managed && !this.#initialized && !this.#entries.size && !urgent) {
+        snapshot = await this.#initialize();
+      }
       if (this.#policy) {
         let expired = false;
         for (const [key, e] of this.#entries) {
@@ -1322,7 +1635,8 @@ export class MediaGC<R extends Handle> {
         }
         try {
           const pendingDeletes = this.#index.capacity.deleting.size;
-          snapshot = await this.#refresh();
+
+          snapshot ??= await this.#refresh();
           if (pendingDeletes && this.#index.capacity.deleting.size === pendingDeletes) {
             this.#schedule(this.#confirmationDelay);
             this.#confirmationDelay = Math.min(60000, this.#confirmationDelay * 2);
@@ -1351,6 +1665,7 @@ export class MediaGC<R extends Handle> {
         if (!localOnly && this.#index.capacity.deleting.size) budget = Math.min(budget, Math.max(0, used - target - this.#index.capacity.deleting.size));
         if (!localOnly) this.#scope.target = Math.min(this.#scope.target ?? limit, target);
       }
+      const reason = quota ? 'quota' : urgent ? 'emergency' : pressure > 0 ? 'pressure' : major ? 'major' : 'idle';
       let changed = false;
       let freed = 0;
       const candidates: Entry<R>[] = [];
@@ -1408,8 +1723,14 @@ export class MediaGC<R extends Handle> {
         let cursor = 0;
         const maxAttempts = urgent ? Math.max(budget, this.#batch) : budget;
         const remove = this.options.remove;
+        // A paginated list can consume several seconds. Only a verified high
+        // inventory earns a separate launch window, never an offline fallback.
+        const high = this.#managed && snapshot && snapshot.length >= limit * 0.8 && !localOnly;
+        const launchUntil = high ? Math.min(start + 6000, Date.now() + 1500) : start + 1000;
         while (cursor < candidates.length && attempts < maxAttempts && freed < budget) {
-          if (this.#managed && freed && Date.now() - start >= 1000) break;
+          if (this.#managed && (freed || (high && attempts)) && Date.now() >= launchUntil) {
+            break;
+          }
           if (attempts && this.#policy?.remote === 'adaptive') break;
           const width = this.#managed && freed && !localOnly ? Math.min(3, budget - freed, maxAttempts - attempts) : 1;
           const wave: Entry<R>[] = [];
@@ -1427,25 +1748,49 @@ export class MediaGC<R extends Handle> {
           }
           if (!wave.length) break;
           if (!attempts && remove) {
-            this.#scope.metrics.collectionBatches++;
+            metrics.collectionBatches++;
+            metrics.collectionReasons[reason]++;
             if (urgent) this.#scope.metrics.emergencyBatches++;
           }
           attempts += wave.length;
+          const waveStart = performance.now();
+
+          if (remove) {
+            metrics.deleteWaves++;
+            waves++;
+            peakConcurrency = Math.max(peakConcurrency, wave.length);
+            metrics.peakDeleteConcurrency = Math.max(metrics.peakDeleteConcurrency, wave.length);
+          }
+          // Keep every member reserved until the slowest sibling settles.
+          for (const e of wave) {
+            this.#scope.removing.add(e.resource.reference);
+          }
           const results = await Promise.allSettled(
             wave.map(async e => {
               if (!remove) return;
               const started = this.#now();
-              this.#scope.removing.add(e.resource.reference);
+
+              this.#scope.metrics.deleteAttempts++;
+              const requestStart = performance.now();
               try {
-                this.#scope.metrics.deleteAttempts++;
                 await remove(e.resource);
-                this.#scope.metrics.deleted++;
+                metrics.deleted++;
               } finally {
-                this.#scope.removing.delete(e.resource.reference);
+                metrics.deleteMs += performance.now() - requestStart;
               }
               this.#deleteMs = 0.75 * this.#deleteMs + 0.25 * Math.max(1, this.#now() - started);
             })
           );
+
+          if (remove) {
+            const wall = performance.now() - waveStart;
+
+            deleteWallMs += wall;
+            metrics.deleteWallMs += wall;
+          }
+          for (const e of wave) {
+            this.#scope.removing.delete(e.resource.reference);
+          }
           let stop = false;
           const failed: Entry<R>[] = [];
           for (const [index, result] of results.entries()) {
@@ -1467,6 +1812,14 @@ export class MediaGC<R extends Handle> {
             }
             if (remove) {
               freed++;
+              if (!isHistorical(e.key)) {
+                const evictions = this.#scope.recentEvictions;
+
+                evictions.set(e.key, this.#now());
+                if (evictions.size > 512) {
+                  evictions.delete(evictions.keys().next().value);
+                }
+              }
               this.#removed(e.resource);
               if (this.#managed && (urgent || used >= limit * 0.8)) this.#scope.probe = true;
               if (!this.#managed && this.#scope.observed !== undefined) this.#scope.observed = Math.max(0, this.#scope.observed - 1);
@@ -1496,6 +1849,18 @@ export class MediaGC<R extends Handle> {
             attempted: attempts,
             freed,
             pending: this.#scope.pending.size,
+            reason,
+            inventoryMs: Math.round(metrics.listMs - initialListMs),
+            inventoryChecks: metrics.lists - initialLists,
+            deleteWallMs: Math.round(deleteWallMs),
+            waves,
+            peakConcurrency,
+            failed: metrics.deleteFailures - initialFailures,
+            cacheHitRate: metrics.requests ? metrics.cacheHits / metrics.requests : 0,
+            reuploads5m: metrics.reuploads5m,
+            reuploads1h: metrics.reuploads1h,
+            postSendProtected: this.stats().postSendProtected,
+            staleReferenceBlocked: metrics.staleReferenceBlocked,
             elapsedMs: Date.now() - start
           });
       } catch (error) {

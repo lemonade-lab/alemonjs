@@ -33,6 +33,11 @@ export function createDriver(ctx: Context, SDK: any = line) {
       throw new Error(`LINE ${n.type} requires native SDK message options`);
     });
   const actions = {
+    'social.directory': async ({ params: { kind, after } }: any) => {
+      if (kind !== 'friends') throw Error('Expected followers');
+      const r = await client.getFollowers(after, 1000);
+      return { items: r.userIds.map((id: string) => ({ id })), next: r.next };
+    },
     ...sendActions(async (t, f, p) => {
       const ms = messages(f);
 

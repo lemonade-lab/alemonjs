@@ -36,7 +36,10 @@ const send = (
     }
     // 设置唯一标识符
     data.echo = id;
-    actionResolves.set(id, { resolve, reject });
+    actionResolves.set(id, {
+      resolve, reject, socket: ws,
+      sending: ['send_message', 'send_private_msg', 'send_group_msg', 'send_msg'].includes(data.action)
+    });
     try {
       ws.send(JSON.stringify(data), error => {
         if (!error) return;
@@ -51,7 +54,7 @@ const send = (
       reject(error);
       return;
     }
-    // 30 秒后超时
+    // No reply must never be reported as a successful delivery.
     const timeout = setTimeout(() => {
       // 被清理了
       if (!actionResolves.has(id) || !actionTimeouts.has(id)) {
@@ -61,8 +64,7 @@ const send = (
       actionResolves.delete(id);
       // 删除超时器
       actionTimeouts.delete(id);
-      // 不会当错误进行处理。而是传入错误码
-      resolve(null);
+      reject(new Error('[OneBot] 动作超时，结果未确认'));
     }, timeoutTime);
 
     actionTimeouts.set(id, timeout);
@@ -70,10 +72,12 @@ const send = (
 };
 
 // 消费
-export const consume = (parsedMessage: any) => {
+export const consume = (parsedMessage: any, socket: WebSocket) => {
   // 读取 唯一标识
   const id = parsedMessage.echo;
-  const { resolve, reject } = actionResolves.get(id) || {};
+  const pending = actionResolves.get(id);
+  if (!pending || pending.socket !== socket) return;
+  const { resolve, reject, sending } = pending;
 
   actionResolves.delete(id);
   // 清除超时器
@@ -83,7 +87,8 @@ export const consume = (parsedMessage: any) => {
     actionTimeouts.delete(id);
     clearTimeout(timeout);
   }
-  if (!resolve || !reject) {
+  if (sending && (parsedMessage.retcode !== 0 || (parsedMessage.status && parsedMessage.status !== 'ok'))) {
+    reject(new Error('[OneBot] 发送结果未确认'));
     return;
   }
   if (![0, 1].includes(parsedMessage?.retcode)) {
@@ -142,7 +147,7 @@ export class OneBotAPI {
    */
   sendPrivateMessage(options: { user_id: string | number; message: any[] }) {
     if (!this.__ws) {
-      return;
+      return Promise.reject(new Error('[OneBot] WebSocket 未连接'));
     }
 
     return send(this.__ws, {
@@ -158,7 +163,7 @@ export class OneBotAPI {
    */
   sendGroupMessage(options: { group_id: string | number; message: any[] }) {
     if (!this.__ws) {
-      return;
+      return Promise.reject(new Error('[OneBot] WebSocket 未连接'));
     }
 
     return send(this.__ws, {

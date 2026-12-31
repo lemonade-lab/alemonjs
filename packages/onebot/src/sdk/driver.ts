@@ -48,7 +48,7 @@ export class V12Driver implements OneBotDriver {
   readonly version = 12 as const;
 
   isProtocolMessage(message: any) {
-    return Boolean(message?.type && message?.self && !message?.post_type);
+    return Boolean(message?.type && (message.type === 'meta' || message.self) && !message.post_type);
   }
 
   isReadyMessage(message: any) {

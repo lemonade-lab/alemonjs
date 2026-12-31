@@ -1,3 +1,4 @@
+import {releaseResources,openResources} from '../application/runtime/resources.js';
 import { runMediaEvent } from '../common/media-event.js';
 import { withAppContext } from '../application/runtime/app-context.js';
 import { runtimeScope, runtimeExecution, type RuntimeScope, type RuntimeExecution } from '../common/runtime-scope.js';
@@ -389,6 +390,7 @@ export function createTestApp(options: TestAppOptions = {}) {
             }
             let register: NonNullable<childrenCallbackRes>;
             let cycle = lifecycle;
+            openResources(name);
             const app = new ChildrenApp(name);
 
             try {
@@ -404,13 +406,13 @@ export function createTestApp(options: TestAppOptions = {}) {
               }
               validateContextRegistration(register);
 
-              app.register(register);
+              const store = app.register(register);
+
               app.pushCycle(cycle);
               app.on();
               if (register.expose) {
                 registerExpose(name, register.expose.getConfigs());
               }
-              const store = { response: [], responseMiddleware: {}, middleware: [] };
 
               await cycle.onMounted?.(store);
               await dispatchAppReady(name, store);
@@ -419,6 +421,7 @@ export function createTestApp(options: TestAppOptions = {}) {
               app.pushCycle(cycle);
               app.on();
               await dispatchAppDispose(name, error);
+              await releaseResources(name);
               scheduleCancelByApp(name);
               app.un();
               throw error;
@@ -443,6 +446,7 @@ export function createTestApp(options: TestAppOptions = {}) {
         undefined,
         async () => {
           await dispatchAppDispose(name);
+          await releaseResources(name);
           scheduleCancelByApp(name);
           new ChildrenApp(name).un();
         },
@@ -463,6 +467,7 @@ export function createTestApp(options: TestAppOptions = {}) {
             inScope(async () => {
               for (const app of listChildrenApps()) {
                 await dispatchAppDispose(app.name);
+                await releaseResources(app.name);
                 new ChildrenApp(app.name).un();
               }
             }),

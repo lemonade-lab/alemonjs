@@ -17,9 +17,9 @@
   </a>
 </p>
 
-Build chatbots for 30 platforms with Node.js. Use the console to manage commands and replies, or write handlers with Router, Hooks and Format.
+ALemonJS is a Node.js chatbot framework. Use the console to manage plugins and diagnose connections. Build handlers with Router, Hooks and Format.
 
-[Guides in Chinese](./docs/README.md) · [Console](./docs/console.md) · [Message compatibility](./packages/alemonjs/docs/adapter-combinations.md) · [Testing](./packages/alemonjs/docs/testing.md)
+[Guides in Chinese](./docs/README.md) · [Console](./docs/console.md) · [Message compatibility](./packages/alemonjs/docs/adapter-combinations.md) · [Testing](./packages/alemonjs/docs/testing.md) · [Upgrade notes (Chinese)](./docs/release-notes.md)
 
 ## Quick Start
 
@@ -31,6 +31,8 @@ cd alemonjs
 yarn install
 yarn dev
 ```
+
+For an existing bot, back up its YAML, adjacent `.console` directory and plugin data before upgrading. See [plugin reload and rollback](./docs/console.md#更新与回退).
 
 ## Core Capabilities
 
@@ -128,23 +130,6 @@ Register `/help` separately. An adapter may render buttons as text or send the i
 
 ## Packages
 
-### Platform Adapters
-
-All packages use the `@alemonjs/` scope.
-
-- **QQ** [qq-bot](https://www.npmjs.com/package/@alemonjs/qq-bot) · [icqq](https://www.npmjs.com/package/@alemonjs/icqq) · [onebot](https://www.npmjs.com/package/@alemonjs/onebot) · [milky](https://www.npmjs.com/package/@alemonjs/milky)
-- **WeChat** [wechat](https://www.npmjs.com/package/@alemonjs/wechat) · [wechat-clawbot](https://www.npmjs.com/package/@alemonjs/wechat-clawbot) · [wechat-kf](https://www.npmjs.com/package/@alemonjs/wechat-kf) · [wechat-official](https://www.npmjs.com/package/@alemonjs/wechat-official) · [wecom](https://www.npmjs.com/package/@alemonjs/wecom)
-- **Collaboration** [dingtalk](https://www.npmjs.com/package/@alemonjs/dingtalk) · [feishu](https://www.npmjs.com/package/@alemonjs/feishu) · [google-chat](https://www.npmjs.com/package/@alemonjs/google-chat) · [mattermost](https://www.npmjs.com/package/@alemonjs/mattermost) · [slack](https://www.npmjs.com/package/@alemonjs/slack) · [teams](https://www.npmjs.com/package/@alemonjs/teams) · [zulip](https://www.npmjs.com/package/@alemonjs/zulip)
-- **Communities** [bubble](https://www.npmjs.com/package/@alemonjs/bubble) · [discord](https://www.npmjs.com/package/@alemonjs/discord) · [heybox](https://www.npmjs.com/package/@alemonjs/heybox) · [irc](https://www.npmjs.com/package/@alemonjs/irc) · [kook](https://www.npmjs.com/package/@alemonjs/kook) · [matrix](https://www.npmjs.com/package/@alemonjs/matrix) · [telegram](https://www.npmjs.com/package/@alemonjs/telegram)
-- **Social and live chat** [douyin](https://www.npmjs.com/package/@alemonjs/douyin) · [douyinbot](https://www.npmjs.com/package/@alemonjs/douyinbot) · [instagram](https://www.npmjs.com/package/@alemonjs/instagram) · [line](https://www.npmjs.com/package/@alemonjs/line) · [messenger](https://www.npmjs.com/package/@alemonjs/messenger) · [twitch](https://www.npmjs.com/package/@alemonjs/twitch) · [whatsapp](https://www.npmjs.com/package/@alemonjs/whatsapp)
-
-### Extensions
-
-| Package                                                                | Description                   |
-| ---------------------------------------------------------------------- | ----------------------------- |
-| [`@alemonjs/db`](https://www.npmjs.com/package/@alemonjs/db)           | Database integration          |
-| [`@alemonjs/process`](https://www.npmjs.com/package/@alemonjs/process) | Desktop process communication |
-| [`create-alemonjs`](https://www.npmjs.com/package/create-alemonjs)     | Project scaffold              |
 
 ## Ecosystem
 

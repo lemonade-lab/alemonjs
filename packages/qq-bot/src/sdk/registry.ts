@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { cbpPlatform, createResult, ResultCode, type ConnectionLoginStatus } from 'alemonjs';
 import { getQQBotConfig } from '../config.js';
 import { register, type QQBotRegistration } from '../register.js';
@@ -12,6 +13,8 @@ type RegisteredBot = { client: QQBotClients; adapter: QQBotRegistration };
  * platform connection to AlemonJS.
  */
 export class QQBotRegistry {
+  #instance = randomUUID();
+  #reconnecting = new Set<string>();
   #bots = new Map<string, RegisteredBot>();
   #streams = new Map<string, string>();
   #defaultBot?: string;
@@ -73,7 +76,7 @@ export class QQBotRegistry {
         return [];
       }
 
-      return [{ BotId, ...entry.client.getConnectionStatus() }];
+      return [{ BotId, ...entry.client.getConnectionStatus(), reconnectInstance: this.#instance, capabilities:{healthCheck:true,reconnectByBotId:true,sendPrivate:true,sendChannel:true,deliveryReceipt:false} }];
     });
     const state = bots.some(item => item.state === 'ready')
       ? 'ready'
@@ -116,6 +119,25 @@ export class QQBotRegistry {
   }
 
   async #onAction(data: any, consume: (result: any[]) => void) {
+    if (data?.action === 'connection.reconnect') {
+      const { Platform, BotId, instance } = data.payload ?? {};
+      const client = this.#bots.get(BotId)?.client;
+      if (Platform !== 'qq-bot' || instance !== this.#instance || !client || this.#reconnecting.has(BotId)) {
+        consume([createResult(ResultCode.FailParams, '账号不匹配或正在重连', null)]);
+        return;
+      }
+      this.#reconnecting.add(BotId);
+      try {
+        await client.disconnect();
+        await client.connect();
+        consume([createResult(ResultCode.Ok, data.action, { Platform, BotId, instance })]);
+      } catch {
+        consume([createResult(ResultCode.Fail, '重连失败，请检查登录状态', null)]);
+      } finally {
+        this.#reconnecting.delete(BotId);
+      }
+      return;
+    }
     if (data?.action === 'connection.status') {
       const botId = this.#requestedBotId(data);
       const status = this.getConnectionStatus(botId);

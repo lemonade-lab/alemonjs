@@ -1,6 +1,6 @@
 {
   "name": "alemonjs",
-  "version": "2.1.147",
+  "version": "2.1.151",
   "description": "bot script",
   "author": "lemonade",
   "license": "MIT",
@@ -12,6 +12,16 @@
   "types": "lib",
   "exports": {
     "./package": "./package.json",
+    "./panel": {
+      "types": "./lib/panel.d.ts",
+      "import": "./lib/panel.js",
+      "require": "./lib/panel.js"
+    },
+    "./router": {
+      "types": "./lib/router.d.ts",
+      "import": "./lib/router.js",
+      "require": "./lib/router.js"
+    },
     "./markdown": {
       "types": "./lib/application/format/markdown-render.d.ts",
       "import": "./lib/application/format/markdown-render.js",

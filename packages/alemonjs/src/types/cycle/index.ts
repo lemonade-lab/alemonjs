@@ -2,7 +2,7 @@ import { StoreMiddlewareItem, StoreResponseItem } from '../store/res';
 import type { Events } from '../event/map';
 import { EventKeys } from '../event/map';
 import type KoaRouter from 'koa-router';
-type StroreParam = {
+export type FileRouterStore = {
   response: StoreResponseItem[];
   responseMiddleware: {
     [key: string]: StoreResponseItem;
@@ -17,6 +17,16 @@ export type RuntimeLifecycleStatus = 'discovered' | 'loading' | 'ready' | 'faile
 export type EventStartContext<T extends EventKeys = EventKeys> = {
   event: Events[T];
   name: T;
+};
+
+export type CommandFinishedContext = {
+  platform: string;
+  botId: string;
+  scope: 'private' | 'group';
+  app: string;
+  kind: 'custom' | 'dsl' | 'exact' | 'prefix' | 'regular';
+  command: string;
+  outcome: 'completed' | 'failed' | 'denied' | 'invalid';
 };
 
 export type EventFinishedContext<T extends EventKeys = EventKeys> = {
@@ -72,12 +82,16 @@ export type ChildrenCycle = {
    * 推荐把“真正对外可服务后的逻辑”写入 onReady。
    * @returns
    */
-  onMounted?: (store: StroreParam) => void | Promise<void>;
+  onMounted?: (store: FileRouterStore) => void | Promise<void>;
   /**
    * 应用即将进入 ready 状态前触发。
    * 在 onMounted 之后执行，抛错会阻止进入 ready。
    */
-  onReady?: (store: StroreParam) => void | Promise<void>;
+  onReady?: (store: FileRouterStore) => void | Promise<void>;
+  /** Exact, idempotent messages eligible for bounded waiting during reload. */
+  bufferCommands?: readonly string[];
+  /** 可选的启动业务检查。在 onReady 后执行，返回 false 或抛错时阻止当前版本上线。 */
+  onHealthCheck?: () => boolean | Promise<boolean>;
   /**
    * 事件进入主处理链时触发。
    * 仅用于通知、埋点、轻量上下文注入，不参与流程决策。
@@ -91,6 +105,8 @@ export type ChildrenCycle = {
   /**
    * 事件生命周期结束时触发。
    */
+  /** Receives the declared command and outcome only. No arguments or message body. */
+  onCommandFinished?: (context: CommandFinishedContext) => void | Promise<void>;
   onEventFinished?: <T extends EventKeys>(context: EventFinishedContext<T>) => void | Promise<void>;
   /**
    * HTTP 能力执行出错时触发。

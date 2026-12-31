@@ -521,7 +521,7 @@ const main = () => {
         consume([res]);
       } else if (data.action === 'member.list') {
         const res = await client
-          .guildsMembers(data.payload.GuildId)
+          .guildsMembers(data.payload.GuildId, data.payload.params?.Limit ? { limit: data.payload.params.Limit, after: data.payload.params.After } : undefined)
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -555,6 +555,12 @@ const main = () => {
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
         consume([res]);
+      } else if (data.action === 'social.directory') {
+        const r = await client.usersMeGuilds({ limit: 100, after: data.payload.params?.after, with_counts: false });
+        if (!Array.isArray(r)) throw Error('Expected guilds');
+        consume([
+          createResult(ResultCode.Ok, data.action, { items: r.map(x => ({ id: x.id, name: x.name })), next: r.length === 100 ? r.at(-1)?.id : undefined })
+        ]);
       } else if (data.action === 'guild.list') {
         const res = await client
           .usersMeGuilds(null)

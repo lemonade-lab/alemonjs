@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import fs from 'fs';
-import { join, relative } from 'path';
+import { join, relative, isAbsolute, normalize, sep } from 'path';
 import os from 'os';
 import { execSync } from 'child_process';
 import spawn from 'cross-spawn';
@@ -185,17 +185,25 @@ function getPublishGitIgnore(cwd) {
   return DEFAULT_PUBLISH_GITIGNORE.join('\n') + '\n' + sourceRules;
 }
 
-function warnDefaultPublishState(pkg, publishFiles, cwd) {
-  const hasLibDir = fs.existsSync(join(cwd, 'lib'));
-  const mainField = typeof pkg.main === 'string' ? pkg.main : '';
-
-  if (!hasLibDir && mainField.startsWith('./lib/')) {
-    console.warn(`警告: 缺少 lib/ 目录，但 package.json main 指向 ${mainField}，将继续发布`);
+function validateArtifact(pkg, root) {
+  const required = pkg.alemonjs?.publish?.requiredFiles ?? [];
+  if (!Array.isArray(required)) throw new Error('alemonjs.publish.requiredFiles 必须是文件路径数组');
+  const checked = new Set();
+  function check(file, entry = false) {
+    if (typeof file !== 'string' || !file.trim() || file.includes('\0') || isAbsolute(file) || file.split(/[\\/]/).includes('..')) {
+      throw new Error('发布文件必须是包内相对路径: ' + String(file));
+    }
+    const candidates = entry ? [file, ...['.js', '.json', '.node'].flatMap(ext => [file + ext, join(file, 'index' + ext)])] : [file];
+    const match = candidates.find(candidate => {
+      const stat = fs.lstatSync(join(root, candidate), { throwIfNoEntry: false });
+      return stat?.isFile() && stat.size > 0;
+    });
+    if (!match) throw new Error(`发布产物缺少或文件为空: ${file}`);
+    checked.add(normalize(match).split(sep).join('/'));
   }
-
-  if (publishFiles.length === 0) {
-    console.warn('警告: 默认发布规则下没有匹配到任何文件');
-  }
+  if (pkg.main) check(pkg.main, true);
+  for (const file of required) check(file);
+  return checked;
 }
 
 function copyPublishFiles(files, cwd, publishDir) {
@@ -236,6 +244,7 @@ function preparePublishPackage(publishDir, buildScript) {
   const pkg = Object.fromEntries(Object.entries(JSON.parse(fs.readFileSync(pkgPath, 'utf8'))).filter(([field]) => !SOURCE_PACKAGE_FIELDS.includes(field)));
 
   // 产物已构建完成，不应在安装或再次发包时触发源码构建。
+  if (pkg.alemonjs?.publish?.stripScripts === true) delete pkg.scripts;
   if (pkg.scripts) {
     pkg.scripts = Object.fromEntries(Object.entries(pkg.scripts).filter(([script]) => !SOURCE_PACKAGE_SCRIPTS.includes(script) && script !== buildScript));
     if (Object.keys(pkg.scripts).length === 0) {
@@ -311,6 +320,37 @@ function installBuildDependencies(buildRoot, buildCwd, env) {
   return manager;
 }
 
+function checkSourceTip(refs, branch, commit) {
+  if (!refs.split('\n').includes(`${commit}\trefs/heads/${branch}`)) {
+    throw new Error(`远端源码分支 origin/${branch} 不存在或已更新，请从最新提交重新发布`);
+  }
+}
+
+function reportRelease(fields) {
+  for (const [file, content] of [
+    [
+      process.env.GITHUB_OUTPUT,
+      Object.entries(fields)
+        .map(([key, value]) => `${key}=${value}`)
+        .join('\n')
+    ],
+    [
+      process.env.GITHUB_STEP_SUMMARY,
+      '### 发布完成\n\n' +
+        Object.entries(fields)
+          .map(([key, value]) => `    ${key}: ${value}`)
+          .join('\n')
+    ]
+  ]) {
+    if (!file) continue;
+    try {
+      fs.appendFileSync(file, content + '\n');
+    } catch (error) {
+      console.warn(`已推送，写入 GitHub 发布结果失败: ${error.message}`);
+    }
+  }
+}
+
 export async function publish(release, options = {}) {
   if (!hasCommand('git')) throw new Error('未找到 git，请先安装 git');
   if (!hasCommand('npm')) throw new Error('未找到 npm，请先安装 Node.js/npm');
@@ -318,8 +358,25 @@ export async function publish(release, options = {}) {
   resolveTargetVersion([], release, options.preid);
   ensureGitRepo();
 
-  const sourceBranch = gitOutput(['branch', '--show-current']);
+  const github = process.env.GITHUB_ACTIONS === 'true';
+  const ci = github || options.ci || options.sourceBranch !== undefined;
+  let sourceBranch = gitOutput(['branch', '--show-current']);
   const sourceCommit = gitOutput(['rev-parse', 'HEAD']);
+  if (options.sourceBranch !== undefined) {
+    // 显式选择另一个 checkout 时仍必须匹配远端分支最新提交。
+    gitOutput(['check-ref-format', 'refs/heads/' + options.sourceBranch]);
+    sourceBranch = options.sourceBranch;
+  } else if (github) {
+    const ref = process.env.GITHUB_REF || '';
+    if (!ref.startsWith('refs/heads/') || process.env.GITHUB_SHA !== sourceCommit) {
+      throw new Error('GitHub Actions 仅支持分支发布，且 HEAD 必须匹配 GITHUB_SHA');
+    }
+    const branch = ref.slice('refs/heads/'.length);
+    if ((sourceBranch && branch !== sourceBranch) || (process.env.GITHUB_REF_NAME && process.env.GITHUB_REF_NAME !== branch)) {
+      throw new Error('GitHub 分支与当前源码分支不一致');
+    }
+    sourceBranch = branch;
+  }
   if (!sourceBranch) throw new Error('当前处于 detached HEAD，请先切换到源码分支再发布');
   const sourceRoot = fs.realpathSync(gitOutput(['rev-parse', '--show-toplevel']));
   const packageRelativePath = relative(sourceRoot, fs.realpathSync(process.cwd()));
@@ -332,6 +389,14 @@ export async function publish(release, options = {}) {
   console.log('发布仅使用该 commit；未提交、暂存和未跟踪内容不会参与构建');
 
   const remoteRefs = gitOutput(['ls-remote', '--refs', 'origin']);
+  if (ci) checkSourceTip(remoteRefs, sourceBranch, sourceCommit);
+  const releaseRef = 'refs/heads/' + releaseBranch;
+  const releaseTip = refs =>
+    refs
+      .split('\n')
+      .find(line => line.endsWith('\t' + releaseRef))
+      ?.split('\t')[0] || '';
+  const expectedTip = releaseTip(remoteRefs);
   const versions = getReleaseVersions(remoteRefs);
   const latestVersion = versions.find(version => SEMVER_RE.test(version));
   const targetVersion = resolveTargetVersion(versions, release, options.preid);
@@ -358,6 +423,10 @@ export async function publish(release, options = {}) {
     console.log(`发布包: ${pkg.name}`);
     console.log(`隔离构建目录: ${buildCwd}`);
     const env = { ...process.env, ALEMON_PUBLISH_SOURCE_BRANCH: sourceBranch, ALEMON_PUBLISH_SOURCE_COMMIT: sourceCommit };
+    if (ci) {
+      env.CI = 'true';
+      env.GIT_TERMINAL_PROMPT = '0';
+    }
     const buildScript = resolveBuildScript(pkg);
     let buildManager;
     if (!options.skipBuild && buildScript) {
@@ -373,7 +442,7 @@ export async function publish(release, options = {}) {
     const useNpmRules = hasNpmPublishRules(pkg, buildCwd);
     const selectedFiles = useNpmRules ? getPackResult(buildCwd).files.map(file => file.path) : getDefaultPublishFiles(buildCwd);
     const publishFiles = selectedFiles.filter(file => file !== '.gitignore');
-    if (!useNpmRules) warnDefaultPublishState(pkg, publishFiles, buildCwd);
+
     copyPublishFiles(publishFiles, buildCwd, publishDir);
     preparePublishPackage(publishDir, buildScript);
     const artifactPkgPath = join(publishDir, 'package.json');
@@ -381,6 +450,7 @@ export async function publish(release, options = {}) {
     artifactPkg.version = targetVersion;
     artifactPkg.gitHead = sourceCommit;
     fs.writeFileSync(artifactPkgPath, JSON.stringify(artifactPkg, null, 2) + '\n');
+    const checkedFiles = validateArtifact(artifactPkg, publishDir);
     console.log(`发布规则: ${useNpmRules ? 'npm' : 'default'}`);
     console.log(`发布文件数: ${publishFiles.length + 1}`);
     if (options.dryRun) {
@@ -389,24 +459,50 @@ export async function publish(release, options = {}) {
     }
 
     let base = sourceCommit;
-    if (remoteRefs.split('\n').some(line => line.endsWith(`\trefs/heads/${releaseBranch}`))) {
+    if (expectedTip) {
       runCommand('git', ['fetch', '--no-tags', 'origin', `refs/heads/${releaseBranch}`]);
       base = gitOutput(['rev-parse', 'FETCH_HEAD']);
+      if (base !== expectedTip) throw new Error('发布分支已变化，请重新发布');
     }
     runCommand('git', ['worktree', 'add', '--detach', artifactRoot, base]);
     removeDirContents(artifactRoot);
     copyDirContents(publishDir, artifactRoot);
     runCommand('git', ['add', '-A'], { cwd: artifactRoot });
+    // 全局 Git 忽略规则也可能过滤必要文件，核对实际暂存内容。
+    for (const file of checkedFiles) gitOutput(['cat-file', '-e', ':' + file], artifactRoot);
     // 先暂存构建产物，避免源码的 /lib 等规则排除发布所需的文件。
     fs.writeFileSync(join(artifactRoot, '.gitignore'), publishGitIgnore);
     runCommand('git', ['add', '-f', '--', '.gitignore'], { cwd: artifactRoot });
     if (gitOutput(['diff', '--cached', '--name-only'], artifactRoot)) {
-      runCommand('git', ['commit', '-m', `release: ${gitTagName}\n\nSource-Branch: ${sourceBranch}\nSource-Commit: ${sourceCommit}`], { cwd: artifactRoot });
+      const identity = github ? ['-c', 'user.name=github-actions[bot]', '-c', 'user.email=41898282+github-actions[bot]@users.noreply.github.com'] : [];
+      runCommand('git', [...identity, 'commit', '-m', `release: ${gitTagName}\n\nSource-Branch: ${sourceBranch}\nSource-Commit: ${sourceCommit}`], {
+        cwd: artifactRoot
+      });
     }
     const refs = [`HEAD:refs/heads/${releaseBranch}`];
     if (shouldTag) refs.push(`HEAD:refs/tags/${gitTagName}`);
     // 原子推送分支和标签，禁止覆盖已有标签或强推发布历史。
-    runCommand('git', ['push', '--atomic', 'origin', ...refs], { cwd: artifactRoot });
+    const artifactCommit = gitOutput(['rev-parse', 'HEAD'], artifactRoot);
+    const latestRefs = gitOutput(['ls-remote', '--refs', 'origin']);
+    if (ci) checkSourceTip(latestRefs, sourceBranch, sourceCommit);
+    if (releaseTip(latestRefs) !== expectedTip) throw new Error('发布分支已变化，请重新发布');
+    if (resolveTargetVersion(getReleaseVersions(latestRefs), release, options.preid) !== targetVersion) {
+      throw new Error('远端版本基线已变化，请重新发布');
+    }
+    // 只允许基于最初读取的提交快进。空 lease 表示目标必须尚未创建，标签不使用强推。
+    if (expectedTip) gitOutput(['merge-base', '--is-ancestor', expectedTip, artifactCommit], artifactRoot);
+    runCommand('git', ['push', '--atomic', `--force-with-lease=${releaseRef}:${expectedTip}`, 'origin', ...refs], { cwd: artifactRoot });
+    if (github) {
+      reportRelease({
+        name: String(pkg.name).replace(/[\r\n]/g, ''),
+        version: targetVersion,
+        source_branch: sourceBranch,
+        source_commit: sourceCommit,
+        release_branch: releaseBranch,
+        release_commit: artifactCommit,
+        tag: shouldTag ? gitTagName : ''
+      });
+    }
     console.log(`发布完成: ${pkg.name}@${targetVersion}（${sourceBranch}@${sourceCommit}）`);
   } finally {
     cleanupWorktree(artifactRoot);

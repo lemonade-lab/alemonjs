@@ -138,6 +138,17 @@ export function createDriver(ctx: Context, Socket: any = WebSocket) {
     return id;
   };
   const actions = {
+    'social.directory': async ({ params: { kind, after } }: any) => {
+      if (kind !== 'groups') throw Error('Expected rooms');
+      const offset = Number(after || 0);
+      const r = await request('v2/room/joined?offset=' + offset + '&limit=50');
+      const data = r.result ?? r.data ?? r;
+      const rooms = Array.isArray(data) ? data : data.rooms ?? data.items ?? data.list;
+      return {
+        items: rooms.map((x: any) => ({ id: x.room_id ?? x.id, name: x.room_name ?? x.name })),
+        next: rooms.length === 50 ? String(offset + 50) : undefined
+      };
+    },
     ...sendActions(async (t, f, p) => {
       const content = text(f);
 
@@ -162,7 +173,11 @@ export function createDriver(ctx: Context, Socket: any = WebSocket) {
     'guild.list': () => request('v2/room/joined?offset=0&limit=50'),
     'guild.info': (p: any) => request(`v2/room/view?room_id=${encodeURIComponent(p.GuildId)}`),
     'member.list': (p: any) =>
-      request(`v2/room/users?room_id=${encodeURIComponent(p.GuildId)}&heybox_id=${encodeURIComponent(c.bot_id ?? '')}&offset=0&limit=${p.params?.limit ?? 50}`),
+      request(
+        `v2/room/users?room_id=${encodeURIComponent(p.GuildId)}&heybox_id=${encodeURIComponent(c.bot_id ?? '')}&offset=${Number(p.params?.after || 0)}&limit=${
+          p.params?.limit ?? 50
+        }`
+      ),
     'member.kick': (p: any) => request('v2/room/kick_out', 'POST', { room_id: p.GuildId, user_id: Number(p.UserId), reason: p.params?.reason }),
     'role.list': (p: any) => request(`v2/room_role/roles?room_id=${encodeURIComponent(p.GuildId)}`),
     'role.assign': (p: any) => request('v2/room_role/grant', 'POST', { room_id: p.GuildId, user_id: Number(p.UserId), role_id: p.RoleId }),

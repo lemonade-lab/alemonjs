@@ -583,7 +583,10 @@ const main = () => {
       } else if (data.action === 'member.list') {
         const guildId = data.payload.GuildId;
         const res = await client
-          .guildUserList(guildId)
+          .guildUserList(
+            guildId,
+            data.payload.params?.Limit ? { page_size: data.payload.params.Limit, page: Number(data.payload.params.After || 1) } : undefined
+          )
           .then(r => createResult(ResultCode.Ok, data.action, r?.data ?? r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -608,6 +611,13 @@ const main = () => {
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
+        consume([res]);
+      } else if (data.action === 'member.voice.mute') {
+        const { guildId, userId, enable } = data.payload.params;
+        if (!guildId || !userId || typeof enable !== 'boolean') return consume([createResult(ResultCode.FailParams, data.action, null)]);
+        const res = await (enable ? client.guildMuteCreate(guildId, userId, 1) : client.guildMuteDelete(guildId, userId, 1))
+          .then(r => createResult(r?.code ? ResultCode.Fail : ResultCode.Ok, data.action, r))
+          .catch(err => createResult(ResultCode.Fail, data.action, err));
         consume([res]);
       } else if (data.action === 'member.mute') {
         const duration = data.payload.params?.duration ?? 0;
@@ -642,6 +652,17 @@ const main = () => {
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
         consume([res]);
+      } else if (data.action === 'social.directory') {
+        const page = Number(data.payload.params?.after || 1);
+        const result = await client.guildList({ page, page_size: 50 });
+        const r = result?.data ?? result;
+        if (!Array.isArray(r.items)) throw Error('Expected guilds');
+        consume([
+          createResult(ResultCode.Ok, data.action, {
+            items: r.items.map((x: any) => ({ id: x.id, name: x.name })),
+            next: r.meta?.page_total > page ? String(page + 1) : undefined
+          })
+        ]);
       } else if (data.action === 'guild.list') {
         const res = await client
           .guildList()

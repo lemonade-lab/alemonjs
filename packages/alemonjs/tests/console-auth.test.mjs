@@ -13,6 +13,9 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   writeFileSync(file, 'apps: []\n');
   const { getConfig, shutdownLogger } = await import('alemonjs');
   const { default: router } = await import('../lib/application/runtime/http/routers/router.js');
+  router.get('future-route', ctx => {
+    ctx.body = 'protected';
+  });
   const server = new Koa().use(router.routes()).listen(0, '127.0.0.1');
   await once(server, 'listening');
   t.after(async () => {
@@ -23,6 +26,19 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   });
   let now = Date.now();
   t.mock.method(Date, 'now', () => now);
+  let cookie;
+  const plugin = async (path, headers = {}, method = 'GET') =>
+    (await globalThis.fetch('http://127.0.0.1:' + server.address().port + path, { headers, method, redirect: 'manual' })).status;
+  for (const path of ['/apps', '/apps/', '/apps/demo', '/apps/demo/', '/apps/demo/main.js', '/apps/demo/api/action', '/APPS/demo']) {
+    assert.equal(await plugin(path), 401, path);
+  }
+  for (const path of ['/app', '/app/', '/app/main.js', '/app/api/action', '/future-route', '/api/unknown', '/unregistered', '/api/console/auth-login']) {
+    assert.equal(await plugin(path), 401, path);
+    assert.equal(await plugin(path, {}, 'HEAD'), 401, path);
+  }
+  for (const path of ['/', '/assets/main.js', '/apps/demo/api/action', '/app/api/action', '/api/console/auth-new', '/api/console/auth-logout']) {
+    assert.equal(await plugin(path, {}, 'POST'), 401, path);
+  }
   async function request(action, body, token = '', status = 200) {
     const response = await fetch('http://127.0.0.1:' + server.address().port + '/api/console/' + action, {
       method: body ? 'POST' : 'GET',
@@ -31,6 +47,15 @@ test('console pairing, permanent password, recovery, revocation and removal of l
     });
     assert.equal(response.status, status, action);
     assert.equal(response.headers.get('cache-control'), 'no-store');
+    if (status === 200 && ['auth-login', 'auth-session'].includes(action)) {
+      const [set, main] = response.headers.getSetCookie();
+      assert.match(main, /path=\/app;/i);
+      assert.equal(main.split(';')[0], set.split(';')[0]);
+      assert.match(set, /path=\/apps;/i);
+      assert.match(set, /httponly/i);
+      assert.match(set, /samesite=strict/i);
+      cookie = set.split(';')[0];
+    }
     return (await response.json()).data;
   }
   async function pair() {
@@ -67,20 +92,48 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   const first = await request('auth-login', code);
   await request('auth-login', code, '', 401);
   await request('state', undefined, first.token);
+  const firstCookie = cookie;
+  const headers = { Authorization: 'Bearer ' + first.token };
+  const root = 'http://127.0.0.1:' + server.address().port;
+  for (const path of ['/api/system/state', '/api/console/state']) {
+    const { data } = await (await globalThis.fetch(root + path, {headers})).json();
+    assert.ok(data.apps);
+    for (const field of ['rules', 'workflows', 'permissions', 'assets', 'responses', 'commands']) assert.ok(!(field in data));
+  }
+  for (const path of ['/api/operations/state', '/api/operations/session', '/api/console/assets/example']) {
+    assert.equal(await plugin(path, headers), 404, path);
+  }
+  for (const action of ['social', 'workflows', 'rules', 'event-reply', 'preview', 'upload', 'rotate-hook', 'operations-session']) {
+    for (const ns of ['console', 'system', 'operations']) assert.equal(await plugin('/api/' + ns + '/' + action, headers, 'POST'), 404);
+  }
+  assert.equal(await plugin('/future-route', { Authorization: 'Bearer ' + first.token }), 200);
+  assert.equal(await plugin('/app', { cookie }), 302);
+  assert.equal(await plugin('/unregistered', { cookie }), 401);
+  assert.equal(await plugin('/unregistered', { Authorization: 'Bearer ' + first.token }), 404);
+  assert.ok(!cookie.includes(first.token));
+  assert.equal(await plugin('/apps/demo', { cookie }), 302);
+  assert.equal(await plugin('/apps/demo/api/action', { cookie }, 'POST'), 404);
+  assert.equal(await plugin('/apps/demo', { cookie, Origin: 'https://other.example' }), 401);
+  assert.equal(await plugin('/apps/demo', { cookie, 'Sec-Fetch-Site': 'same-site' }), 401);
+  assert.equal(await plugin('/api/runtime/apps', { cookie }), 401);
+  assert.equal(await plugin('/apps/demo', { Authorization: 'Bearer ' + first.token }), 302);
   assert.equal(first.remainingMs, 1800000);
   const combined = await request('auth-session', { runtime: true }, first.token);
+  assert.equal(cookie, firstCookie);
   assert.deepEqual(combined.runtime, (await (await runtime('runtime/apps', first.token)).json()).data);
   assert.equal(combined.remainingMs, 1800000);
   await request('auth-session', { runtime: true }, 'invalid', 401);
   now += 30000;
   assert.deepEqual(await request('auth-session', {}, first.token), { remainingMs: 1770000 });
   now += 1770000;
+  assert.equal(await plugin('/apps/demo', { cookie }), 401);
   await request('auth-session', {}, first.token, 401);
   await request('state', undefined, first.token, 401);
   const temp = await request('auth-login', await pair());
   const password = 'Abc12345';
   await request('auth-password', { password: password.slice(0, 7) }, temp.token, 400);
   await request('auth-password', { password }, temp.token);
+  assert.equal(await plugin('/apps/demo', { cookie }), 401);
   await request('state', undefined, temp.token, 401);
   assert.deepEqual(await request('auth-options', {}), { hasPassword: true });
   const record = file + '.console/password.json';
@@ -102,8 +155,11 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   assert.equal((await runtime('runtime/apps', active.token)).status, 200);
   assert.equal((await runtime('online', active.token)).status, 200);
   assert.equal(active.remainingMs, 43200000);
+  const activeCookie = cookie;
   const other = await request('auth-login', { method: 'password', value: next });
   await request('auth-logout', {}, active.token);
+  assert.equal(await plugin('/apps/demo', { cookie: activeCookie }), 401);
+  assert.equal(await plugin('/apps/demo', { cookie }), 302);
   await request('auth-session', {}, active.token, 401);
   await request('auth-session', {}, other.token);
   const pending = await pair();

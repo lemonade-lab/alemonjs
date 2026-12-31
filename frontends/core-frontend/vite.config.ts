@@ -56,11 +56,13 @@ export default defineConfig({
         chunkFileNames: 'assets/[name].js',
         entryFileNames: `assets/index.js`,
         assetFileNames: 'assets/[name].[ext]',
-        // Pack small controls shared by lazy pages without pulling their dependencies out of the entry.
+        // Keep the administration screens in one lazy chunk so their shared controls compress together.
         onlyExplicitManualChunks: true,
         manualChunks(id) {
-          if (/\/lucide-preact\/.*\/chevron-(left|right)\.js$/.test(id)) return 'form-controls';
-          if (/\/components\/ui\/(checkbox|input-group|native-select|pagination|switch)\.tsx$/.test(id)) return 'form-controls';
+          if (/\/lucide-preact\/.*\/(inbox|arrow-up-down|arrow-up|arrow-down|ellipsis|chevron-left|chevron-right)\.js$/.test(id)) return 'administration';
+          if (/\/components\/ui\/(empty|item|field|checkbox|tabs|table|data-table|dropdown-menu|input-group|native-select|pagination|switch)\.tsx$/.test(id))
+            return 'administration';
+          if (/\/pages\/(Settings|Market|PluginTable|ConfigTransfer)\.tsx$/.test(id)) return 'administration';
         }
       }
     }

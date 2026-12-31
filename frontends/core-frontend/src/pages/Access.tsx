@@ -6,7 +6,7 @@ import { admin, type State } from '@/api/console';
 import { Dialog } from './shared';
 import './access.scss';
 
-export type Session = { token: string; method: 'code' | 'password'; remainingMs: number };
+export type Session = { token: string; method: 'code' | 'password' | 'member'; remainingMs: number };
 
 export function PasswordDialog({ session, close, changed }: { session: Session; close: () => void; changed: () => void }) {
   const [value, setValue] = useState('');
@@ -82,7 +82,13 @@ export function PasswordDialog({ session, close, changed }: { session: Session; 
     </Dialog>
   );
 }
+export async function memberState(token: string): Promise<State> {
+  const { runtime } = await admin<Pick<State, 'runtime'>>(token, 'auth-session', '', {});
+  return { runtime, revision: '', fields: [], apps: [], values: {}, exportablePlugins: [] };
+}
 export function Login({ message, enter }: { message: string; enter: (session: Session, state: State) => void }) {
+  const [member, setMember] = useState(false);
+  const [name, setName] = useState('');
   const [hasPassword, configured] = useState<boolean>();
   const [codeMode, switchMode] = useState(false);
   const [value, setValue] = useState('');
@@ -123,9 +129,14 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
         countdown(30);
         return;
       }
-      const result = await admin<Session>('', 'auth-login', '', codeMode ? { method: 'code', id, value } : { method: 'password', value });
+      const result = await admin<Session>(
+        '',
+        'auth-login',
+        '',
+        member ? { method: 'member', name, value } : codeMode ? { method: 'code', id, value } : { method: 'password', value }
+      );
       try {
-        enter(result, await admin(result.token));
+        enter(result, result.method === 'member' ? await memberState(result.token) : await admin(result.token));
       } catch (e) {
         void admin(result.token, 'auth-logout', '', {}).catch(() => {});
         throw e;
@@ -146,7 +157,7 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
         </div>
         <div className='access-copy'>
           <h1>机器人管理面板</h1>
-          <p>管理插件与指令，设计图文回复，编排自动化工作流。</p>
+          <p>管理应用、成员权限与机器人运行状态。</p>
           <img className='access-art' src='./assets/console-bot.svg' alt='' />
         </div>
         <small>ALemonJS Console　v{import.meta.env.FRAMEWORK_VERSION}</small>
@@ -165,9 +176,17 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
                 if (!busy && (!codeMode || id)) void submit();
               }}
             >
-              <h2>{codeMode ? '验证登录' : '密码登录'}</h2>
-              <p>{codeMode ? '获取验证码后，请在机器人运行终端查看。' : '输入已设置的固定密码，进入管理面板。'}</p>
-              <label htmlFor='credential'>{codeMode ? '验证码' : '固定密码'}</label>
+              <h2>{member ? '成员登录' : codeMode ? '验证登录' : '密码登录'}</h2>
+              <p>
+                {member ? '使用管理员分配的成员账号和密码。' : codeMode ? '获取验证码后，请在机器人运行终端查看。' : '输入已设置的固定密码，进入管理面板。'}
+              </p>
+              {member && (
+                <>
+                  <label htmlFor='memberName'>成员账号</label>
+                  <Input id='memberName' autoComplete='username' required value={name} onInput={e => setName(e.currentTarget.value)} />
+                </>
+              )}
+              <label htmlFor='credential'>{member ? '成员密码' : codeMode ? '验证码' : '固定密码'}</label>
               <div className='access-field'>
                 {codeMode ? (
                   <>
@@ -194,7 +213,7 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
                     required
                     type='password'
                     autoComplete='current-password'
-                    placeholder='请输入固定密码'
+                    placeholder={member ? '请输入成员密码' : '请输入固定密码'}
                     value={value}
                     onInput={e => setValue(e.currentTarget.value)}
                   />
@@ -206,7 +225,20 @@ export function Login({ message, enter }: { message: string; enter: (session: Se
               <Button variant='default' className='access-submit' type='submit' disabled={busy || (codeMode && !id)}>
                 {busy ? '处理中…' : '登录'}
               </Button>
-              {hasPassword && (
+              <Button
+                type='button'
+                className='access-switch'
+                disabled={busy}
+                onClick={() => {
+                  switchMode(member && !hasPassword);
+                  setMember(!member);
+                  setValue('');
+                  fail('');
+                }}
+              >
+                {member ? '返回管理员登录' : '成员登录'}
+              </Button>
+              {hasPassword && !member && (
                 <Button
                   type='button'
                   className='access-switch'

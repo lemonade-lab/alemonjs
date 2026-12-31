@@ -51,6 +51,12 @@ export function createDriver(ctx: Context, SDK: any = { wechat, WechatAPI }) {
     res.end('success');
   });
   const actions = {
+    'social.directory': async ({ params: { kind, after } }: any) => {
+      if (kind !== 'friends') throw Error('Expected followers');
+      const r = await client.getFollowers(after);
+      if (r.errcode || (!r.data?.openid && r.count !== 0)) throw Error('Invalid follower page');
+      return { items: (r.data?.openid ?? []).map((id: string) => ({ id })), next: r.next_openid };
+    },
     ...sendActions(
       async (t, f) => {
         if (!t.private) {

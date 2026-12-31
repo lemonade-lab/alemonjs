@@ -71,6 +71,24 @@ const main = () => {
 
             return;
           }
+
+          if (payload.BotId && payload.BotId !== botId) throw Error('Wechat account mismatch');
+          const contactRow = (person: any) => ({ UserId: person.id, UserName: person.name() || person.id });
+          if (data.action === 'me.friends') {
+            const list = await bot.Contact.findAll();
+            return consume([createResult(ResultCode.Ok, data.action, list.filter(person => person.friend() === true && !person.self()).map(contactRow))]);
+          }
+          if (data.action === 'guild.list') {
+            const rooms = await bot.Room.findAll();
+            const rows = [];
+            for (const room of rooms) rows.push({ GuildId: room.id, GuildName: await room.topic() });
+            return consume([createResult(ResultCode.Ok, data.action, rows)]);
+          }
+          if (data.action === 'member.list') {
+            const room = await bot.Room.find({ id: payload.GuildId });
+            if (!room || !payload.GuildId || room.id !== payload.GuildId) throw Error('Unknown room');
+            return consume([createResult(ResultCode.Ok, data.action, { Items: (await room.memberAll()).map(contactRow) })]);
+          }
           if (data?.action === 'message.send') {
             const event = payload.event?.value ?? payload.event;
             const results = await sendFormat(event, payload.params?.format ?? []);

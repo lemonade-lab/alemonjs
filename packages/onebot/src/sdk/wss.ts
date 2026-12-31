@@ -1,3 +1,4 @@
+import type { DataEnums } from 'alemonjs';
 import WebSocket, { WebSocketServer } from 'ws';
 import { consume, OneBotAPI } from './api';
 import { rejectPendingActions } from './config';
@@ -27,6 +28,8 @@ export class OneBotClient extends OneBotAPI {
   #probeTimer: NodeJS.Timeout | null = null;
   #heartbeatTimer: NodeJS.Timeout | null = null;
   #reverseServer: WebSocketServer | null = null;
+  #receivedRoster = false;
+  #good = true;
   #bots = new Map<string, { id: string; platform: string; userId: string; online: boolean }>();
 
   constructor(options: ClientOptions) {
@@ -46,7 +49,7 @@ export class OneBotClient extends OneBotAPI {
   }
 
   /** Sends a OneBot 12 standard action and routes it to an explicit or selected bot. */
-  sendV12Action(action: string, params: Record<string, any> = {}, self?: OneBotV12Self) {
+  async sendV12Action(action: string, params: Record<string, any> = {}, self?: OneBotV12Self) {
     if (!this.isV12) {
       return Promise.reject(new Error('[OneBot] 当前连接不是 OneBot 12'));
     }
@@ -54,8 +57,69 @@ export class OneBotClient extends OneBotAPI {
     return this.send({ action, params, self: { platform: target.platform, user_id: target.userId } });
   }
 
+  async #uploadV12File(value: any, self: OneBotV12Self, name?: string) {
+    let params: Record<string, any>;
+    if (Buffer.isBuffer(value)) {
+      params = { type: 'data', data: value.toString('base64'), name };
+    } else {
+      const input = String(value ?? '');
+      if (/^https?:\/\//.test(input)) params = { type: 'url', url: input, name };
+      else if (input.startsWith('file://')) params = { type: 'path', path: input.slice(7), name };
+      else if (input.startsWith('base64://') || input.startsWith('buffer://')) params = { type: 'data', data: input.slice(input.indexOf('://') + 3), name };
+      else params = { type: 'data', data: input, name };
+    }
+    const result = await this.sendV12Action('upload_file', params, self);
+    const fileId = result?.file_id ?? result?.id;
+    if (!fileId) throw new Error('[OneBot] upload_file 未返回 file_id');
+    return String(fileId);
+  }
+
+  async sendV12Message(kind: 'group' | 'private', id: string, val: DataEnums[], fallback: (item: DataEnums) => string | undefined, self?: OneBotV12Self) {
+    const socket = this.__ws;
+    const target = this.#resolveBot(self);
+    const sender = { platform: target.platform, user_id: target.userId };
+    const message = await Promise.all(
+      val.map(async item => {
+        if (item.type === 'Text') return { type: 'text', data: { text: String(item.value ?? '') } };
+        if (item.type === 'Mention') {
+          if (item.value === 'everyone' || item.value === 'all' || item.value === '') return { type: 'mention_all', data: {} };
+          return { type: 'mention', data: { user_id: String(item.value) } };
+        }
+        const mediaTypes: Record<string, string> = {
+          Image: 'image',
+          ImageFile: 'image',
+          ImageURL: 'image',
+          Audio: 'voice',
+          Video: 'video',
+          Attachment: 'file'
+        };
+        const segmentType = mediaTypes[item.type];
+        if (segmentType) {
+          const name = (item as any).options?.filename;
+          return { type: segmentType, data: { file_id: await this.#uploadV12File(item.value, sender, name) } };
+        }
+        const text = fallback(item)?.trim();
+        return { type: 'text', data: { text: text ?? '' } };
+      })
+    );
+    const parts = message.filter(m => m.type !== 'text' || m.data?.text);
+    if (!parts.length) throw Error('[OneBot] 消息内容为空');
+    if (socket !== this.__ws) throw Error('[OneBot] 消息准备期间连接已更换');
+    const address = kind === 'group' ? { group_id: id } : { user_id: id };
+    return this.sendV12Action('send_message', { detail_type: kind, ...address, message: parts }, sender);
+  }
+
   getSupportedActions(self?: OneBotV12Self) {
     return this.sendV12Action('get_supported_actions', {}, self);
+  }
+  async supportsGroupRename(self?: OneBotV12Self) {
+    if (!this.isV12) return true;
+    const actions = await this.getSupportedActions(self);
+    return Array.isArray(actions) && actions.includes('set_group_name');
+  }
+  async renameV12Group(groupId: string, name: string, self?: OneBotV12Self) {
+    if (!groupId || !name?.trim() || !(await this.supportsGroupRename(self))) throw Error('OneBot 12 未声明群改名能力');
+    return this.sendV12Action('set_group_name', { group_id: groupId, group_name: name }, self);
   }
   getV12Status(self?: OneBotV12Self) {
     return this.sendV12Action('get_status', {}, self);
@@ -92,10 +156,15 @@ export class OneBotClient extends OneBotAPI {
   }
 
   #resolveBot(self?: OneBotV12Self) {
-    if (self) return { platform: String(self.platform), userId: String(self.user_id) };
-    if (this.#options.default_bot) {
-      const [platform, userId] = this.#options.default_bot.split(':', 2);
-      return { platform, userId };
+    if (!this.#good || this.getConnectionStatus().state !== 'ready') throw Error('[OneBot] 连接不可用');
+    const configured = this.#options.default_bot;
+    if (self || configured) {
+      const address = self ? String(self.platform) + ':' + String(self.user_id) : configured!;
+      const split = address.indexOf(':');
+      if (split < 1 || split === address.length - 1) throw Error('[OneBot] 无效账号');
+      const bot = this.#bots.get(address);
+      if (!bot?.online && (this.#receivedRoster || bot)) throw Error('[OneBot] 指定账号离线或不存在');
+      return { platform: address.slice(0, split), userId: address.slice(split + 1) };
     }
     const online = [...this.#bots.values()].filter(bot => bot.online);
     if (online.length === 1) return online[0];
@@ -131,8 +200,8 @@ export class OneBotClient extends OneBotAPI {
     this.#heartbeatTimer = setTimeout(() => {
       if (this.__ws !== ws) return;
       logger.warn('[OneBot] 心跳或状态更新超时，连接已标记离线');
-      this.updateConnectionStatus({ state: 'offline' });
-      rejectPendingActions(new Error('[OneBot] 心跳超时，待处理动作已取消'));
+      this.updateConnectionStatus({ state: 'offline', bots: [...this.#bots.values()].map(bot => ({ ...bot, online: false })) });
+      rejectPendingActions(new Error('[OneBot] 心跳超时，待处理动作已取消'), ws);
       if (this.#options.reverse_enable) {
         ws.close(1011, 'heartbeat timeout');
       } else {
@@ -142,18 +211,39 @@ export class OneBotClient extends OneBotAPI {
   }
 
   #setBotStatus(self: OneBotV12Self | undefined, online: boolean) {
-    if (!self) return;
+    if (!self || typeof self.platform !== 'string' || !self.platform || self.platform.includes(':') ||
+        typeof self.user_id !== 'string' || !self.user_id) return;
     const platform = String(self.platform);
     const userId = String(self.user_id);
     const id = `${platform}:${userId}`;
     this.#bots.set(id, { id, platform, userId, online });
-    this.updateConnectionStatus({ bots: [...this.#bots.values()] });
+  }
+
+  #publishBots() {
+    this.updateConnectionStatus({ bots: [...this.#bots.values()].map(bot => ({ ...bot, online: this.#good && bot.online })) });
+  }
+
+  #updateRoster(event: any) {
+    const status = event.status;
+    if (typeof status?.good === 'boolean') this.#good = status.good;
+    if (Array.isArray(status?.bots)) {
+      // Only the first status update is a complete roster. Later events carry deltas.
+      if (!this.#receivedRoster) this.#bots.clear();
+      this.#receivedRoster = true;
+      for (const entry of status.bots) this.#setBotStatus(entry?.self, entry?.online === true);
+    } else if (event.self) {
+      this.#setBotStatus(event.self, status?.online ?? this.#good);
+    }
+    this.#publishBots();
   }
 
   #markReady(ws: WebSocket, event: any) {
     this.#clearProbe();
     this.#reconnectAttempts = 0;
-    if (this.isV12) this.#setBotStatus(event.self, true);
+    if (this.isV12 && !this.#receivedRoster) {
+      this.#setBotStatus(event.self, true);
+      this.#publishBots();
+    }
     this.updateConnectionStatus({ activeVersion: this.#driver.version, state: 'ready' });
     this.#resetHeartbeat(ws);
   }
@@ -173,7 +263,7 @@ export class OneBotClient extends OneBotAPI {
     logger.warn(`[OneBot] OneBot 12 协商失败，已降级并锁定为 v11：${reason}`);
     this.#clearProbe();
     this.#clearHeartbeat();
-    rejectPendingActions(new Error(`[OneBot] v12 协商失败：${reason}`));
+    if (source) rejectPendingActions(new Error(`[OneBot] v12 协商失败：${reason}`), source);
     if (source && source.readyState !== WebSocket.CLOSED) source.close(1002, 'fallback to onebot v11');
     if (!this.#options.reverse_enable) this.#scheduleReconnect('切换到 OneBot v11', source, true);
   }
@@ -206,10 +296,11 @@ export class OneBotClient extends OneBotAPI {
   }
 
   #handleMessage(ws: WebSocket, data: WebSocket.RawData) {
+    if (ws !== this.__ws) return;
     try {
       const event = JSON.parse(data.toString());
       if (event?.echo) {
-        consume(event);
+        consume(event, ws);
         return;
       }
       if (!event) return;
@@ -232,7 +323,7 @@ export class OneBotClient extends OneBotAPI {
           }
           this.#markReady(ws, event);
         } else if (detail === 'meta.status_update') {
-          this.#setBotStatus(event.self, Boolean(event.status?.online ?? event.status?.good ?? true));
+          this.#updateRoster(event);
           this.#resetHeartbeat(ws);
         } else {
           this.#resetHeartbeat(ws);
@@ -249,8 +340,12 @@ export class OneBotClient extends OneBotAPI {
   }
 
   #bindSocket(ws: WebSocket, location: string) {
+    if (this.__ws && this.__ws !== ws) rejectPendingActions(new Error('[OneBot] 连接已更换'), this.__ws);
     this.__ws = ws;
-    this.updateConnectionStatus({ state: 'connecting' });
+    this.#receivedRoster = false;
+    this.#good = true;
+    this.#bots.clear();
+    this.updateConnectionStatus({ state: 'connecting', bots: [] });
     ws.on('message', data => this.#handleMessage(ws, data));
     ws.on('close', (code, reason) => this.#handleClose(ws, code, reason));
     ws.on('error', error => this.#handleError(ws, error));
@@ -272,8 +367,8 @@ export class OneBotClient extends OneBotAPI {
     this.#clearProbe();
     this.#clearHeartbeat();
     this.__ws = null;
-    this.updateConnectionStatus({ state: 'offline' });
-    rejectPendingActions(new Error(`[OneBot] WebSocket 已断开 (${code})，待处理动作已取消`));
+    this.updateConnectionStatus({ state: 'offline', bots: [...this.#bots.values()].map(bot => ({ ...bot, online: false })) });
+    rejectPendingActions(new Error(`[OneBot] WebSocket 已断开 (${code})，待处理动作已取消`), ws);
     logger.warn(`[OneBot] WebSocket closed: ${code} - ${reason.toString('utf8')}`);
     if (!this.#options.reverse_enable) this.#scheduleReconnect('WebSocket 已关闭', ws);
   }
@@ -281,8 +376,8 @@ export class OneBotClient extends OneBotAPI {
   #handleError(ws: WebSocket, error: Error) {
     if (this.__ws !== ws) return;
     logger.error('[OneBot] WebSocket error:', error);
-    this.updateConnectionStatus({ state: 'offline' });
-    rejectPendingActions(new Error('[OneBot] WebSocket 出错，待处理动作已取消'));
+    this.updateConnectionStatus({ state: 'offline', bots: [...this.#bots.values()].map(bot => ({ ...bot, online: false })) });
+    rejectPendingActions(new Error('[OneBot] WebSocket 出错，待处理动作已取消'), ws);
     if (!this.#options.reverse_enable) this.#scheduleReconnect('WebSocket 发生错误', ws);
   }
 

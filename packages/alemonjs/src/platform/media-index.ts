@@ -30,6 +30,8 @@ export class MediaIndex {
   private migrate = false;
   leases: Leases = {};
   grace = new Map<string, number>();
+  validity = new Map<string, number>();
+  sent = new Map<string, number>();
   retired = new Map<string, number>();
   capacity = new MediaCapacity();
   quietUntil = 0;
@@ -69,6 +71,8 @@ export class MediaIndex {
       (state.capacity === undefined || validCapacity(state.capacity)) &&
       validLeases(state.leases) &&
       timestamps(state.grace) &&
+      (state.validity === undefined || timestamps(state.validity)) &&
+      (state.sent === undefined || timestamps(state.sent)) &&
       timestamps(state.retired) &&
       Number.isFinite(state.quietUntil);
     const legacy = index?.version === 1;
@@ -88,6 +92,9 @@ export class MediaIndex {
     const live = (data: Record<string, number>) => new Map(Object.entries(data).filter(([, until]) => until > now));
 
     this.retired = live(validState ? state.retired : legacy && timestamps(index.retired) ? index.retired : {});
+    // Keep expired deadlines until inventory changes. Presence alone cannot validate a reference.
+    this.validity = new Map(Object.entries<number>(validState ? state.validity ?? {} : {}));
+    this.sent = live(validState ? state.sent ?? {} : {});
     this.grace = live(validState ? state.grace : {});
     const pinFile = !validState ? await read(this.file + '.pins') : undefined;
 
@@ -155,6 +162,8 @@ export class MediaIndex {
       capacity: this.capacity,
       quietUntil: this.quietUntil,
       grace: Object.fromEntries(this.grace),
+      validity: Object.fromEntries(this.validity),
+      sent: Object.fromEntries(this.sent),
       retired: Object.fromEntries(this.retired)
     });
 

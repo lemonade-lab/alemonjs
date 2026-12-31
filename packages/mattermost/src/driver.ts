@@ -42,6 +42,26 @@ export function createDriver(ctx: Context, SDK: any = { Client4, WebSocketClient
   socket.setFirstConnectCallback?.(() => ctx.ready(bot));
   socket.setReconnectCallback?.(() => ctx.ready(bot));
   const actions = {
+    'social.directory': async ({ params: { kind, after } }: any) => {
+      if (kind === 'friends') {
+        const page = Number(after || 0);
+        const users = await client.getProfiles(page, 100);
+        return {
+          items: users.filter((u: any) => !u.delete_at && !u.is_bot).map((u: any) => ({ id: u.id, name: u.nickname || u.username })),
+          next: users.length === 100 ? String(page + 1) : undefined
+        };
+      }
+      const teams = await client.getMyTeams();
+      const i = Number(after || 0);
+      if (!teams.length) return { items: [] };
+      const channels = await client.getMyChannels(teams[i].id);
+      return {
+        items: channels
+          .filter((c: any) => !c.delete_at && ['O', 'P'].includes(c.type))
+          .map((c: any) => ({ id: c.id, name: c.display_name || c.name, note: teams[i].display_name })),
+        next: i + 1 < teams.length ? String(i + 1) : undefined
+      };
+    },
     ...sendActions(async (t, f, p) => {
       const ch = t.private && t.scope !== 'direct' ? (await client.createDirectChannel([bot, t.id])).id : t.id;
       const content = f.filter(n => !['Image', 'ImageURL', 'ImageFile', 'Audio', 'Video', 'Attachment'].includes(n.type));
@@ -75,7 +95,7 @@ export function createDriver(ctx: Context, SDK: any = { Client4, WebSocketClient
       }),
     'channel.update': (p: any) => client.patchChannel(p.ChannelId, { display_name: p.params.name, header: p.params.topic }),
     'channel.delete': (p: any) => client.deleteChannel(p.ChannelId),
-    'member.list': (p: any) => client.getChannelMembers(p.GuildId, 0, p.params?.limit ?? 60),
+    'member.list': (p: any) => client.getChannelMembers(p.GuildId, Number(p.params?.after || 0), p.params?.limit ?? 60),
     'member.kick': (p: any) => client.removeFromChannel(p.UserId, p.GuildId),
     'message.get': (p: any) => client.getPost(p.MessageId),
     'message.edit': (p: any) => client.patchPost({ id: p.MessageId, message: text(p.params?.format) }),

@@ -1,7 +1,19 @@
-import { requireAdmin } from '../../console/auth.js';
+import { isModuleNamespaceObject } from 'node:util/types';
+import {
+  requireLogin,
+  memberWebAccess,
+  panelGrant,
+  panelRouteAllowed,
+  appsCookie,
+  requireAdmin,
+  verifyAppAccess,
+  attachPanelSession
+} from '../../console/auth.js';
 import { ConsoleError } from '../../console/storage.js';
+import {healthStatus,probe} from '../../health.js';
+import {metrics} from '../../console/metrics.js';
 import { consoleApi } from '../../console/api.js';
-import { getAppGeneration, importAppFile } from '../../load-modules/app-import.js';
+import { getAppGeneration, importApiFile, retainGeneration } from '../../load-modules/app-import.js';
 import { translate } from '../../../../common/i18n.js';
 import KoaRouter from 'koa-router';
 import fs, { existsSync } from 'fs';
@@ -10,11 +22,14 @@ import { fileURLToPath } from 'node:url';
 import mime from 'mime-types';
 import { promisify } from 'node:util';
 import { brotliCompress, constants, gzip } from 'node:zlib';
-import { formatPath, getModuelFile, safePath, isValidPackageName } from './utils';
-import { collectMiddlewares, runMiddlewares } from './middleware';
+import { formatPath, safePath, isValidPackageName } from './utils';
+import { bindApiLoader } from '../../../api-router/index.js';
+import { defaultApiRouter } from '../../api-router.js';
 import { ResultCode } from '../../../../common/index.js';
 import {
+  type RuntimeAppRecord,
   RuntimeAppStatus,
+  updateRuntimeAppCapabilities,
   getChildrenApp,
   getRuntimeApp,
   getRuntimeAppKoaRouters,
@@ -44,7 +59,8 @@ function compressedAsset(file: string, version: string, encoding: string) {
   const pending = fs.promises
     .readFile(file)
     .then(async source => {
-      const result = encoding === 'br' ? await brotli(source, { params: { [constants.BROTLI_PARAM_QUALITY]: 7 } }) : await compressGzip(source);
+      const quality = source.length <= 96 * 1024 ? 10 : 7;
+      const result = encoding === 'br' ? await brotli(source, { params: { [constants.BROTLI_PARAM_QUALITY]: quality } }) : await compressGzip(source);
 
       // Leave room for the extra HTTP headers on small files.
       return result.length + 64 < source.length ? result : null;
@@ -244,6 +260,14 @@ const denyRuntimeAppAccess = (ctx: KoaRouter.RouterContext, appName: string, cap
     return null;
   }
 
+  if (capability === 'httpApi' && runtimeApp.status === 'ready' && !runtimeApp.capabilities.httpApi && runtimeApp.mainPath) {
+    const api = getChildrenApp(appName)?.register?.apiRouter ?? defaultApiRouter(runtimeApp, runtimeApp.mainPath);
+
+    if (api.available) {
+      updateRuntimeAppCapabilities(appName, { httpApi: true });
+    }
+  }
+
   if (runtimeApp.status !== 'ready' || !hasRuntimeAppCapability(appName, capability)) {
     ctx.status = 404;
     ctx.body = {
@@ -265,6 +289,29 @@ const getRuntimeAppRouters = (appName: string) => {
   return (storedRouters.length ? storedRouters : Array.isArray(registerRouters) ? registerRouters : registerRouters ? [registerRouters] : []).filter(Boolean);
 };
 
+// Koa pipes a returned body only after the middleware stack has unwound.
+// Manual responses (including SSE) can also outlive their handler.
+function releaseAfterResponse(ctx: KoaRouter.RouterContext, release?: () => void) {
+  if (!release) { return; }
+  const res = ctx.res;
+
+  if (!res || res.destroyed || res.writableFinished || res.closed || typeof res.once !== 'function') {
+    release();
+
+    return;
+  }
+  const done = () => {
+    res.off('finish', done);
+    res.off('close', done);
+    res.off('error', done);
+    release();
+  };
+
+  res.once('finish', done);
+  res.once('close', done);
+  res.once('error', done);
+}
+
 const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: string) => {
   const runtimeApp = getRuntimeApp(appName);
 
@@ -282,6 +329,18 @@ const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: stri
       if (!rewrittenPath) {
         continue;
       }
+
+      const digest = appSessions.get(ctx);
+      if (digest) {
+        if (!panelRouteAllowed(digest, appName, koaRouter, ctx.method + ' ' + rewrittenPath)) continue;
+        const generation = getAppGeneration(appName);
+        attachPanelSession(ctx, digest, appName, () => {
+          const app = getRuntimeApp(appName);
+          return app === runtimeApp && app.enabled && app.status === 'ready' && generation === getAppGeneration(appName);
+        });
+      }
+      const release = retainGeneration(getAppGeneration(appName));
+      let ownsResponse = true;
 
       try {
         const matchedContext = ctx as KoaRouter.RouterContext & { matched?: string[] };
@@ -310,6 +369,7 @@ const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: stri
           !fallthrough;
 
         if (!handled) {
+          ownsResponse = false;
           continue;
         }
 
@@ -345,6 +405,8 @@ const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: stri
         };
 
         return true;
+      } finally {
+        if (ownsResponse) { releaseAfterResponse(ctx, release); } else { release?.(); }
       }
     }
   }
@@ -501,25 +563,56 @@ router.get('assets/{*path}', async ctx => {
   ctx.status = 404;
 });
 
-router.get('api/console/state', consoleApi);
-router.get('api/console/assets/:id', consoleApi);
+// Public handlers end here. Webhooks verify their own per-workflow credential.
 router.post('api/console/hooks/:hookId', consoleApi);
-router.post('api/console/:action', consoleApi);
 
-const panelSession: KoaRouter.IMiddleware = async (ctx, next) => {
+const appSessions = new WeakMap<object, string>();
+for(const name of ['live','ready']){
+ router.get('health/'+name,ctx=>{
+  const ok=probe(name==='ready');ctx.set('Cache-Control','no-store');ctx.status=ok?200:503;ctx.body={ok};
+ });
+}
+const loginPaths = new Set(['/api/console/auth-options', '/api/console/auth-code', '/api/console/auth-login']);
+
+// A method-bearing catch-all also matches unknown URLs, which koa-router skips
+// when only router.use() middleware matches. Register new routes below this guard.
+router.all('{*guardPath}', async (ctx, next) => {
+  if (ctx.method === 'POST' && loginPaths.has(ctx.path)) {
+    return next();
+  }
+
   ctx.set('Cache-Control', 'no-store');
   try {
-    requireAdmin(ctx.get('Authorization'));
+    if (/^\/apps?(?:\/|$)/i.test(ctx.path)) {
+      const site = ctx.get('Sec-Fetch-Site');
+      const origin = ctx.get('Origin');
+      const sameOrigin = site === 'same-origin' || ((!site || site === 'none') && (!origin || origin === `${ctx.protocol}://${ctx.host}`));
+      const cookie = sameOrigin ? ctx.cookies.get(appsCookie, { signed: false }) : undefined;
+
+      appSessions.set(ctx, verifyAppAccess(ctx.get('Authorization'), cookie));
+    } else {
+      if (ctx.method === 'POST' && ['/api/console/auth-session', '/api/console/auth-logout'].includes(ctx.path)) requireLogin(ctx.get('Authorization'));
+      else requireAdmin(ctx.get('Authorization'));
+    }
   } catch (error) {
     if (!(error instanceof ConsoleError)) throw error;
     ctx.status = error.status;
     ctx.body = { code: error.status, message: error.message, data: null };
+
     return;
   }
   await next();
-};
+});
 
-router.get('api/online', panelSession, ctx => {
+router.get('health/status',ctx=>{ctx.body=healthStatus();});
+router.get('health/metrics',ctx=>{ctx.body=metrics();});
+router.get('api/system/state', consoleApi);
+router.post('api/system/:action', consoleApi);
+// Legacy system clients share the same allowlist.
+router.get('api/console/state', consoleApi);
+router.post('api/console/:action', consoleApi);
+
+router.get('api/online', ctx => {
   ctx.status = 200;
   ctx.body = {
     code: 200,
@@ -531,7 +624,7 @@ router.get('api/online', panelSession, ctx => {
   };
 });
 
-router.get('api/runtime/apps', panelSession, ctx => {
+router.get('api/runtime/apps', ctx => {
   const status = String(ctx.query?.status ?? '').trim() as RuntimeAppStatus | '';
   const data = listRuntimeApps().filter(item => {
     if (!status) {
@@ -549,7 +642,7 @@ router.get('api/runtime/apps', panelSession, ctx => {
   };
 });
 
-router.get('api/runtime/apps/:app', panelSession, ctx => {
+router.get('api/runtime/apps/:app', ctx => {
   const appName = ctx.params.app;
   const runtimeApp = getRuntimeApp(appName);
 
@@ -573,6 +666,23 @@ router.get('api/runtime/apps/:app', panelSession, ctx => {
 });
 
 router.use(async (ctx, next) => {
+  const digest = appSessions.get(ctx);
+  if (digest && panelGrant(digest)) {
+    const path = ctx.path.match(/^\/apps\/([^/]+)(?:\/(.*))?$/);
+    if (path && ['GET', 'HEAD'].includes(ctx.method) && memberWebAccess(digest, path[1]) && !/^api(?:\/|$)/i.test(path[2] || '')) {
+      const app = getRuntimeApp(path[1]);
+      if (path[2] === undefined) {
+        ctx.redirect(ctx.path + '/');
+        return;
+      }
+      if (app && (await serveStaticResource(ctx, app.name, app.rootDir, formatPath(path[2]))) === 'handled') return;
+    }
+    if (!(await dispatchRegisteredKoaRouters(ctx))) {
+      ctx.status = 403;
+      ctx.body = { code: 403, message: '未授权此应用或接口', data: null };
+    }
+    return;
+  }
   if (isNamespacedHtmlRequest(ctx)) {
     await next();
 
@@ -588,6 +698,110 @@ router.use(async (ctx, next) => {
   await next();
 });
 
+// A mounted app has one loader. Never capture ctx or a request's release function here.
+const apiLoaders = new WeakMap<object, ReturnType<typeof createAppLoader>>();
+
+function createAppLoader(record: RuntimeAppRecord, app: ReturnType<typeof getChildrenApp>, generation?: string) {
+  const appName = record.name;
+  const active = () => {
+    const current = getRuntimeApp(appName);
+
+    return current === record && current.enabled && current.status === 'ready' && getChildrenApp(appName) === app && getAppGeneration(appName) === generation;
+  };
+  const checkActive = () => {
+    if (!active()) {
+      throw new Error('API application generation changed');
+    }
+  };
+  // The snapshot still validates each logical path and its real target on
+  // every dispatch. Cache only successful ESM namespaces within this mount.
+  // A cached promise could retain the initiating request's async context.
+  let modules: Map<string, Record<string, unknown>>;
+  const load = bindApiLoader((path, real, moduleCache) => {
+    checkActive();
+    // A Node resolve hook may map the same file to a different URL on every
+    // request. Reuse is safe only when the application opts into stable URLs.
+    if (!moduleCache || !real || real !== path) { return importApiFile(path, generation, real); }
+    modules ??= new Map();
+    const cached = modules.get(real);
+
+    if (cached) { return Promise.resolve(cached); }
+
+    return importApiFile(path, generation, real).then(namespace => {
+      if (isModuleNamespaceObject(namespace) && !modules.has(real)) {
+        if (modules.size >= 128) { modules.delete(modules.keys().next().value); }
+        modules.set(real, namespace);
+      }
+
+      return namespace;
+    });
+  });
+
+  return { record, generation, active, checkActive, load };
+}
+
+// Authentication, application readiness and explicit Koa routes are checked before this fallback.
+async function dispatchFileApi(ctx: KoaRouter.RouterContext, record: RuntimeAppRecord, entry: string, prefix: string) {
+  const appName = record.name;
+  const app = getChildrenApp(appName);
+  const generation = getAppGeneration(appName);
+  let loader = app && apiLoaders.get(app);
+
+  if (!loader || loader.record !== record || loader.generation !== generation) {
+    loader = createAppLoader(record, app, generation);
+    if (app) {
+      apiLoaders.set(app, loader);
+    }
+  }
+  const { active, checkActive, load } = loader;
+  const release = retainGeneration(generation);
+
+  try {
+    const api = app?.register?.apiRouter ?? defaultApiRouter(record, entry);
+    const result = await api.dispatch(ctx, ctx.path.slice(prefix.length), load, checkActive);
+
+    if (result.status === 200 || ctx.headerSent) {
+      return;
+    }
+    ctx.status = result.status;
+    if (result.status === 503) {
+      ctx.body = { code: 503, message: translate('http.appUnavailable'), data: null };
+    } else if (result.status === 403) {
+      ctx.body = { code: 403, message: translate('http.invalidPath'), data: null };
+    } else if (result.status === 404) {
+      const directFile = result.reason === 'file';
+
+      ctx.body = {
+        code: 404,
+        message: translate(directFile && appName !== 'main' ? 'http.routeNotFound' : 'http.apiNotFound', { path: ctx.path }),
+        data: directFile ? 'route path is file not directory' : 'existsSync modulePath'
+      };
+    }
+  } catch (err) {
+    if (!active()) {
+      // Never send an old request to the replacement app's error hook.
+      if (!ctx.headerSent) {
+        ctx.status = getRuntimeApp(appName)?.status === 'disposed' ? 410 : 503;
+        ctx.body = { code: ctx.status, message: translate('http.appUnavailable'), data: null };
+      }
+
+      return;
+    }
+    if (await dispatchHttpError({ ctx, error: err, appName, path: ctx.path, method: ctx.method, kind: 'api' })) {
+      return;
+    }
+    const error = err instanceof Error ? err.message : String(err);
+
+    if (appName !== 'main') {
+      logger.warn({ code: ResultCode.Fail, message: `Error request ${ctx.path}:`, data: error });
+    }
+    ctx.status = 500;
+    ctx.body = { code: 500, message: translate('http.apiFailed'), error };
+  } finally {
+    releaseAfterResponse(ctx, release);
+  }
+}
+
 const handleMainAppRequest = async (ctx: KoaRouter.RouterContext) => {
   if (needsTrailingSlashRedirect(getOriginalPathname(ctx), '/app')) {
     ctx.redirect('/app/');
@@ -595,7 +809,12 @@ const handleMainAppRequest = async (ctx: KoaRouter.RouterContext) => {
     return;
   }
 
-  if (!process.env.input) {
+  const apiPath = '/app/api';
+  const isApi = matchApiBasePath(ctx.path, apiPath);
+  const input = process.env.input;
+  const mainPath = (isApi && getRuntimeApp('main')?.mainPath) || (input && path.resolve(input));
+
+  if (!mainPath) {
     ctx.status = 400;
     ctx.body = {
       code: 400,
@@ -606,17 +825,12 @@ const handleMainAppRequest = async (ctx: KoaRouter.RouterContext) => {
     return;
   }
 
-  const rootPath = process.cwd();
-  const apiPath = '/app/api';
-
-  if (matchApiBasePath(ctx.path, apiPath)) {
+  if (isApi) {
     const runtimeApp = denyRuntimeAppAccess(ctx, 'main', 'httpApi');
 
     if (!runtimeApp) {
       return;
     }
-
-    const mainPath = join(rootPath, process.env.input);
 
     if (!existsSync(mainPath)) {
       ctx.status = 400;
@@ -628,82 +842,8 @@ const handleMainAppRequest = async (ctx: KoaRouter.RouterContext) => {
 
       return;
     }
-    const mainDir = dirname(mainPath);
 
-    try {
-      const routeBase = join(mainDir, 'route');
-      const dir = safePath(routeBase, ctx.path?.replace(apiPath, '/api') || '');
-
-      if (!dir) {
-        ctx.status = 403;
-        ctx.body = {
-          code: 403,
-          message: translate('http.invalidPath'),
-          data: null
-        };
-
-        return;
-      }
-
-      if (existsSync(dir) && fs.statSync(dir).isFile()) {
-        ctx.status = 404;
-        ctx.body = {
-          code: 404,
-          message: translate('http.apiNotFound', { path: ctx.path }),
-          data: 'route path is file not directory'
-        };
-
-        return;
-      }
-
-      const modulePath = getModuelFile(dir);
-
-      if (!modulePath) {
-        ctx.status = 404;
-        ctx.body = {
-          code: 404,
-          message: translate('http.apiNotFound', { path: ctx.path }),
-          data: 'existsSync modulePath'
-        };
-
-        return;
-      }
-
-      const apiModule = await import(`file://${modulePath}`);
-      const handler = apiModule[ctx.method];
-
-      if (!handler || typeof handler !== 'function') {
-        ctx.status = 405;
-
-        return;
-      }
-
-      const middlewares = await collectMiddlewares(modulePath);
-
-      await runMiddlewares(middlewares, ctx, handler);
-    } catch (err) {
-      const handled = await dispatchHttpError({
-        ctx,
-        error: err,
-        appName: 'main',
-        path: ctx.path,
-        method: ctx.method,
-        kind: 'api'
-      });
-
-      if (handled) {
-        return;
-      }
-
-      ctx.status = 500;
-      ctx.body = {
-        code: 500,
-        message: translate('http.apiFailed'),
-        error: err instanceof Error ? err.message : String(err)
-      };
-    }
-
-    return;
+    return dispatchFileApi(ctx, runtimeApp, mainPath, apiPath);
   }
 
   if (ctx.method !== 'GET') {
@@ -780,86 +920,7 @@ const handlePluginAppRequest = async (ctx: KoaRouter.RouterContext) => {
       return;
     }
 
-    try {
-      const routeBase = join(runtimeApp.rootDir, 'route');
-      const dir = safePath(routeBase, 'api' + ctx.path.slice(apiPath.length));
-
-      if (!dir) {
-        ctx.status = 403;
-        ctx.body = {
-          code: 403,
-          message: translate('http.invalidPath'),
-          data: null
-        };
-
-        return;
-      }
-
-      if (existsSync(dir) && fs.statSync(dir).isFile()) {
-        ctx.status = 404;
-        ctx.body = {
-          code: 404,
-          message: translate('http.routeNotFound', { path: ctx.path }),
-          data: 'route path is file not directory'
-        };
-
-        return;
-      }
-
-      const modulePath = getModuelFile(dir);
-
-      if (!modulePath) {
-        ctx.status = 404;
-        ctx.body = {
-          code: 404,
-          message: translate('http.apiNotFound', { path: ctx.path }),
-          data: 'existsSync modulePath'
-        };
-
-        return;
-      }
-
-      const generation = getAppGeneration(appName);
-      const apiModule = await importAppFile(modulePath, generation);
-      const handler = apiModule[ctx.method];
-
-      if (!handler || typeof handler !== 'function') {
-        ctx.status = 405;
-
-        return;
-      }
-
-      const middlewares = await collectMiddlewares(modulePath, generation);
-
-      await runMiddlewares(middlewares, ctx, handler);
-    } catch (err) {
-      const handled = await dispatchHttpError({
-        ctx,
-        error: err,
-        appName,
-        path: ctx.path,
-        method: ctx.method,
-        kind: 'api'
-      });
-
-      if (handled) {
-        return;
-      }
-
-      logger.warn({
-        code: ResultCode.Fail,
-        message: `Error request ${ctx.path}:`,
-        data: err instanceof Error ? err.message : String(err)
-      });
-      ctx.status = 500;
-      ctx.body = {
-        code: 500,
-        message: translate('http.apiFailed'),
-        error: err instanceof Error ? err.message : String(err)
-      };
-    }
-
-    return;
+    return dispatchFileApi(ctx, runtimeApp, runtimeApp.mainPath || join(runtimeApp.rootDir, 'index.js'), apiPath);
   }
 
   if (ctx.method !== 'GET') {

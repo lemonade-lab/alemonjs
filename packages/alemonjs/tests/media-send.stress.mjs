@@ -87,13 +87,51 @@ app.actions.on('message.send', async req => {
     if (!remote.has(ref.split('/').pop())) unsafe++;
     return ok({ id: 'sent' });
   } finally {
-    await drop();
+    await drop(true);
   }
 });
 const data = n => Buffer.from('stress-image-' + n).toString('base64');
 try {
   const waves = [];
   const event = app.events.groupMessage({ platform: 'qq-bot', botId: 'demo', groupId: 'g' });
+  // Check caller-owned message reuse independently of the remote lock cost.
+  const probe = createTestApp();
+  try {
+    let resolved = 0,
+      submitted = 0;
+    const same = Format.create().addMarkdown(Format.createMarkdown().addImage(Media.image({ data: data(0) })));
+    const original = structuredClone(same.value);
+    probe.actions.on('media.resource.capabilities', () => ok({ usages: { markdown: { available: true, upload: true, maxItems: 100 } } }));
+    probe.actions.on('media.resource.resolve', req => {
+      assert.equal(req.payload.params.image.source.data, data(0));
+      const id = String(++resolved);
+      return ok({
+        kind: 'media-resource',
+        id,
+        type: 'image',
+        usage: 'markdown',
+        reference: 'qqbot-media://image/v1/' + id,
+        owner: { botId: 'demo', platform: 'qq-bot' }
+      });
+    });
+    probe.actions.on('message.send', req => {
+      assert.equal(req.payload.params.format[0].value[0].value, 'qqbot-media://image/v1/' + ++submitted);
+      return ok({ id: 'sent' });
+    });
+    const replay = await probe.runHandler(async e => {
+      const [message] = useMessage(e);
+      for (let i = 0; i < 10000; i++) {
+        const [receipt] = await message.send({ format: same, strategy: 'strict' });
+        assert.equal(receipt.code, ResultCode.Ok);
+      }
+    }, probe.events.groupMessage({ platform: 'qq-bot', botId: 'demo', groupId: 'g' }));
+    assert.deepEqual(replay.errors, []);
+    assert.deepEqual(same.value, original);
+    assert.equal(submitted, 10000);
+    console.log(JSON.stringify({ resolved, submitted, mutated: false }));
+  } finally {
+    await probe.dispose();
+  }
   const result = await app.runHandler(async e => {
     const [message] = useMessage(e);
     const saved = await useMedia(e)[0].upload({ type: 'image', usage: 'markdown', data: data(0) });

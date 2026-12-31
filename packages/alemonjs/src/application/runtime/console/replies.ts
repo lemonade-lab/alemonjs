@@ -1,3 +1,4 @@
+import { reportCommand } from '../lifecycle-callbacks.js';
 import { ResultCode } from '../../../common/variable.js';
 import { commandId, permissionReason, denied } from './permission.js';
 import { resolveValues } from './variables.js';
@@ -114,10 +115,12 @@ export function helpText(rules: Rule[], entries: Entry[]) {
   return [...labels.values()].join('\n') || '暂无可用指令';
 }
 export async function sendReply(rule: Rule, event: Event, select: EventKeys) {
+  const report = (outcome: 'completed' | 'failed' | 'denied') => reportCommand(event, select, 'console', 'custom', rule.trigger, outcome);
   try {
     const blocked = permissionReason(rule.permission, event);
 
     if (blocked) {
+      report('denied');
       return;
     }
     const format = Format.create();
@@ -142,6 +145,7 @@ export async function sendReply(rule: Rule, event: Event, select: EventKeys) {
         const results = await useMessage(event)[0].send({ format: message.format });
         if (!results?.some(r => r.code === ResultCode.Ok)) throw new Error('发送失败');
       }
+      report('completed');
       return;
     } else {
       const text = [rule.text, rule.automatic ? directory() : ''].filter(Boolean).join('\n');
@@ -153,8 +157,10 @@ export async function sendReply(rule: Rule, event: Event, select: EventKeys) {
         image(rule.image);
       }
     }
-    await useMessage(event)[0].send({ format });
+    const results = await useMessage(event)[0].send({ format });
+    report(results?.some(r => r.code === ResultCode.Ok) ? 'completed' : 'failed');
   } catch {
+    report('failed');
     logger.error('[console] 自定义指令发送失败');
   }
 }

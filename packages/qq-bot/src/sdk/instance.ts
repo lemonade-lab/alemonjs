@@ -29,7 +29,7 @@ const loggerError = (err: any) => {
 };
 
 // Preserve HTTP evidence without adding fields to public QQ errors.
-const responses = new WeakMap<object, { status?: number; keyboard: boolean }>();
+const responses = new WeakMap<object, { status?: number; nonReplayable: boolean }>();
 export const responseStatus = (error: any): number | undefined => responses.get(error)?.status;
 
 /** Preserve native platform failure payloads for existing SDK and Action callers. */
@@ -60,7 +60,11 @@ export const createAxiosInstance = async (service: AxiosInstance, options: Axios
     if (failure && typeof failure === 'object') {
       responses.set(failure, {
         status: err?.response?.status,
-        keyboard: Boolean(options.data?.keyboard && options.method?.toLowerCase() === 'post' && options.url?.endsWith('/messages'))
+        nonReplayable: Boolean(
+          (options.data?.keyboard || options.data?.markdown?.force_verify_image_resource) &&
+            options.method?.toLowerCase() === 'post' &&
+            options.url?.endsWith('/messages')
+        )
       });
     }
     throw failure;
@@ -111,9 +115,9 @@ export async function requestQQ<T>(send: () => Promise<T>, refresh?: () => Promi
       if (code === 40011027 && refresh && !refreshed) {
         refreshed = true;
         await refresh();
-      } else if (responses.get(error)?.keyboard) {
+      } else if (responses.get(error)?.nonReplayable) {
         // Refreshing an explicitly rejected credential is safe. A server failure
-        // after submitting a keyboard does not establish non-delivery.
+        // after submitting a keyboard or verified Markdown image does not establish non-delivery.
         throw error;
       } else if (Number.isInteger(code) && code >= 50000000 && code <= 59999999) {
         await new Promise(resolve => setTimeout(resolve, 1000 * 2 ** attempt + Math.random() * 250));

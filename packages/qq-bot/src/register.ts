@@ -1327,13 +1327,20 @@ export const register = (
     const getUserId = () => data.payload.UserId ?? event.UserId ?? '';
     const getChannelId = () => data.payload.ChannelId ?? event.ChannelId ?? '';
 
-    let release: (() => Promise<void>) | undefined;
+    let release: ((sent?: boolean) => Promise<void>) | undefined;
+    let sent = false;
     let finish: (() => void) | undefined;
     try {
-      if (data.action.startsWith('message.send') && Array.isArray(data.payload.params?.format)) release = await materials.hold(data.payload.params.format);
+      if (data.action.startsWith('message.send')) {
+        const format = data.payload.params?.format;
+        const content = data.payload.params?.content?.markdown?.content;
+        if (Array.isArray(format)) release = await materials.hold(format);
+        else if (typeof content === 'string') release = await materials.hold([{ type: 'MarkdownOriginal', value: content }]);
+      }
       if (release) {
         const done = consume;
         consume = results => {
+          sent = Array.isArray(results) && results.some(result => result.code === ResultCode.Ok);
           finish = () => done(results);
         };
       }
@@ -1422,7 +1429,7 @@ export const register = (
           const image = params.image;
           if (image?.kind === 'media-resource') {
             assertResource(image, params.usage, target);
-            if (params.usage === 'markdown') await materials.gc?.touch(image.reference, false);
+            if (params.usage === 'markdown') await materials.gc?.touch(image.reference, false, image.id);
             result = image;
           } else {
             if (image && (image.kind !== 'media-source' || image.type !== 'image')) throw new Error('Expected an image source');
@@ -1491,7 +1498,10 @@ export const register = (
         if (
           data.action === 'message.send' &&
           Array.isArray(data.payload.params?.format) &&
-          handled.some(result => 'media' in result && (result.media as { reason?: string })?.reason === 'MEDIA_EXPIRED')
+          handled.some(result => {
+            const media = 'media' in result && (result.media as { reason?: string; rejectedBeforeDelivery?: boolean });
+            return media && media.rejectedBeforeDelivery && ['MEDIA_EXPIRED', 'MEDIA_TRANSFER_FAILED'].includes(media.reason);
+          })
         ) {
           await materials.forgetExpired(data.payload.params.format);
         }
@@ -1794,6 +1804,24 @@ export const register = (
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
         consume([res]);
+      } else if (data.action === 'social.directory') {
+        const { kind, after = '' } = data.payload.params ?? {};
+        if (kind !== 'groups' || typeof after !== 'string' || after.length > 256 || data.payload.target || !requestedBot ||
+            event.Platform !== 'qq-bot' || event.BotId !== botId) {
+          return consume([createResult(ResultCode.FailParams, 'Invalid QQ guild directory scope', null)]);
+        }
+        const limit = 100;
+        const result = await client.usersMeGuilds({ before: '', after, limit }).then(rows => {
+          if (!Array.isArray(rows)) throw Error('Invalid QQ guild directory');
+          const items = rows.map(row => {
+            if (!row || (typeof row.id !== 'string' && !Number.isSafeInteger(row.id)) || !String(row.id).trim())
+              throw Error('Invalid QQ guild id');
+            return { id: String(row.id), name: String(row.name || row.id), note: String(row.member_count ?? '') };
+          });
+          const next = items.length === limit ? items[items.length - 1].id : undefined;
+          return createResult(ResultCode.Ok, data.action, { items, next, partial: true });
+        }).catch(err => createResult(ResultCode.Fail, data.action, qqFailure(err)));
+        consume([result]);
       } else if (data.action === 'guild.list') {
         const res = await client
           .usersMeGuilds({ before: '', after: '', limit: 100 })
@@ -2287,10 +2315,14 @@ export const register = (
     } catch (error) {
       const reason = materialReason(error);
       const result = createResult(ResultCode.Fail, '请求失败', qqFailure(error));
-      consume([reason && data.action.startsWith('media.resource.') ? { ...result, media: { stage: 'prepare', reason, resources: [] } } : result]);
+      consume([
+        reason && (data.action.startsWith('media.resource.') || data.action.startsWith('message.send'))
+          ? { ...result, media: { stage: 'prepare', reason, resources: [] } }
+          : result
+      ]);
     } finally {
       try {
-        await release?.();
+        await release?.(sent);
       } finally {
         finish?.();
       }

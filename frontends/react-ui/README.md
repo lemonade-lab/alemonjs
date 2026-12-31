@@ -1,15 +1,15 @@
-# [https://alemonjs.com/](https://alemonjs.com/)
+# @alemonjs/react-ui
 
-带有符合 alemonjs css 变量的组件库
+使用 ALemonJS CSS 变量的 React 组件库。
 
-## USE
+## 安装与使用
 
 ```sh
-yarn add @alemonjs/react
+yarn add @alemonjs/react-ui
 ```
 
 ```ts
-import { Button } from '@alemonjs/react';
+import { Button } from '@alemonjs/react-ui';
 ```
 
 ## antd 组件迁移

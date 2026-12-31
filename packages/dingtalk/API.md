@@ -86,124 +86,47 @@ await client.robot.orgGroupRecall({
 
 ## 框架动作逐项核对（自动生成）
 
-当前框架声明 115 个标准动作，本包注册 8 个（含 connection.status、发送别名和媒体包装）。这是动作注册范围，不是平台 API 覆盖率；未映射保留为缺口，不自动判定为不适用。
+本包注册 8 / 123 个标准动作，含连接状态、发送别名与媒体包装。注册数量不能衡量平台 API 覆盖率。
 
-| 框架动作                             | 源码状态 | 对应入口                                 |
-| ------------------------------------ | -------- | ---------------------------------------- |
-| `audio.control`                      | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `audio.join`                         | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `audio.leave`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `audio.online`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.announce`                   | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.api-permission.list`        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.api-permission.request`     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.create`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.delete`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.direct-session.open`        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.info`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.legacy-announcement.remove` | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.legacy-announcement.set`    | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.list`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.message-rate.get`           | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `channel.update`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `connection.gateway`                 | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `connection.status`                  | 已注册   | 驱动处理；见 driver.ts                   |
-| `file.send.channel`                  | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `file.send.user`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `forum.create`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `forum.delete`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `forum.get`                          | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `forum.list`                         | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `guild.announcements.list`           | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `guild.bot.info`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `guild.info`                         | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `guild.leave`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `guild.list`                         | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `guild.mute`                         | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `guild.mute.get`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `guild.update`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `history.list`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `interaction.ack`                    | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `me.friends`                         | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `me.guilds`                          | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `me.info`                            | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `me.share`                           | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `me.threads`                         | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.complete`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.part.finish`                  | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.prepare`                      | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.resource.capabilities`        | 已注册   | 驱动处理；见 driver.ts                   |
-| `media.resource.delete`              | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.resource.list`                | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.resource.resolve`             | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.resource.upload`              | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.send`                         | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.send.channel`                 | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.send.user`                    | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `media.upload`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.admin`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.ban`                         | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.blacklist.list`              | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.blacklist.update`            | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.card`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.info`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.kick`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.kick.batch`                  | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.list`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.mute`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.mute.batch`                  | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.search`                      | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.title`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `member.unban`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `mention.get`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `menu.get`                           | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `menu.set`                           | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `message.delete`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `message.edit`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `message.forward.channel`            | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `message.forward.user`               | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `message.get`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `message.intent`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `message.pin`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `message.send`                       | 已注册   | 驱动处理；见 driver.ts                   |
-| `message.send.channel`               | 已注册   | 驱动处理；见 driver.ts                   |
-| `message.send.target`                | 已注册   | 驱动处理；见 driver.ts                   |
-| `message.send.user`                  | 已注册   | 驱动处理；见 driver.ts                   |
-| `message.stream`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `message.typing`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `message.unpin`                      | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `panel.create`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `panel.delete`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `panel.get`                          | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `panel.list`                         | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `panel.targets.update`               | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `panel.update`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `permission.get`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `permission.set`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `reaction.add`                       | 已注册   | robot.robotReplyEmotion                  |
-| `reaction.list`                      | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `reaction.remove`                    | 已注册   | robot.robotRecallEmotion                 |
-| `request.friend`                     | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `request.guild`                      | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `request.guild.decide`               | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `request.guild.list`                 | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `request.policy.create`              | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `request.policy.delete`              | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `request.policy.execute`             | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `request.policy.list`                | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `request.policy.update`              | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `request.policy.whitelist`           | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `role.assign`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `role.create`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `role.delete`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `role.list`                          | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `role.remove`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `role.update`                        | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `schedule.create`                    | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `schedule.delete`                    | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `schedule.get`                       | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `schedule.list`                      | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `schedule.update`                    | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
-| `user.info`                          | 未映射   | 原生调用或待补齐；不能据此判定平台不支持 |
+| 框架动作                      | 源码状态 | 对应入口                         |
+| ----------------------------- | -------- | -------------------------------- |
+| `connection.status`           | 已注册   | index.ts                         |
+| `media.resource.capabilities` | 已注册   | utils.ts → portable.capabilities |
+| `message.send`                | 已注册   | utils.ts → portable.capabilities |
+| `message.send.channel`        | 已注册   | utils.ts → portable.capabilities |
+| `message.send.target`         | 已注册   | utils.ts → portable.capabilities |
+| `message.send.user`           | 已注册   | utils.ts → portable.capabilities |
+| `reaction.add`                | 已注册   | robot.robotReplyEmotion          |
+| `reaction.remove`             | 已注册   | robot.robotRecallEmotion         |
+
+<details>
+<summary>未映射的标准动作（115）</summary>
+
+以下动作未找到框架注册，平台原生 API 仍可能支持。
+
+- **audio** `audio.control`、`audio.join`、`audio.leave`、`audio.online`
+- **channel** `channel.announce`、`channel.api-permission.list`、`channel.api-permission.request`、`channel.create`、`channel.delete`、`channel.direct-session.open`、`channel.info`、`channel.legacy-announcement.remove`、`channel.legacy-announcement.set`、`channel.list`、`channel.message-rate.get`、`channel.update`
+- **connection** `connection.gateway`、`connection.reconnect`
+- **file** `file.send.channel`、`file.send.user`
+- **forum** `forum.create`、`forum.delete`、`forum.get`、`forum.list`
+- **guild** `guild.announcements.list`、`guild.bot.info`、`guild.capabilities`、`guild.info`、`guild.leave`、`guild.list`、`guild.mute`、`guild.mute.get`、`guild.update`
+- **history** `history.list`
+- **interaction** `interaction.ack`
+- **me** `me.friends`、`me.guilds`、`me.info`、`me.share`、`me.threads`
+- **media** `media.complete`、`media.part.finish`、`media.prepare`、`media.resource.delete`、`media.resource.list`、`media.resource.releaseScope`、`media.resource.renewScope`、`media.resource.resolve`、`media.resource.stats`、`media.resource.upload`、`media.send`、`media.send.channel`、`media.send.user`、`media.upload`
+- **member** `member.admin`、`member.ban`、`member.blacklist.list`、`member.blacklist.update`、`member.card`、`member.info`、`member.kick`、`member.kick.batch`、`member.list`、`member.mute`、`member.mute.batch`、`member.search`、`member.title`、`member.unban`、`member.voice.mute`
+- **mention** `mention.get`
+- **menu** `menu.get`、`menu.set`
+- **message** `message.delete`、`message.edit`、`message.forward.channel`、`message.forward.user`、`message.get`、`message.intent`、`message.pin`、`message.stream`、`message.typing`、`message.unpin`
+- **panel** `panel.create`、`panel.delete`、`panel.get`、`panel.list`、`panel.targets.update`、`panel.update`
+- **permission** `permission.get`、`permission.set`
+- **reaction** `reaction.list`
+- **request** `request.friend`、`request.guild`、`request.guild.decide`、`request.guild.invitation`、`request.guild.list`、`request.policy.create`、`request.policy.delete`、`request.policy.execute`、`request.policy.list`、`request.policy.update`、`request.policy.whitelist`
+- **role** `role.assign`、`role.create`、`role.delete`、`role.list`、`role.remove`、`role.update`
+- **schedule** `schedule.create`、`schedule.delete`、`schedule.get`、`schedule.list`、`schedule.update`
+- **social** `social.directory`
+- **user** `user.info`
+
+</details>
 
 <!-- social-api-audit:end -->

@@ -2,30 +2,30 @@
 
 下表收录 [自动核对名单](../scripts/social-platforms.json) 中的 18 个包。原生方法来自 SDK 或驱动公开接口，框架动作来自仓库中的注册代码。未映射表示没有找到对应注册，平台本身仍可能提供该功能。发送图片与按钮前，另查[各平台消息组合](../packages/alemonjs/docs/adapter-combinations.md)。
 
-框架动作列为核心包 2.1.140 发布时的快照，分子是已注册动作数，分母是标准动作总数。需要核对当前代码时，在仓库根目录执行 `yarn audit:social`。
+用 `yarn audit:social` 查看当前注册数量。各包 API 页末尾的动作表由源码生成。下表仅保留人工核对的原生接口与类型信息，数量以历史核对时的依赖版本为准。
 
-| 顺序 | 包与逐项对照 | 原生方法清单 | 框架动作注册 | API 类型状态 |
-|---|---|---:|---:|---|
-| 1 | [@alemonjs/dingtalk](../packages/dingtalk/API.md) | 46 | 8/115 | 具名机器人契约 |
-| 2 | [@alemonjs/feishu](../packages/feishu/API.md) | 3217 | 25/115 | SDK 原生类型 |
-| 3 | [@alemonjs/google-chat](../packages/google-chat/API.md) | 54 | 15/115 | SDK 原生类型 |
-| 4 | [@alemonjs/heybox](../packages/heybox/API.md) | 1 | 17/115 | 通用 request，端点契约待补 |
-| 5 | [@alemonjs/icqq](../packages/icqq/API.md) | 138 | 31/115 | SDK 原生类型 |
-| 6 | [@alemonjs/instagram](../packages/instagram/API.md) | 1 | 8/115 | 通用 request，端点契约待补 |
-| 7 | [@alemonjs/irc](../packages/irc/API.md) | 53 | 12/115 | 上游无声明，类型待补 |
-| 8 | [@alemonjs/line](../packages/line/API.md) | 140 | 14/115 | SDK 原生类型 |
-| 9 | [@alemonjs/matrix](../packages/matrix/API.md) | 415 | 24/115 | SDK 原生类型 |
-| 10 | [@alemonjs/mattermost](../packages/mattermost/API.md) | 634 | 31/115 | SDK 原生类型 |
-| 11 | [@alemonjs/messenger](../packages/messenger/API.md) | 1 | 8/115 | 通用 request，端点契约待补 |
-| 12 | [@alemonjs/slack](../packages/slack/API.md) | 295 | 27/115 | SDK 原生类型 |
-| 13 | [@alemonjs/teams](../packages/teams/API.md) | 220 | 16/115 | SDK 原生类型 |
-| 14 | [@alemonjs/twitch](../packages/twitch/API.md) | 509 | 13/115 | SDK 原生类型 |
-| 15 | [@alemonjs/wechat-kf](../packages/wechat-kf/API.md) | 3 | 10/115 | 通用 request，端点契约待补 |
-| 16 | [@alemonjs/wechat-official](../packages/wechat-official/API.md) | 255 | 9/115 | 上游无声明，类型待补 |
-| 17 | [@alemonjs/whatsapp](../packages/whatsapp/API.md) | 1 | 9/115 | 通用 request，端点契约待补 |
-| 18 | [@alemonjs/zulip](../packages/zulip/API.md) | 30 | 17/115 | 上游无声明，类型待补 |
+| 顺序 | 包与逐项对照 | 原生方法清单 | API 类型状态 |
+|---|---|---:|---|
+| 1 | [@alemonjs/dingtalk](../packages/dingtalk/API.md) | 46 | 具名机器人契约 |
+| 2 | [@alemonjs/feishu](../packages/feishu/API.md) | 3217 | SDK 原生类型 |
+| 3 | [@alemonjs/google-chat](../packages/google-chat/API.md) | 54 | SDK 原生类型 |
+| 4 | [@alemonjs/heybox](../packages/heybox/API.md) | 1 | 通用 request，端点契约待补 |
+| 5 | [@alemonjs/icqq](../packages/icqq/API.md) | 138 | SDK 原生类型 |
+| 6 | [@alemonjs/instagram](../packages/instagram/API.md) | 1 | 通用 request，端点契约待补 |
+| 7 | [@alemonjs/irc](../packages/irc/API.md) | 53 | 上游无声明，类型待补 |
+| 8 | [@alemonjs/line](../packages/line/API.md) | 140 | SDK 原生类型 |
+| 9 | [@alemonjs/matrix](../packages/matrix/API.md) | 415 | SDK 原生类型 |
+| 10 | [@alemonjs/mattermost](../packages/mattermost/API.md) | 634 | SDK 原生类型 |
+| 11 | [@alemonjs/messenger](../packages/messenger/API.md) | 1 | 通用 request，端点契约待补 |
+| 12 | [@alemonjs/slack](../packages/slack/API.md) | 295 | SDK 原生类型 |
+| 13 | [@alemonjs/teams](../packages/teams/API.md) | 220 | SDK 原生类型 |
+| 14 | [@alemonjs/twitch](../packages/twitch/API.md) | 509 | SDK 原生类型 |
+| 15 | [@alemonjs/wechat-kf](../packages/wechat-kf/API.md) | 3 | 通用 request，端点契约待补 |
+| 16 | [@alemonjs/wechat-official](../packages/wechat-official/API.md) | 255 | 上游无声明，类型待补 |
+| 17 | [@alemonjs/whatsapp](../packages/whatsapp/API.md) | 1 | 通用 request，端点契约待补 |
+| 18 | [@alemonjs/zulip](../packages/zulip/API.md) | 30 | 上游无声明，类型待补 |
 
-动作数量含 connection.status、4 个或受限的发送别名，以及媒体转发包装，不代表同等数量的独立业务能力。原生方法数量不用于平台功能完成率计算；钉钉的 29 个机器人 HTTP 操作是经过固定服务版本核对的独立范围，其他包的大型 SDK 则枚举公共方法。
+动作数量包含连接状态、发送别名和媒体包装，不能直接换算为独立业务能力。原生方法数量不用于平台功能完成率计算；钉钉的 29 个机器人 HTTP 操作是经过固定服务版本核对的独立范围，其他包的大型 SDK 则枚举公共方法。
 
 ## 已接入的能力
 

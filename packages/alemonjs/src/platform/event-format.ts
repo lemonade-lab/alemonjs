@@ -82,6 +82,7 @@ export class FormatEvent<T extends EventKeys = EventKeys> {
     Object.assign(this.#data, {
       UserId: params.UserId,
       UserKey: params.UserKey,
+      ...(params.MemberId !== undefined && { MemberId: params.MemberId }),
       IsMaster: params.IsMaster,
       IsBot: params.IsBot,
       ...(params.UserName !== undefined && { UserName: params.UserName }),

@@ -54,13 +54,17 @@ export async function sendTelegram(client: TelegramClient, chatId: string | numb
         // The SDK accepts Buffer uploads via _formatSendData, despite the older string-only type.
         const media = data.map((image, index) => ({ type: 'photo' as const, media: image, ...(!index && content && { caption: content }) }));
         const messages = await client.sendMediaGroup(chatId, media as unknown as TelegramClient.InputMedia[]);
+        if (!Array.isArray(messages) || messages.length !== media.length || messages.some(m => !m?.message_id)) throw Error('Telegram 未确认完整相册');
         return messages.map(m => createResult(ResultCode.Ok, action, m));
       }
       const options = { ...(content && { caption: content }), ...(markup && { reply_markup: markup }) };
-      return [createResult(ResultCode.Ok, action, await client.sendPhoto(chatId, data[0], content || markup ? options : undefined))];
+      const photo = await client.sendPhoto(chatId, data[0], content || markup ? options : undefined);
+      if (!photo?.message_id) throw Error('Telegram 未确认图片消息');
+      return [createResult(ResultCode.Ok, action, photo)];
     }
     if (!content && !markup) return action === 'message.send' ? [] : [createResult(ResultCode.Fail, '消息内容为空', null)];
     const result = await client.sendMessage(chatId, content || '请选择', markup ? { reply_markup: markup } : undefined);
+    if (!result?.message_id) throw Error('Telegram 未确认文本或按钮消息');
     return [createResult(ResultCode.Ok, action, result)];
   } catch (error) {
     return [createResult(ResultCode.Fail, error?.response?.data ?? error?.message ?? error, null)];

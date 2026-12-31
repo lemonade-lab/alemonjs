@@ -1,9 +1,12 @@
+import { aliasText, beginCommand, matchedPath, priorityRoutes } from './console/command-controls.js';
+import { reportCommand } from './lifecycle-callbacks.js';
+import { isEventMountCurrent } from './event-mounts.js';
 import { commandId, denied } from './console/permission.js';
 import { trackRuntimeTask } from '../../common/runtime-scope.js';
 import { Next, Events, EventKeys, ResponseRoute } from '../../types/index.js';
 import { EventMessageText } from '../../common/variable.js';
 import { showErrorModule } from '../../common/index.js';
-import { getCachedRegExp } from '../../common/utils.js';
+import { matchesEventText } from './event-regexp.js';
 import { dispatchEventError } from './event-error';
 import { skipConfiguredEvent } from './event-access.js';
 
@@ -34,8 +37,10 @@ export const createRouteProcessChildren = <T extends EventKeys>(
     currents: any,
     nextEvent: any,
     meta?: {
+      notifyMaintenance?: () => boolean;
       appName?: string;
       phase?: 'route';
+      report?: (outcome: 'completed' | 'failed') => void;
     }
   ) => void,
   phase: 'route',
@@ -104,6 +109,7 @@ export const createRouteProcessChildren = <T extends EventKeys>(
       return;
     }
 
+    if(!middleware)nodes=priorityRoutes(nodes,valueEvent);
     let idx = 0;
 
     const nextNode = async () => {
@@ -140,7 +146,8 @@ export const createRouteProcessChildren = <T extends EventKeys>(
 
       // 文本匹配（按性能从高到低：exact > prefix > regular）
       if (EventMessageText.includes(select)) {
-        const text: string = valueEvent['MessageText'] ?? '';
+        const original:string=valueEvent['MessageText']??'';
+        const text = middleware || node.regular ? original : aliasText(node.appName,original,node.exact!==undefined?'exact':'prefix',node.exact??node.prefix);
 
         // 精确匹配（最快，O(1) 字符串比较）
         if (node.exact !== undefined) {
@@ -162,7 +169,7 @@ export const createRouteProcessChildren = <T extends EventKeys>(
 
         // 正则匹配（使用缓存，避免每条消息重编译）
         if (node.regular) {
-          if (!getCachedRegExp(node.regular).test(text)) {
+          if (!matchesEventText(node.regular, text)) {
             void trackRuntimeTask(nextNode());
 
             return;
@@ -172,10 +179,14 @@ export const createRouteProcessChildren = <T extends EventKeys>(
 
       const pattern = node.exact ?? node.prefix ?? node.regular?.toString();
 
+      const kind = node.exact !== undefined ? 'exact' : node.prefix !== undefined ? 'prefix' : 'regular';
+      const report = pattern && !middleware && !node[Symbol.for('alemonjs.console.routes')]
+        ? (outcome: 'completed' | 'failed' | 'denied') => reportCommand(valueEvent, select, node.appName, kind, pattern, outcome)
+        : undefined;
       if (pattern && !middleware) {
-        const kind = node.exact !== undefined ? 'exact' : node.prefix !== undefined ? 'prefix' : 'regular';
 
-        if (denied(valueEvent, node.appName, commandId(node.appName, kind, pattern))) {
+        if (denied(valueEvent, node.appName, commandId(node.appName, kind, pattern)) || !beginCommand(valueEvent,commandId(node.appName,kind,pattern))) {
+          report?.('denied');
           void trackRuntimeTask(nextNode());
 
           return;
@@ -209,7 +220,7 @@ export const createRouteProcessChildren = <T extends EventKeys>(
         for (const h of allHandlers) {
           const result = await resolveHandler(h);
 
-          if (!result.matched) {
+          if (!isEventMountCurrent(node.appName) || !result.matched) {
             // handler 的 select 不匹配 → 整条路径无效
             void trackRuntimeTask(nextNode());
 
@@ -231,12 +242,20 @@ export const createRouteProcessChildren = <T extends EventKeys>(
           },
           {
             appName: node.appName,
+            notifyMaintenance: () => !middleware && Boolean(report || matchedPath(node, valueEvent)),
+            report,
             phase
           }
         );
       } catch (err) {
-        const shouldContinue =
-          typeof node.appName === 'string'
+        report?.('failed');
+        if (!isEventMountCurrent(node.appName)) {
+          void trackRuntimeTask(nextNode());
+
+          return;
+        }
+        const shouldContinue
+          = typeof node.appName === 'string'
             ? await dispatchEventError({
                 event: valueEvent,
                 error: err,

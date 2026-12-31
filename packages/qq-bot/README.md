@@ -1,21 +1,17 @@
 # @alemonjs/qq-bot
 
-## 项目作用
+[快速开始](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/GETTING_STARTED.md) · [配置](#配置) · [多机器人](#多机器人websocket) · [完整文档](#文档目录)
 
-AlemonJS 的 QQ 开放平台适配器，用于连接官方机器人接口，将 QQ 消息、事件和操作接入框架 Hook。
+ALemonJS 的 QQ 开放平台适配器，通过框架 Hook 收发消息并处理事件。
 
 - 支持群聊、单聊、频道、频道私信和互动按钮。
 - 支持文本、图片、Markdown、按钮、Ark 卡片及音视频、文件消息。
 - 提供群公告查询、群管理、媒体上传、群消息私聊回复、单聊自动建议和流式消息能力；具体能力以平台权限为准。
 - 支持 WebSocket、Webhook 连接，以及 WebSocket 多机器人配置。
 
-2026 年 12 月接口调整见 [使用示例和迁移说明](./FRAMEWORK.md#december-2026) 与 [群管理事件](./EVENTS.md#group-management)。
+2026 年 12 月接口调整见 [使用示例和迁移说明](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/FRAMEWORK.md#december-2026) 与 [群管理事件](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/EVENTS.md#group-management)。
 
-图片、Markdown 素材与按钮的组合规则见[消息类型与格式](./MESSAGES.md)。开发者可以在发送前[预检消息并读取平台限制](../alemonjs/docs/media.md#读取限制和预判)。
-
-三层限流、QQ 文本清洗、引用索引、群历史、LLM 上下文和 C2C 自动 typing 的配置与用法见 [消息处理与会话上下文](../alemonjs/docs/message-context.md)。
-
-Markdown 公网图片直接引用，本地图片由 `Media.image(source)` 准备。已上传的 Markdown 资源可直接传给普通 `addImage(resource)`，在群聊和私聊中自动按 Markdown 发送。发送前可选用 `message.inspect(format)` 和 `media.quota({usage: 'markdown'})` 查询限制，见[图片来源与平台资源](../alemonjs/docs/media.md)。
+发送前可用 `message.inspect(format)` [预检消息](https://github.com/lemonade-lab/alemonjs/blob/main/packages/alemonjs/docs/media.md#读取限制和预判)，用 `media.quota({usage: 'markdown'})` 查询配额。图片来源与按钮组合见[消息格式](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/MESSAGES.md)。限流、引用索引和输入状态见[会话上下文](https://github.com/lemonade-lab/alemonjs/blob/main/packages/alemonjs/docs/message-context.md)。
 
 ## 配置
 
@@ -29,7 +25,7 @@ qq-bot:
   secret: 'YOUR_APP_SECRET'
 ```
 
-`app_id` 和 `secret` 可在 [QQ 开放平台](https://q.qq.com/) 获取。默认使用 WebSocket；未填写凭证且未配置 `bots` 时，会进入[扫码登录](./QR_LOGIN.md)。扫码授权会重置 AppSecret，使旧密钥失效。
+`app_id` 和 `secret` 可在 [QQ 开放平台](https://q.qq.com/) 获取。默认使用 WebSocket；未填写凭证且未配置 `bots` 时，会进入[扫码登录](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/QR_LOGIN.md)。扫码授权会重置 AppSecret，使旧密钥失效。
 
 ### 连接模式
 
@@ -83,7 +79,7 @@ qq-bot:
 | `is_private`                | boolean          | `false`         | 私域机器人，影响默认事件订阅                                                              |
 | `sandbox`                   | boolean          | `false`         | 显式使用旧版沙盒域名；默认正式环境使用 api.bot.qq.com                                     |
 | `shard`                     | number[]         | `[0, 1]`        | WebSocket 分片                                                                            |
-| `intents`                   | string[]         | 自动组装        | 自定义事件订阅，覆盖默认值，见 [intents.ts](./src/sdk/intents.ts)；通常省略，不要填空数组 |
+| `intents`                   | string[]         | 自动组装        | 自定义事件订阅，覆盖默认值，见 [intents.ts](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/src/sdk/intents.ts)；通常省略，不要填空数组 |
 | `autoInteractionAck`        | boolean          | `true`          | 自动确认按钮、快捷菜单事件；关闭后由应用调用 `useInteraction().ack()`                     |
 | `markdownToText`            | boolean          | `false`         | 将 Markdown 和按钮降级为可读纯文本                                                        |
 | `hideUnsupported`           | boolean / number | `false`         | 消息降级时的隐藏级别，见下方说明                                                          |
@@ -100,12 +96,12 @@ qq-bot:
 
 | 文档                                              | 内容                                                         |
 | ------------------------------------------------- | ------------------------------------------------------------ |
-| [安装与快速开始](./GETTING_STARTED.md)            | 安装、路由注册和第一个消息回复                               |
-| [框架开发指南](./FRAMEWORK.md)                    | 群聊、单聊、菜单、面板、管理能力及标准事件，业务开发优先阅读 |
-| [扫码登录](./QR_LOGIN.md)                         | 授权流程、密钥重置和失败处理                                 |
-| [调用方式与 API 参考](./API.md)                   | 调用示例、API 索引、参数与 SDK 方法速查                      |
-| [消息类型与格式](./MESSAGES.md)                   | Format 映射、Markdown、按钮、Ark 和富媒体                    |
-| [QQ 专用 Markdown 扩展](./MARKDOWN_EXTENSIONS.md) | Markdown 扩展语法和使用示例                                  |
-| [事件参考](./EVENTS.md)                           | 事件映射、数据结构与读取示例                                 |
-| [常见问题与验证范围](./FAQ.md)                    | 排障、能力覆盖和验证命令                                     |
+| [安装与快速开始](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/GETTING_STARTED.md)            | 安装、路由注册和第一个消息回复                               |
+| [框架开发指南](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/FRAMEWORK.md)                    | 群聊、单聊、菜单、面板、管理能力及标准事件，业务开发优先阅读 |
+| [扫码登录](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/QR_LOGIN.md)                         | 授权流程、密钥重置和失败处理                                 |
+| [调用方式与 API 参考](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/API.md)                   | 调用示例、API 索引、参数与 SDK 方法速查                      |
+| [消息类型与格式](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/MESSAGES.md)                   | Format 映射、Markdown、按钮、Ark 和富媒体                    |
+| [QQ 专用 Markdown 扩展](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/MARKDOWN_EXTENSIONS.md) | Markdown 扩展语法和使用示例                                  |
+| [事件参考](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/EVENTS.md)                           | 事件映射、数据结构与读取示例                                 |
+| [常见问题与验证范围](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/FAQ.md)                    | 排障、能力覆盖和验证命令                                     |
 | [QQ 官方开发文档](https://bot.q.qq.com/wiki/)     | 平台接口与权限说明                                           |

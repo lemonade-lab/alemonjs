@@ -14,10 +14,18 @@ const visit = (node, fn) => { fn(node); ts.forEachChild(node, child => visit(chi
 for (const path of ['packages/alemonjs/src/types/actions.ts', 'packages/alemonjs/src/types/messaging.ts']) {
   const source = parse(path);
   for (const statement of source.statements) {
-    if (!ts.isTypeAliasDeclaration(statement) || !statement.name.text.endsWith('ActionName') && statement.name.text !== 'MessagingActionMap') continue;
-    visit(statement.type, node => {
-      if (ts.isStringLiteral(node) && node.text.includes('.')) standard.add(node.text);
-    });
+    if (!ts.isTypeAliasDeclaration(statement)) continue;
+    // Read only action keys. Payloads can contain unrelated strings, including import paths.
+    const type = statement.type;
+    if (statement.name.text === 'MessagingActionMap' && ts.isTypeLiteralNode(type)) {
+      for (const member of type.members) {
+        if (ts.isPropertySignature(member) && ts.isStringLiteral(member.name)) standard.add(member.name.text);
+      }
+    } else if (statement.name.text.endsWith('ActionName')) {
+      for (const item of ts.isUnionTypeNode(type) ? type.types : [type]) {
+        if (ts.isLiteralTypeNode(item) && ts.isStringLiteral(item.literal)) standard.add(item.literal.text);
+      }
+    }
   }
 }
 
@@ -67,15 +75,38 @@ const end = '<!-- social-api-audit:end -->';
 let stale = false;
 for (const name of platforms) {
   const { actions } = inventory(name);
-  const rows = [...standard].sort().map(action => {
+  const names = [...standard].sort();
+  const missing = names.filter(action => !actions.has(action));
+  const groups = Map.groupBy(missing, action => action.split('.')[0]);
+  const gaps = [...groups].map(([group, list]) => `- **${group}** ${list.map(action => '`' + action + '`').join('、')}`);
+  const rows = names.filter(action => actions.has(action)).map(action => {
     const implementation = actions.get(action);
-    const status = !implementation ? '未映射' : implementation.startsWith('withMedia') ? '包装注册，按内容受限' : '已注册';
+    const status = implementation.startsWith('withMedia') ? '包装注册，按内容受限' : '已注册';
     // Keep the concrete handler reviewable without dumping its implementation.
     const calls = implementation?.match(/\b(?:client|app|api|robot)\.[\w.]+(?=\()/g) ?? [];
-    const target = [...new Set(calls)].join(', ') || (implementation?.startsWith('withMedia') ? implementation : implementation ? '驱动处理；见 driver.ts' : '原生调用或待补齐；不能据此判定平台不支持');
+    const entry = action === 'connection.status' ? 'index.ts' : implementation.startsWith('sendActions') ? 'utils.ts → portable.capabilities' : 'driver.ts';
+    const target = [...new Set(calls)].join(', ') || (implementation.startsWith('withMedia') ? implementation : entry);
     return `| \`${action}\` | ${status} | ${target.replaceAll('|', '\\|')} |`;
   });
-  const block = prettier.format(`${start}\n## 框架动作逐项核对（自动生成）\n\n当前框架声明 ${standard.size} 个标准动作，本包注册 ${actions.size} 个（含 connection.status、发送别名和媒体包装）。这是动作注册范围，不是平台 API 覆盖率；未映射保留为缺口，不自动判定为不适用。\n\n| 框架动作 | 源码状态 | 对应入口 |\n|---|---|---|\n${rows.join('\n')}\n\n${end}`, { parser: 'markdown' }).trimEnd();
+  const block = prettier.format(`${start}
+## 框架动作逐项核对（自动生成）
+
+本包注册 ${rows.length} / ${standard.size} 个标准动作，含连接状态、发送别名与媒体包装。注册数量不能衡量平台 API 覆盖率。
+
+| 框架动作 | 源码状态 | 对应入口 |
+|---|---|---|
+${rows.join('\n')}
+
+<details>
+<summary>未映射的标准动作（${missing.length}）</summary>
+
+以下动作未找到框架注册，平台原生 API 仍可能支持。
+
+${gaps.join('\n')}
+
+</details>
+
+${end}`, { parser: 'markdown' }).trimEnd();
   const path = `packages/${name}/API.md`;
   let before;
   try { before = read(path); } catch { throw new Error(`Missing curated API reference: ${path}`); }
@@ -86,6 +117,6 @@ for (const name of platforms) {
     if (process.argv.includes('--write')) writeFileSync(resolve(root, path), after);
     else { process.stderr.write(`${path}: stale\n`); stale = true; }
   }
-  process.stdout.write(`${name}: ${actions.size}/${standard.size} registered\n`);
+  process.stdout.write(`${name}: ${rows.length}/${standard.size} registered\n`);
 }
 if (stale) process.exitCode = 1;

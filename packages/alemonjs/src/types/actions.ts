@@ -60,7 +60,7 @@ export type MediaActionName = 'media.upload' | 'media.send.channel' | 'media.sen
 
 export type InteractionActionName = 'interaction.ack';
 
-export type ConnectionActionName = 'connection.status';
+export type ConnectionActionName = 'connection.status' | 'connection.reconnect';
 
 export type HistoryActionName = 'history.list';
 
@@ -627,6 +627,7 @@ export type ActionRequestFriend = {
   payload: {
     params: {
       flag: string;
+      filtered?: boolean;
       approve: boolean;
       remark?: string;
     };
@@ -639,6 +640,8 @@ export type ActionRequestGuild = {
     params: {
       flag: string;
       subType: string;
+      guildId?: string;
+      filtered?: boolean;
       approve: boolean;
       reason?: string;
     };
@@ -801,6 +804,7 @@ export type Actions = // 消息
     | ActionMessageDelete
     | ActionInteractionAck
     | ActionConnectionStatus
+    | { action: 'connection.reconnect'; payload: { Platform: string; BotId: string; instance: string } }
     | ActionMessageEdit
     | ActionMessagePin
     | ActionMessageUnpin

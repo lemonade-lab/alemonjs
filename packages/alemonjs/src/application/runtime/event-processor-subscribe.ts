@@ -1,3 +1,5 @@
+import { AsyncResource } from 'node:async_hooks';
+import { isEventMountCurrent } from './event-mounts.js';
 import { trackRuntimeTask } from '../../common/runtime-scope.js';
 /**
  * @fileoverview 观察者
@@ -108,16 +110,25 @@ export const expendSubscribe = <T extends EventKeys>(valueEvent: Events[T], sele
 
     let isContinue = false;
 
-    const Continue: Next = (cn?: boolean, ...cns: boolean[]) => {
-      // 重新注册。
-      onActive();
-      // true
-      if (cn) {
+    const advance: Next = (...flags) => {
+      if (!isContinue) {
         isContinue = true;
-        // 下一个节点 next(true)
-        nextObserver(...cns);
+        nextObserver(...flags);
       }
     };
+
+    // 兼容订阅语义：无参数只恢复订阅，首参为 true 才推进。
+    const Continue: Next = AsyncResource.bind((cn?: boolean, ...cns: boolean[]) => {
+      if (isContinue) {
+        return;
+      }
+      if (isEventMountCurrent(item.data.appName)) {
+        onActive();
+      }
+      if (cn) {
+        advance(...cns);
+      }
+    });
 
     try {
       const result = withEventContext(valueEvent, Continue, () => item.data.current(valueEvent, Continue), {
@@ -135,8 +146,8 @@ export const expendSubscribe = <T extends EventKeys>(valueEvent: Events[T], sele
             },
             async error => {
               finishCurrentTrace('error');
-              const shouldContinue =
-                typeof item.data.appName === 'string'
+              const shouldContinue
+                = typeof item.data.appName === 'string'
                   ? await dispatchEventError({
                       event: valueEvent,
                       error,
@@ -148,7 +159,7 @@ export const expendSubscribe = <T extends EventKeys>(valueEvent: Events[T], sele
               showErrorModule(error);
 
               if (shouldContinue) {
-                nextObserver(true);
+                advance(true);
               }
             }
           )
@@ -164,8 +175,8 @@ export const expendSubscribe = <T extends EventKeys>(valueEvent: Events[T], sele
       finishCurrentTrace('error');
       void trackRuntimeTask(
         (async () => {
-          const shouldContinue =
-            typeof item.data.appName === 'string'
+          const shouldContinue
+            = typeof item.data.appName === 'string'
               ? await dispatchEventError({
                   event: valueEvent,
                   error,
@@ -177,7 +188,7 @@ export const expendSubscribe = <T extends EventKeys>(valueEvent: Events[T], sele
           showErrorModule(error);
 
           if (shouldContinue) {
-            nextObserver(true);
+            advance(true);
           }
         })()
       );

@@ -8,7 +8,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
-    "test:browser": "node tests/console-browser.mjs"
+    "test:browser": "node tests/console-browser.mjs && node tests/roles-browser.mjs"
   },
   "devDependencies": {
     "@playwright/cli": "0.1.27",

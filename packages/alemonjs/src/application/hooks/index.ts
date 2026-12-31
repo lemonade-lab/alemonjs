@@ -4,6 +4,8 @@ export * from './channel-content';
 export * from './connection';
 export * from './client';
 export * from './guild';
+export * from './guild-management';
+export * from './guild-directory';
 export * from './history';
 export * from './interaction';
 export * from './media';
@@ -22,3 +24,4 @@ export * from './event';
 
 export * from './menu';
 export * from './panel';
+export * from './social';

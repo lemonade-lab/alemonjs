@@ -1,6 +1,6 @@
 # 消息类型与格式
 
-[返回 README](./README.md) · [框架开发指南](./FRAMEWORK.md)
+[返回 README](./README.md) · [框架开发指南](./FRAMEWORK.md) · [Markdown 图片](#markdown-图片的生命周期) · [单聊建议](#单聊自动建议)
 
 ## QQ-Bot 消息类型
 

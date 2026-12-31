@@ -1,3 +1,5 @@
+import { aliasText, beginCommand } from '../runtime/console/command-controls.js';
+import { reportCommand } from '../runtime/lifecycle-callbacks.js';
 import { commandId, denied } from '../runtime/console/permission.js';
 import { withEventContext, getCurrentNext, getCurrentAppName } from '../runtime/hook-event-context.js';
 import type { Events, EventKeys } from '../../types/index.js';
@@ -637,7 +639,8 @@ export class Router<P extends string = string, E extends string = string> {
     if (scope.options.events?.length && !scope.options.events.includes(eventName as E)) return { matched: false };
     if (scope.options.platforms?.length && platform && !scope.options.platforms.includes(platform as P)) return { matched: false };
     const rule = getPlatformRouteTextRule(scope.options.routeText, platform);
-    const text = normalizeScopedRouteText(event.MessageText, rule);
+    const original=normalizeScopedRouteText(event.MessageText, rule);
+    const text=aliasText(getCurrentAppName(),original,'dsl');
     if (text === null) return { matched: false };
     const lookupEvent = { ...event, MessageText: text, __route: undefined };
     const lookup = getLookupCandidates(lookupEvent, scope?.options.keyPolicy);
@@ -740,8 +743,12 @@ export class Router<P extends string = string, E extends string = string> {
     }
 
     const key = match.route.config.path;
+    const report = (outcome: 'completed' | 'failed' | 'denied' | 'invalid') => {
+      if (owner) reportCommand(event, match.eventName, owner, 'dsl', key, outcome);
+    };
 
-    if (owner && denied(event, owner, commandId(owner, 'dsl', key))) {
+    if (owner && (denied(event, owner, commandId(owner, 'dsl', key)) || !beginCommand(event,commandId(owner,'dsl',key)))) {
+      report('denied');
       return {
         matched: true,
         stopped: true,
@@ -773,6 +780,7 @@ export class Router<P extends string = string, E extends string = string> {
     }
 
     if (!match.validation.valid) {
+      report('invalid');
       attachRouteContext(event, {
         key: match.route.config.path,
         text: match.normalizedCommand,
@@ -813,7 +821,14 @@ export class Router<P extends string = string, E extends string = string> {
       params
     });
 
-    const executed = await this.runImporters(match.route.importers, event, depth, remaining);
+    let executed;
+    try {
+      executed = await this.runImporters(match.route.importers, event, depth, remaining);
+    } catch (error) {
+      report('failed');
+      throw error;
+    }
+    report(executed.reason === 'unsupported_handler' || executed.reason === 'redispatch_limit' ? 'failed' : 'completed');
 
     return {
       matched: true,
@@ -1049,6 +1064,10 @@ export class Router<P extends string = string, E extends string = string> {
     const selects = (scope.options.events ?? this.defaults.events ?? Array.from(this.routes.keys())) as readonly E[];
     const platforms = scope.options.platforms;
     const base = {
+      [Symbol.for('alemonjs.console.match')]: (event: Record<string, unknown>) => {
+        const result = this.match(event, scopeId);
+        return result.matched ? result.route.config.path : undefined;
+      },
       [Symbol.for('alemonjs.console.routes')]: () =>
         Array.from(this.routes, ([event, routes]) =>
           [...routes.one.values(), ...routes.two.values()]

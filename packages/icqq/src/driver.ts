@@ -95,6 +95,7 @@ export function createDriver(ctx: Context, SDK: any = icqq) {
       return results.length === 1 ? results[0] : results;
     }),
     'me.info': () => ({ UserId: String(client.uin), UserName: client.nickname }),
+    'friend.delete': (p: any) => client.deleteFriend(id(p.UserId), false),
     'me.friends': () => [...client.fl.values()],
     'guild.list': () => [...client.gl.values()],
     'user.info': (p: any) => client.getStrangerInfo(id(p.UserId ?? p.params?.userId)),
@@ -113,7 +114,7 @@ export function createDriver(ctx: Context, SDK: any = icqq) {
     'member.card': (p: any) => client.setGroupCard(id(p.GuildId), id(p.UserId), p.params.card),
     'member.title': (p: any) => client.setGroupSpecialTitle(id(p.GuildId), id(p.UserId), p.params.title),
     'request.friend': (p: any) => client.setFriendAddRequest(p.event?.value?.flag ?? p.params?.flag, p.params?.approve),
-    'request.guild': (p: any) => client.setGroupAddRequest(p.event?.value?.flag ?? p.params?.flag, p.params?.approve, p.params?.reason)
+    'request.guild': (p: any) => client.setGroupAddRequest(p.params?.flag ?? p.event?.value?.flag, p.params?.approve, p.params?.reason)
   };
 
   return { client, actions: withMedia(actions), start: () => client.login(id(c.uin), c.password), stop: () => client.logout() };

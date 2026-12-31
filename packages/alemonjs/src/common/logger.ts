@@ -1,3 +1,4 @@
+import { recordLog } from './recent-logs.js';
 import { mkdirSync } from 'node:fs';
 import log4js from 'log4js';
 import type { LoggerUtils } from '../types/logger/index.js';
@@ -32,8 +33,12 @@ const serializeLogArgument = (argument: unknown) => {
   return argument;
 };
 
-const bindLoggerMethod = (method: (...args: any[]) => void) => {
-  return (...args: any[]) => method(...args.map(serializeLogArgument));
+const bindLoggerMethod = (level: string, target: log4js.Logger) => {
+  const method = target[level].bind(target);
+  return (...args: any[]) => {
+    if (target.isLevelEnabled(level)) recordLog(level, args);
+    return method(...args.map(serializeLogArgument));
+  };
 };
 
 const createLogger = (): LoggerUtils => {
@@ -123,13 +128,13 @@ const createLogger = (): LoggerUtils => {
   }
 
   return {
-    trace: bindLoggerMethod(defaultLogger.trace.bind(defaultLogger)),
-    debug: bindLoggerMethod(defaultLogger.debug.bind(defaultLogger)),
-    info: bindLoggerMethod(commandLogger.info.bind(commandLogger)),
-    mark: bindLoggerMethod(commandLogger.mark.bind(commandLogger)),
-    warn: bindLoggerMethod(errorLogger.warn.bind(errorLogger)),
-    error: bindLoggerMethod(errorLogger.error.bind(errorLogger)),
-    fatal: bindLoggerMethod(errorLogger.fatal.bind(errorLogger))
+    trace: bindLoggerMethod('trace', defaultLogger),
+    debug: bindLoggerMethod('debug', defaultLogger),
+    info: bindLoggerMethod('info', commandLogger),
+    mark: bindLoggerMethod('mark', commandLogger),
+    warn: bindLoggerMethod('warn', errorLogger),
+    error: bindLoggerMethod('error', errorLogger),
+    fatal: bindLoggerMethod('fatal', errorLogger)
   };
 };
 

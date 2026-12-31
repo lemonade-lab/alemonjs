@@ -1,3 +1,5 @@
+import { canStartHttpServer, trackHttpServer } from '../../common/http-drain.js';
+import { safeMode } from './health.js';
 import Koa from 'koa';
 import koaCors from '@koa/cors';
 import MessageRouter from './http/routers/router.js';
@@ -8,8 +10,21 @@ export const createServer = (port, listeningListener) => {
   const autoPort = process.env.autoPort === 'true' || process.env.autoPort === '1';
 
   const start = () => {
+    if (!canStartHttpServer()) {
+      return;
+    }
     const app = new Koa();
 
+    if (safeMode())
+      app.use(async (ctx, next) => {
+        const allowed =
+          ctx.path === '/' || ctx.path.startsWith('/assets/') || ctx.path.startsWith('/health/') || /^\/api\/(system|console)\/[a-z-]+$/.test(ctx.path);
+        if (!allowed) {
+          ctx.status = 403;
+          return;
+        }
+        await next();
+      });
     app.use(MessageRouter.routes());
     app.use(MessageRouter.allowedMethods());
     app.use(
@@ -18,9 +33,12 @@ export const createServer = (port, listeningListener) => {
         allowMethods: ['GET', 'POST', 'PUT', 'DELETE']
       })
     );
-    const server = app.listen(currentPort, () => listeningListener?.(currentPort));
+    const listen = () => listeningListener?.(currentPort);
+    const server = safeMode() ? app.listen(currentPort, '127.0.0.1', listen) : app.listen(currentPort, listen);
 
+    trackHttpServer(server);
     server.on('error', (error: NodeJS.ErrnoException) => {
+      if (safeMode()) process.exitCode = 1;
       if (error.code === 'EADDRINUSE' && autoPort) {
         logger.warn({
           code: ResultCode.Warn,

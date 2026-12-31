@@ -8,12 +8,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as wait } from 'node:timers/promises';
 import { WebSocketServer } from 'ws';
-import Koa from 'koa';
 
 const role = process.argv[2];
 if (role === 'core') {
-  const { consoleSession } = await import('./console-session.mjs');
-  const { default: router } = await import('../lib/application/runtime/http/routers/router.js');
+  const { saveEventReply } = await import('../lib/application/runtime/console/event-replies.js');
   const { cbpClient } = await import('../lib/application/runtime/cbp/connects/client.js');
   const { ChildrenApp, Router } = await import('alemonjs');
   for (const name of ['first', 'second']) {
@@ -27,9 +25,13 @@ if (role === 'core') {
     app.on();
   }
   cbpClient('');
-  const server = new Koa().use(router.routes()).listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  process.send({ port: server.address().port, token: await consoleSession() });
+  process.on('message', message => {
+    if (message.type === 'fixture:rule') {
+      saveEventReply(message.rule);
+      process.send({ saved: true });
+    }
+  });
+  process.send({ ready: true });
 } else if (role === 'milky' || role === 'onebot') {
   global.__platform_bootstrap_loaded = true;
   const adapter = await import('../../' + role + '/lib/index.js');
@@ -96,7 +98,7 @@ if (role === 'core') {
         rmSync(dir, { recursive: true, force: true });
       });
       core.on('message', m => {
-        if (m.port) session = m;
+        if (m.ready) session = m;
         if (m.handler) calls.push(m.handler);
         if (m.type === 'ipc:data') adapter.send(m);
       });
@@ -113,19 +115,18 @@ if (role === 'core') {
         assert.fail('Timed out: ' + label);
       }
       await until(() => session && ready && socket, 'startup');
-      let revision = '';
-      async function api(path, input) {
-        const r = await fetch('http://127.0.0.1:' + session.port + '/api/console/' + path, {
-          method: input ? 'POST' : 'GET',
-          headers: { Authorization: 'Bearer ' + session.token, 'X-Console-Revision': revision, 'Content-Type': 'application/json' },
-          body: JSON.stringify(input)
+      async function setRule(rule) {
+        const saved = new Promise(resolve => {
+          function onSaved(message) {
+            if (!message.saved) return;
+            core.off('message', onSaved);
+            resolve();
+          }
+          core.on('message', onSaved);
         });
-        const result = await r.json();
-        assert.equal(r.status, 200, result.message);
-        if (result.data.revision) revision = result.data.revision;
-        return result.data;
+        core.send({ type: 'fixture:rule', rule });
+        await saved;
       }
-      await api('state');
       const emit = user_id =>
         socket.send(
           JSON.stringify(
@@ -135,26 +136,26 @@ if (role === 'core') {
           )
         );
       const rule = { event: 'member.add', enabled: true, forward: false, blocks: [{ type: 'text', text: '欢迎 {{user.id}}' }] };
-      await api('event-reply', rule);
+      await setRule(rule);
       emit(777);
       await until(() => sent.length === 1, 'welcome');
       assert.equal(sent.length, 1);
       assert.deepEqual(calls, []);
       assert.equal(String(sent[0].group_id), '321');
       assert.equal(sent[0].message[0].data.text, '欢迎 777');
-      await api('event-reply', { ...rule, forward: true, blocks: [...rule.blocks, { type: 'text', text: '请看群公告', newBubble: true }] });
+      await setRule({ ...rule, forward: true, blocks: [...rule.blocks, { type: 'text', text: '请看群公告', newBubble: true }] });
       emit(778);
       await until(() => calls.length === 2, 'forward');
       assert.deepEqual(calls, ['first', 'second']);
       assert.equal(sent[1].message[0].data.text, '欢迎 778');
       assert.equal(sent[2].message[0].data.text, '请看群公告');
-      await api('event-reply', { ...rule, blocks: [] });
+      await setRule({ ...rule, blocks: [] });
       emit(779);
       await until(() => incoming === 3, 'silent member event');
       await wait(100);
       assert.deepEqual(calls, ['first', 'second']);
       assert.equal(sent.length, 3);
-      await api('event-reply', { ...rule, enabled: false });
+      await setRule({ ...rule, enabled: false });
       emit(780);
       await until(() => calls.length === 4, 'disabled');
       assert.deepEqual(calls, ['first', 'second', 'first', 'second']);
@@ -170,7 +171,7 @@ if (role === 'core') {
         { kind: 'image', canvas },
         { kind: 'text', text: '请看群公告' }
       ];
-      await api('event-reply', { ...rule, blocks: [{ type: 'markdown', items }] });
+      await setRule({ ...rule, blocks: [{ type: 'markdown', items }] });
       emit(781);
       await until(() => sent.length >= 4, 'ordered Markdown image');
       const message = sent[3].message;

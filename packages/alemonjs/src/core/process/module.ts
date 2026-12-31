@@ -1,3 +1,4 @@
+import { bindConsoleOwner } from './console-access.js';
 import childProcess from 'child_process';
 import { getConfigValue, ResultCode } from '../../common/index.js';
 import module from 'module';
@@ -264,6 +265,10 @@ const handleControlReady = (manager: ChildProcessManager, message: Record<string
 const handleMessage = (manager: ChildProcessManager, message: unknown) => {
   const data = typeof message === 'string' ? JSON.parse(message) : message;
 
+  if(data?.type==='alemon.heartbeat'&&process.env.ALEMON_GUARDED==='1'&&manager.child===moduleManager?.child){
+    if(process.connected)process.send?.({type:'alemon.heartbeat',phase:data.phase},()=>{});
+    return;
+  }
   if (data?.type === 'ready') {
     handleControlReady(manager, data as Record<string, unknown>);
 
@@ -420,8 +425,12 @@ export function startModuleAdapter(): void {
       serialization: 'advanced'
     });
 
+    bindConsoleOwner(manager.child);
     manager.child.on('exit', (code, signal) => {
       cleanupManager(manager);
+      if(process.env.ALEMON_GUARDED==='1'&&process.connected&&!manager.restartRequested){
+        process.send?.({type:'alemon.module-exit'},()=>{});
+      }
 
       if (manager.isKilling || manager.restartRequested) {
         scheduleRestart(manager.restartRequested ? 'manual_restart' : 'timeout_or_kill');

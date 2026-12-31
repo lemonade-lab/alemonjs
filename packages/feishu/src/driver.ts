@@ -145,6 +145,12 @@ export function createDriver(ctx: Context, SDK: any = lark) {
   };
   const actions = {
     'media.upload': upload,
+    'social.directory': async ({ params: { kind, after } }: any) => {
+      if (kind !== 'groups') throw Error('Expected groups');
+      const r = check(await client.im.chat.list({ params: { page_size: 100, page_token: after } }));
+      if (r.has_more && !r.page_token) throw Error('Missing chat cursor');
+      return { items: r.items.map((x: any) => ({ id: x.chat_id, name: x.name })), next: r.has_more ? r.page_token : undefined };
+    },
     ...sendActions(async (t, f, p) => {
       const results = [];
 

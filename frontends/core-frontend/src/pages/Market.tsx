@@ -20,9 +20,11 @@ type Detail = { item: Listing; versions: string[]; markdown: string; warning: st
 const labels = { install: '安装', update: '更新', rollback: '回退', uninstall: '卸载' };
 type Operation = keyof typeof labels;
 type Status = {
-  installed: Managed[];
+  installed: (Managed & { runningVersion?: string; runtimeStatus?: string; checked?: boolean })[];
+  operationId?: string;
+  target?: string;
   stage: string;
-  history: { name: string; operation: Operation; time: number; outcome: string; phase: string; version: string }[];
+  history: { operationId?: string; name: string; operation: Operation; time: number; outcome: string; phase: string; version: string }[];
 };
 const show = (v: string) => (/^[a-f0-9]{40}$/.test(v) ? v.slice(0, 10) : v);
 const revision = (r: Managed['active']) => (r.version === r.revision ? r.version : r.version + ' (' + show(r.revision) + ')');
@@ -145,12 +147,13 @@ export default function Market({ history }: { history: boolean }) {
       [x.name, x.description, x.ownerLogin, x.packageName].join(' ').toLowerCase().includes(query.trim().toLowerCase())
   );
   const records = status.history.filter(
-    h => (!filter || h.operation === filter) && [h.name, h.version, h.outcome, h.phase].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+    h =>
+      (!filter || h.operation === filter) && [h.operationId, h.name, h.version, h.outcome, h.phase].join(' ').toLowerCase().includes(query.trim().toLowerCase())
   );
   const disabled = busy || !!loading || !!status.stage;
   const progress = (
     <>
-      {(loading || status.stage) && <Loading>{loading || status.stage || '正在加载…'}</Loading>}
+      {(loading || status.stage) && <Loading>{[status.stage || loading, status.target, status.operationId].filter(Boolean).join(' · ')}</Loading>}
       {error && <Alert variant='warning'>{error}</Alert>}
     </>
   );
@@ -175,6 +178,10 @@ export default function Market({ history }: { history: boolean }) {
           <ItemContent>
             <b>{a.name}</b> · {revision(a.active)}
             <p>{a.source}</p>
+            <p>
+              安装版本 {a.active.version} · 运行版本 {a.runningVersion ?? '未确认'} ·{' '}
+              {a.checked ? '启动业务检查通过' : a.runtimeStatus === 'ready' ? '框架就绪' : '未就绪'}
+            </p>
           </ItemContent>
           <ItemActions>
             <Button disabled={disabled} onClick={() => inspect(a.id)}>
@@ -250,6 +257,7 @@ export default function Market({ history }: { history: boolean }) {
                     <>
                       {h.outcome}
                       <p>{h.phase}</p>
+                      {h.operationId && <small style={{ overflowWrap: 'anywhere' }}>{h.operationId}</small>}
                     </>
                   )
                 },

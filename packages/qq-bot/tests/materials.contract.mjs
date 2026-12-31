@@ -82,6 +82,16 @@ const server = createServer(async (req, res) => {
     if (mode === 'accepted-id') return json({ code: 4000, message: 'keyboard requires markdown', id: 'maybe-sent' }, 400);
     if ((mode === 'restrict' || mode === 'reject-both') && body.keyboard && (body.msg_type !== 2 || mode === 'reject-both'))
       return json({ code: 4000, message: 'keyboard is only supported for markdown messages' }, 400);
+    if (mode === 'ambiguous-transfer') return json({ code: 40034004 }, 503);
+    if (mode === 'expired-once') {
+      mode = '';
+      return json({ code: 40035009 }, 400);
+    }
+    if (mode === 'receipt-expired') return json({ code: 40035009, id: 'already-sent' }, 400);
+    if (mode === 'transfer-once') {
+      mode = '';
+      return json({ code: 40034004, message: 'transfer failed' }, 400);
+    }
     if (mode === 'expired') return json({ code: 40035009, message: 'Expired reference' }, 400);
     if (mode === 'send-fail') return json({ code: 999, message: 'sending failed' }, 500);
     return json({ id: 'message', timestamp: '1' });
@@ -141,7 +151,87 @@ try {
   for (const total of [null, undefined, false, [], '', ' ', '1.2', '1e2', '0x10', '-1', '42x', '9007199254740992', -1, 0.5]) {
     await assert.rejects(inventory({ total, images: [] }), /inventory/);
   }
+  {
+    const seconds = Math.floor(Date.now() / 1000);
+    const image = id => ({ image_id: 'batch_' + id, url: 'qqbot-media://image/v1/' + id, created_at: seconds - 5000, expires_at: seconds + 3600 });
+    const good = image('good'),
+      bad = image('bad');
+    let failed = false,
+      reads = 0;
+    const batch = new QQImageMaterials(
+      {
+        groupService: async () => {
+          reads++;
+          if (failed) throw new Error('offline');
+          return { images: [good, bad], total: 2 };
+        }
+      },
+      'batch',
+      directory
+    );
+    const format = url => [
+      {
+        type: 'Markdown',
+        value: [
+          { type: 'MD.image', value: good.url },
+          { type: 'MD.blockquote', value: [{ type: 'MD.image', value: url }] }
+        ]
+      }
+    ];
+    try {
+      await batch.gc.verifyReferences([good.url, bad.url]);
+      bad.expires_at = seconds - 1;
+      const before = reads;
+      await batch.forgetExpired(format(bad.url));
+      assert.equal(reads, before + 1);
+      await batch.gc.verifyReferences([good.url]);
+      await assert.rejects(batch.gc.verifyReferences([bad.url]), { code: 'MEDIA_EXPIRED' });
+      await batch.forgetExpired(format('https://example.invalid/image.png'));
+      await batch.gc.verifyReferences([good.url]);
+      failed = true;
+      await batch.forgetExpired(format(bad.url));
+      await batch.gc.verifyReferences([good.url]);
+      assert.equal(batch.gc.stats().resourceVerifyFailed, 1);
+    } finally {
+      batch.gc.close();
+    }
+  }
   const sample = { image_id: 'app_1', url: 'qqbot-media://image/v1/sample' };
+  for (const [reason, pages] of [
+    ['INVALID_TOTAL', [{ total: 'bad' }]],
+    ['INVALID_ITEMS', [{ total: 1, images: null }]],
+    ['INVALID_ITEM', [{ total: 1, images: [{}] }]],
+    ['PAGE_OVERFLOW', [{ total: 0, images: [sample] }]],
+    ['INVALID_CURSOR', [{ total: 2, images: [sample], next_cursor: 123 }]],
+    ['INCOMPLETE_PAGE', [{ total: 2, images: [sample] }]],
+    [
+      'REPEATED_CURSOR',
+      [
+        { total: 3, images: [sample], next_cursor: 'private-cursor' },
+        { total: 3, images: [sample], next_cursor: 'private-cursor' }
+      ]
+    ],
+    [
+      'TOTAL_CHANGED',
+      [
+        { total: 2, images: [sample], next_cursor: 'private-cursor' },
+        { total: 1, images: [sample] }
+      ]
+    ]
+  ]) {
+    const probe = new QQImageMaterials({ groupService: async () => pages.shift() }, 'test-' + reason, directory);
+    try {
+      assert.equal(await probe.gc.collect('emergency'), 0);
+      const snapshot = probe.gc.stats();
+      assert.equal(snapshot.lastInventoryFailure, reason);
+      assert.equal(snapshot.inventoryFailures[reason], 1);
+      assert.equal(snapshot.estimatedUsed, undefined);
+      assert.equal(snapshot.deleteAttempts, 0);
+      assert(!JSON.stringify(snapshot).includes('private-cursor'));
+    } finally {
+      probe.gc.close();
+    }
+  }
   const page = await inventory({ total: '1', images: [{ ...sample, created_at: '1800000000', expires_at: '1807776000' }] });
   assert.equal(page.Total, 1);
   assert.equal(page.Items[0].createdAt, 1800000000000);
@@ -216,6 +306,7 @@ try {
   assert.equal(externalResult[0].code, ResultCode.Ok);
   assert.equal(records.length, beforeInspect + 2);
   assert(records.at(-1).body.markdown.content.includes('https://example.org/public.png'));
+  assert.equal(records.at(-1).body.markdown.force_verify_image_resource, true);
   assert.equal(external[0].value[0].value[1].media.kind, 'media-source');
   const quota = await run(e => useMedia(e)[0].quota({ usage: 'markdown' }));
   assert.equal(quota.data.used, images.size);
@@ -274,7 +365,15 @@ try {
     assert.equal((await media.gcPolicy({ usage: 'message' })).remote, 'off');
     assert.equal((await media.gcPolicy({ usage: 'markdown' })).remote, 'pressure');
     assert.equal((await media.list({ usage: 'markdown', cursor: 'next' })).data.Items[0].id, resource.id);
-    await media.delete(resource);
+    assert.equal((await media.delete(resource)).media.reason, 'MEDIA_BUSY');
+    assert(images.has(resource.id));
+    const clock = Date.now;
+    try {
+      Date.now = () => clock() + 601000;
+      assert.equal((await media.delete(resource)).code, ResultCode.Ok);
+    } finally {
+      Date.now = clock;
+    }
   }, event());
   assert(!managed.errors.length);
   assert(records.some(row => row.cursor === 'next'));
@@ -285,13 +384,54 @@ try {
   const lastUpload = count;
   mode = 'expired';
   const [expiredHit] = await run(e => useMessage(e)[0].send(source));
-  assert.equal(expiredHit.delivery.reused, true);
+  assert.equal(expiredHit.delivery.uploaded, true);
   assert.equal(expiredHit.media.reason, 'MEDIA_EXPIRED');
-  assert.equal(count, lastUpload, 'an expired delivery is not automatically retried');
+  assert.equal(count, lastUpload + 1, 'only one retry on a definitive expired rejection');
   mode = '';
   const [fresh] = await run(e => useMessage(e)[0].send(source));
   assert.equal(fresh.delivery.uploaded, true);
-  assert.equal(count, lastUpload + 1);
+  assert.equal(count, lastUpload + 2);
+  const originalSource = structuredClone(source);
+  const startRetry = records.length;
+  mode = 'transfer-once';
+  const [fixed] = await run(e => useMessage(e)[0].send(source));
+  assert.equal(fixed.code, ResultCode.Ok);
+  const retried = records.slice(startRetry).filter(row => row.path.endsWith('/messages'));
+  assert.equal(retried.length, 2);
+  assert(retried.every(row => row.body.markdown.force_verify_image_resource === true));
+  assert.notEqual(retried[0].body.markdown.content, retried[1].body.markdown.content);
+  assert.deepEqual(source, originalSource);
+  const counts = (await run(e => useMedia(e)[0].gcStats())).data;
+  assert.equal(counts.delivery.imageTransferRecovered, 1);
+  assert(counts.postSendProtected > 0);
+  mode = 'receipt-expired';
+  const checkId = records.length;
+  await run(e => useMessage(e)[0].send(source));
+  assert.equal(records.slice(checkId).filter(row => row.path.endsWith('/messages')).length, 1);
+  mode = '';
+  mode = 'expired-once';
+  const [restored] = await run(e => useMessage(e)[0].send(source));
+  assert.equal(restored.code, ResultCode.Ok);
+  assert.equal((await run(e => useMedia(e)[0].gcStats())).data.delivery.expiredResourceRecovered, 1);
+  mode = 'ambiguous-transfer';
+  const callsBefore = records.length;
+  const [ambiguousResult] = await run(e => useMessage(e)[0].send(source));
+  assert.equal(ambiguousResult.code, ResultCode.Fail);
+  assert.equal(records.slice(callsBefore).filter(r => r.path.endsWith('/messages')).length, 1);
+  mode = '';
+  const originalClock = Date.now;
+  try {
+    const t = originalClock();
+    Date.now = () => t + 601000;
+    images.delete(resource.id);
+    const start = records.length;
+    const [old] = await run(e => useMessage(e)[0].send(bubble.value));
+    assert.equal(old.media.reason, 'MEDIA_EXPIRED');
+    assert(!records.slice(start).some(row => row.path.endsWith('/messages')));
+  } finally {
+    Date.now = originalClock;
+  }
+
   const before = records.length;
   const foreign = await app.runHandler(async e => useMessage(e)[0].send(format({ ...resource, owner: { platform: 'qq-bot', botId: 'other' } })), event());
   assert.equal(foreign.value[0].media.stage, 'prepare');
@@ -441,7 +581,10 @@ try {
       const [body] = requests;
       assert.equal(body.msg_type, 2);
       assert.equal(body.keyboard.content.rows[0].buttons[0].action.data, '/query');
-      if (format.value.some(i => i.type === 'Image')) assert.match(body.markdown.content, /qqbot-media/);
+      if (format.value.some(i => i.type === 'Image')) {
+        assert.match(body.markdown.content, /qqbot-media/);
+        assert.equal(body.markdown.force_verify_image_resource, true);
+      }
       if (format.value.some(i => i.type === 'Text')) assert.match(body.markdown.content, /菜单/);
     }
   }

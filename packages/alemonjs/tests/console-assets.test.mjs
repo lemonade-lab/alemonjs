@@ -49,6 +49,10 @@ test(
     // The browser suite also checks that opening the overview loads no additional chunks.
     const initialFiles = new Set(['index.html', 'assets/index.js', 'assets/index.css', 'assets/console-bot.svg', 'assets/lemon.svg']);
     const initial = { ...totals };
+    const roleFiles = { ...totals };
+    const diagnostics = { ...totals };
+    const roundTwo = { ...totals };
+    const diagnosticFiles = ['Logs','Traces','Offline','Connections'].map(name => 'assets/' + name + '.js');
     const files = ['index.html', ...readdirSync(new URL('assets/', root)).map(name => 'assets/' + name)];
     for (const file of files) {
       const original = readFileSync(new URL(file, root));
@@ -66,6 +70,9 @@ test(
         }
         assert.deepEqual(codec === 'br' ? brotliDecompressSync(response.data) : codec === 'gzip' ? gunzipSync(response.data) : response.data, original);
         totals[encoding] += response.data.length;
+        if (['assets/Roles.js', 'assets/Roles.css'].includes(file)) roleFiles[encoding] += response.data.length;
+        if (['assets/Operations.js','assets/Operations.css'].includes(file)) roundTwo[encoding]+=response.data.length;
+        if (diagnosticFiles.includes(file)) diagnostics[encoding] += response.data.length;
         if (initialFiles.has(file)) initial[encoding] += response.data.length;
         assert.ok(response.headers.etag);
         const cached = await get(path, encoding, { 'If-None-Match': response.headers.etag });
@@ -86,15 +93,22 @@ test(
     assert.equal(api.headers['content-encoding'], undefined);
     assert.equal(api.headers['cache-control'], 'no-store');
 
-    t.diagnostic(JSON.stringify({ initial, totals }));
+    for (const file of diagnosticFiles) assert.ok(files.includes(file), file + ' must stay lazy');
+    t.diagnostic(JSON.stringify({ initial, totals, roleFiles, diagnostics, roundTwo }));
     // Keep the pre-theme budget plus a bounded allowance for the event reply editor.
     const eventEditor = { identity: 3072, gzip: 768, br: 640 };
     const operations = { identity: 13312, gzip: 5120, br: 4352 };
     for (const [encoding, limit] of Object.entries({ identity: 117753, gzip: 40732, br: 37139 })) {
       assert.ok(initial[encoding] <= limit + eventEditor[encoding] + operations[encoding], `Initial panel ${encoding} exceeds budget`);
+      // Dedicated lazy role manager. Never borrow this allowance for the initial bundle.
+      assert.ok(roleFiles[encoding] > 0 && roleFiles[encoding] <= { identity: 9216, gzip: 4096, br: 3584 }[encoding]);
+      // Only the separately loaded diagnostic screens can spend this allowance.
+      assert.ok(diagnostics[encoding] <= { identity: 9216, gzip: 5120, br: 4608 }[encoding], 'Diagnostics ' + encoding);
+      assert.ok(roundTwo[encoding]>0&&roundTwo[encoding]<={identity:20480,gzip:9216,br:8192}[encoding],'Operations '+encoding);
+      const existing = totals[encoding] - roleFiles[encoding] - diagnostics[encoding]-roundTwo[encoding];
       assert.ok(
-        totals[encoding] <= limit + eventEditor[encoding] + operations[encoding],
-        `Panel ${encoding}: ${totals[encoding]} bytes exceeds ${limit + eventEditor[encoding] + operations[encoding]}`
+        existing <= limit + eventEditor[encoding] + operations[encoding],
+        `Panel ${encoding}: ${existing} bytes exceeds ${limit + eventEditor[encoding] + operations[encoding]}`
       );
     }
   }

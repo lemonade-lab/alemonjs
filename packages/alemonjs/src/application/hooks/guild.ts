@@ -1,3 +1,5 @@
+import { guildCapabilities, memberMuteState } from './guild-management';
+import { useMember } from './member';
 import { translate } from '../../common/i18n.js';
 import type { ActionContext, MessagingActionMap } from '../../types';
 import { createActionCaller, resolveActionContext, resolveActionTarget } from './action-context';
@@ -62,7 +64,25 @@ export const useGuild = (event?: ActionContext) => {
   const guild = {
     announcements: { list: (params: MessagingActionMap['guild.announcements.list'][0] = {}) => call('guild.announcements.list', params) },
     botInfo: (params: MessagingActionMap['guild.bot.info'][0] = {}) => call('guild.bot.info', params),
-    muteState: (params: MessagingActionMap['guild.mute.get'][0] = {}) => call('guild.mute.get', params),
+    async capabilities() {
+      const features = guildCapabilities(valueEvent.Platform ?? '');
+      if (!features.v12 && valueEvent.Platform !== 'telegram') return features;
+      const live = await call('guild.capabilities', { guildId: valueEvent.GuildId });
+      if (!features.v12) return { ...features, muteAll: live.code === ResultCode.Ok && live.data?.muteAll === true };
+      return { ...features, rename: live.code === ResultCode.Ok && live.data?.rename === true };
+    },
+    async muteState(params: MessagingActionMap['guild.mute.get'][0] = {}): Promise<Result<MessagingActionMap['guild.mute.get'][1]>> {
+      if (guildCapabilities(valueEvent.Platform ?? '').muteState !== 'derived') return call('guild.mute.get', params);
+      const guildId = params.guildId ?? valueEvent.GuildId;
+      if (!guildId) return createResult(ResultCode.FailParams, '缺少群 ID', null);
+      const result = await useMember(valueEvent)[0].list({ guildId });
+      if (result.code !== ResultCode.Ok) return createResult(result.code, result.message, null);
+      try {
+        return createResult(ResultCode.Ok, 'guild.mute.get', memberMuteState(result.data, guildId));
+      } catch {
+        return createResult(ResultCode.Fail, '无法核实完整的成员禁言时间', null);
+      }
+    },
     info,
     list,
 

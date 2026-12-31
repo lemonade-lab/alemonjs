@@ -1,6 +1,6 @@
 # 调用方式与 API 参考
 
-[返回 README](./README.md) · [框架开发指南](./FRAMEWORK.md)
+[返回 README](./README.md) · [框架开发指南](./FRAMEWORK.md) · [调用方式](#调用方式) · [接口索引](#api-总览点击跳转) · [SDK 兼容](#sdk-内部与兼容速查) · [图片素材](#markdown-图片素材)
 
 ## 调用方式
 

@@ -249,8 +249,8 @@ export class DCAPI {
    */
   usersMeGuilds(
     params: {
-      before: string;
-      after: string;
+      before?: string;
+      after?: string;
       limit: number;
       with_counts: boolean;
     } | null
@@ -462,10 +462,11 @@ export class DCAPI {
    * 列出频道成员
    * *********
    */
-  guildsMembers(guild_id: string) {
+  guildsMembers(guild_id: string, params?: { limit: number; after?: string }) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/members`
+      url: `/guilds/${guild_id}/members`,
+      params
     });
   }
   /**
