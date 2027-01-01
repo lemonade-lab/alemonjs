@@ -72,7 +72,13 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
         '',
         'auth-login',
         '',
-        authorize ? { method: 'workbench' } : member ? { method: 'member', name, value } : codeMode ? { method: 'code', id, value } : { method: 'password', value }
+        authorize
+          ? { method: 'workbench' }
+          : member
+          ? { method: 'member', name, value }
+          : codeMode
+          ? { method: 'code', id, value }
+          : { method: 'password', value }
       );
       try {
         enter(result, await loadSession(result));
@@ -178,8 +184,8 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
               <div className='access-hint' role='status'>
                 {error ? <span role='alert'>{error}</span> : message || (codeMode && id && '终端请求 ' + id.slice(0, 6) + ' · 验证码 5 分钟内有效')}
               </div>
-              <Button variant='default' className='access-submit' type='submit' disabled={busy || (codeMode && !id)}>
-                {busy ? '处理中…' : '登录'} <ArrowRight aria-hidden='true' />
+              <Button variant='default' className='access-submit' type='submit' loading={busy} disabled={codeMode && !id}>
+                登录 <ArrowRight aria-hidden='true' />
               </Button>
               {workbench && !member && (
                 <Button type='button' variant='outline' disabled={busy} onClick={() => void submit(false, true)}>

@@ -17,7 +17,7 @@ export function Sheet({
   side?: 'left' | 'right';
 }) {
   return (
-    <DialogSurface aria-label={title} close={close} className={'sheet sheet-' + side + ' fixed inset-y-0 border-0 bg-card text-card-foreground shadow-lg'}>
+    <DialogSurface aria-label={title} close={close} className={'sheet sheet-' + side + ' fixed inset-y-0 border-0 bg-card text-card-foreground'}>
       <div className='row sticky top-0 z-10 bg-card py-3'>
         <h2 className={toolbar ? 'sr-only' : undefined}>{title}</h2>
         {toolbar}

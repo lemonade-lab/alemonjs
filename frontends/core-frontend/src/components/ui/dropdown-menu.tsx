@@ -87,8 +87,9 @@ export function DropdownMenu({ label, items, disabled }: { label: string; items:
           role='menu'
           aria-label={label}
           tabIndex={-1}
-          className='fixed inset-auto z-50 m-0 min-w-[9rem] max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg border border-solid border-border bg-card p-1 text-card-foreground shadow-lg'
+          className='fixed inset-auto z-50 m-0 min-w-[9rem] max-w-[calc(100vw-16px)] overflow-y-auto rounded-lg border border-solid border-border bg-card p-1 text-card-foreground'
           onKeyDown={e => {
+            if (e.isComposing) return;
             if (e.key === 'Escape' || e.key === 'Tab') {
               e.preventDefault();
               e.stopPropagation();
@@ -136,7 +137,7 @@ export function DropdownMenu({ label, items, disabled }: { label: string; items:
               disabled={item.disabled}
               className={
                 'flex w-full items-center justify-start gap-2 rounded-md border-0 bg-transparent px-3 py-2 text-left text-sm outline-none focus-visible:bg-[var(--row-hover)] disabled:opacity-50 ' +
-                (item.danger ? 'text-destructive-foreground' : 'text-card-foreground')
+                (item.danger ? 'action-danger text-destructive-foreground' : 'text-card-foreground')
               }
               onClick={() => {
                 close(true);

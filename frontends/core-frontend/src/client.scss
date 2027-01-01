@@ -2,10 +2,9 @@
 .shell {
   --bar: 52px;
   --side: 262px;
-  --rail-bg: var(--paper);
   --directory: var(--card);
   min-height: 100dvh;
-  background: var(--paper);
+  background: var(--page);
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   grid-template-rows: var(--bar) 1fr;
@@ -39,10 +38,6 @@
     top: var(--bar);
   }
 }
-[data-theme='dark'] .shell {
-  --rail-bg: #0e192a;
-  --directory: #122036;
-}
 .console-bar {
   position: sticky;
   top: 0;
@@ -53,8 +48,8 @@
   height: var(--bar);
   padding: 0 14px;
   gap: 9px;
-  color: white;
-  background: #1964c5;
+  color: var(--ink);
+  background: var(--raised);
   strong {
     font-size: 16px;
     letter-spacing: -0.4px;
@@ -76,9 +71,6 @@
     width: 14px;
   }
 }
-[data-theme='dark'] .console-bar {
-  background: #173c6a;
-}
 .bar-status {
   display: flex;
   align-items: center;
@@ -89,10 +81,10 @@
     width: 7px;
     height: 7px;
     border-radius: 50%;
-    background: #ffc095;
+    background: var(--bad);
   }
   i[data-online='true'] {
-    background: #93ffd3;
+    background: var(--good);
   }
 }
 .shell nav {
@@ -100,7 +92,7 @@
   position: sticky;
   top: var(--bar);
   height: calc(100dvh - var(--bar));
-  border-right: 1px solid var(--rail);
+  border-right: 1px solid var(--tool-rail);
   background: var(--directory);
   z-index: 5;
   .menu {
@@ -115,8 +107,8 @@
   width: 62px;
   gap: 10px;
   padding: 14px 0;
-  background: var(--rail-bg);
-  border-right: 1px solid var(--rail);
+  background: var(--raised);
+  border-right: 1px solid var(--tool-rail);
   button {
     flex: none;
     width: 40px;
@@ -143,7 +135,7 @@
     width: 8px;
     height: 8px;
     border-radius: 50%;
-    background: #ef6257;
+    background: var(--bad);
   }
 }
 .directory {
@@ -165,7 +157,7 @@
     min-width: 0;
     padding: 0 9px;
     border-radius: 7px;
-    background: var(--rail-bg);
+    background: var(--field);
     color: var(--dim);
   }
   label:focus-within {
@@ -215,7 +207,7 @@
   }
   button[aria-current] {
     background: var(--row-current);
-    color: var(--ink);
+    color: var(--link);
   }
   button[aria-current] i {
     color: var(--accent);
@@ -268,10 +260,7 @@
   }
 }
 .overview-summary {
-  border-radius: 15px;
   padding: 17px 22px 12px;
-  background: linear-gradient(120deg, var(--active), var(--page));
-  margin-bottom: 22px;
   .overview-brand {
     display: flex;
     gap: 10px;
@@ -296,12 +285,6 @@
     box-shadow: none;
     padding: 9px;
     text-align: left;
-  }
-  .stats button strong {
-    font-size: 24px;
-  }
-  .stats button:nth-child(2) strong {
-    color: var(--bad);
   }
 }
 .shell[data-page='7'] .card > p.border-t {
@@ -338,7 +321,7 @@
     display: flex;
     width: 36px;
     padding: 0;
-    color: white;
+    color: var(--ink);
   }
   .directory,
   .rail {
@@ -406,7 +389,7 @@
   gap: 4px;
   padding: 6px;
   background: var(--directory);
-  border-radius: 12px;
+  border-radius: 10px;
   > * {
     min-width: 0;
     padding: 12px;
@@ -454,7 +437,7 @@
 .transfer,
 .file-drop,
 .recovery {
-  border-radius: 12px;
+  border-radius: 10px;
   background: var(--directory);
   margin: 16px 0;
   padding: 15px;
@@ -480,8 +463,8 @@
   min-width: 0;
   max-width: 100%;
   background: var(--field);
-  border: 1px solid var(--rail);
-  padding: 8px 12px;
+  border: 1px solid transparent;
+  padding: 7px 12px;
   border-radius: 7px;
   font-size: 14px;
   color: inherit;
@@ -574,7 +557,7 @@ dialog.dialog[aria-label='账户与安全']:has(.stack) {
   height: 24px;
   border: 0;
   border-radius: 20px;
-  background: var(--dim);
+  background: var(--hover);
   padding: 0;
   &::before {
     content: '';
@@ -628,15 +611,6 @@ dialog[role='alertdialog'] {
 }
 dialog[role='alertdialog'] {
   width: min(440px, calc(100vw - 24px));
-}
-dialog.dialog:not([aria-label='账户与安全'])::backdrop,
-dialog[role='alertdialog']::backdrop {
-  background: #0d234c52;
-  backdrop-filter: none;
-}
-.dialog > div.row:first-child {
-  border-bottom: 1px solid var(--rail);
-  padding-bottom: 12px;
 }
 .dialog pre {
   max-height: 40dvh;
@@ -693,28 +667,16 @@ dialog[role='alertdialog']::backdrop {
     scroll-margin-block-start: 120px;
   }
 }
-:root {
-  --paper: #f5f6f8;
-  --edge: #e5e7eb;
-  --wash: #edf4ff;
-  --hint-color: #195ce1;
-}
-[data-theme='dark'] {
-  --paper: #0c1426;
-  --edge: #2a3b54;
-  --wash: #203651;
-  --hint-color: #89baff;
-}
 .shell .directory-title {
   font-weight: 600;
   letter-spacing: normal;
 }
 .shell main .card:not(.card .card) {
-  border: 1px solid var(--edge);
+  border: 1px solid transparent;
   background: var(--card);
   box-shadow: none;
   padding: clamp(14px, 1.65vw, 26px);
-  border-radius: 12px;
+  border-radius: 10px;
   margin-bottom: 16px;
 }
 .shell main h2 {
@@ -752,49 +714,44 @@ dialog[role='alertdialog']::backdrop {
 }
 dialog.dialog,
 dialog[role='alertdialog'] {
-  border-radius: 12px;
-  box-shadow: 0 8px 32px #11182724;
+  border-radius: 10px;
+
   border-color: var(--edge);
 }
-.shell dialog::backdrop {
-  background: #101d4259;
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+dialog,
+[role='menu'],
+.console-notices > [role='status'] {
+  box-shadow: var(--popup);
+}
+dialog {
+  color: var(--ink);
+}
+dialog::backdrop {
+  background: var(--overlay);
   backdrop-filter: none;
 }
 dialog.dialog > .row:first-child {
-  border-bottom: 1px solid var(--edge);
+  border-bottom: 1px solid var(--rail);
   padding-bottom: 14px;
 }
 .shell main .overview-summary {
   position: relative;
   isolation: isolate;
-  background: #1556b5;
-  border-radius: 12px;
-  color: white;
+  background: var(--card);
+  border-radius: 10px;
+  color: var(--ink);
   overflow: hidden;
   margin-bottom: 14px;
   box-shadow: none;
 }
-.shell main .overview-summary :is(small, strong, svg) {
-  color: white;
-}
-.shell main .overview-brand span {
-  background: #10245545;
-  color: white;
-  border: 1px solid #ffffff33;
-  border-radius: 30px;
+.overview-summary .stats small {
+  color: var(--dim);
 }
 .shell main .overview-summary .stats button {
-  padding: 4px 12px;
-  border-radius: 0;
-  border-left: 1px solid #ffffff38;
-  color: white;
-}
-.shell main .overview-summary .stats button:first-child {
-  border: none;
-  padding-left: 0;
-}
-.shell main .overview-summary .stats button:nth-child(2) strong {
-  color: #ffdb86;
+  border-radius: 7px;
 }
 .shell main .overview-summary .stats strong {
   font-size: 29px;
@@ -823,12 +780,12 @@ dialog.dialog > .row:first-child {
   transform: rotate(5deg);
 }
 .shell main .trend-tabs {
-  background: var(--paper);
+  background: var(--page);
   padding: 5px;
   border-radius: 8px;
 }
 .shell main .trend-tabs button[aria-pressed='true'] {
-  background: var(--card);
+  background: var(--active);
   box-shadow: none;
 }
 .shell main .quick-actions button {
@@ -887,7 +844,7 @@ dialog.dialog > .row:first-child {
 @media (min-width: 961px) {
   .shell main .overview-summary {
     padding: 22px 28px 20px;
-    border-radius: 19px;
+    border-radius: 10px;
   }
   .shell main .overview-summary :is(.overview-brand, .stats) {
     max-width: 68%;
@@ -897,7 +854,7 @@ dialog.dialog > .row:first-child {
   }
   .shell main .overview-brand small {
     margin-left: 2px;
-    color: #fff;
+    color: var(--dim);
   }
   .shell main:has(> .overview-summary) {
     display: grid;
@@ -925,7 +882,7 @@ dialog.dialog > .row:first-child {
   }
   .shell main .roleApp {
     padding: 19px;
-    background: var(--paper);
+    background: var(--page);
   }
   .shell .dialog.dialog {
     padding: 24px;
@@ -1027,7 +984,7 @@ dialog.dialog > .row:first-child {
     padding-top: 13px;
   }
   .shell .console-bar .up-link {
-    color: white;
+    color: var(--ink);
     font-size: 13px;
   }
 }
@@ -1044,10 +1001,10 @@ dialog.dialog > .row:first-child {
 .shell .console-bar .account svg:first-child {
   width: 30px;
   height: 30px;
-  background: #e8f4ff;
-  color: #1e60ce;
+  background: var(--active);
+  color: var(--accent);
   border-radius: 50%;
-  border: 2px solid #fff;
+  border: 2px solid transparent;
   stroke-width: 1.65;
 }
 .shell .console-bar .account :is(span, svg:last-child) {
@@ -1074,7 +1031,7 @@ dialog.dialog > .row:first-child {
   align-items: center;
   flex: 1;
   min-width: 0;
-  background: var(--rail-bg);
+  background: var(--field);
   border-radius: 7px;
   padding-right: 9px;
 }
@@ -1125,14 +1082,14 @@ dialog .menu-action {
 @media (min-width: 961px) {
   .shell:has(nav[data-state='collapsed']) .console-bar .up-link {
     display: flex;
-    color: white;
+    color: var(--ink);
   }
 
   .shell .editor-footer .editor-actions {
     justify-content: flex-end;
   }
   .shell .editor-footer {
-    border-top: 1px solid var(--edge);
+    border-top: 1px solid var(--rail);
     margin-top: 0;
     padding: 16px 0 0;
   }
@@ -1146,7 +1103,7 @@ dialog .menu-action {
     gap: 4px;
     font-size: 12px;
     padding-left: 9px;
-    border-left: 1px solid #ffffff54;
+    border-left: 1px solid var(--rail);
     margin-right: auto;
   }
   .shell .console-bar:has(.up-link) .bar-status {
@@ -1178,7 +1135,7 @@ dialog .menu-action {
   gap: 8px;
   padding: 0 12px;
   border-radius: 10px;
-  background: var(--paper);
+  background: var(--field);
   margin: 0;
 }
 .drawer-search label:focus-within {
@@ -1192,9 +1149,6 @@ dialog .menu-action {
   flex: 1;
   color: var(--ink);
   outline: none;
-}
-.shell .bar-status i[data-online='false'] {
-  background: #ffb880;
 }
 
 dialog[role='alertdialog'] .capicon {
@@ -1258,9 +1212,17 @@ dialog[role='alertdialog'] .warning-icon {
   flex-wrap: wrap;
 }
 .shell
-  :is(input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea):not(.directory-search input, .drawer-search input, .search-field input) {
-  background-color: var(--card);
-  border-color: var(--control-edge);
+  :is(input:not([type='checkbox'], [type='radio'], [type='file'], [type='range'], [readonly]), select, textarea):not(
+    .directory-search input,
+    .drawer-search input,
+    .search-field input
+  ) {
+  background-color: var(--field);
+  border-color: transparent;
+  &[aria-invalid='true'] {
+    border-color: var(--bad);
+    background-color: var(--err);
+  }
   min-height: max(34px, 1.9em);
 }
 :is(.shell, dialog, .access-page) :is(button, a, summary, input, select, textarea):focus-visible {
@@ -1269,15 +1231,6 @@ dialog[role='alertdialog'] .warning-icon {
 }
 .shell :is(input:not([type='checkbox'], [type='radio']), select, textarea):focus-visible {
   outline-offset: -1px;
-}
-:is(.console-bar, .overview-summary) button:focus-visible,
-.shell .console-bar button:focus-visible,
-.shell .overview-summary button:focus-visible {
-  outline-color: white;
-  box-shadow: none;
-}
-.shell nav .menu:focus-visible {
-  outline-color: white;
 }
 .shell .directory-search:focus-within,
 .drawer-search label:focus-within {

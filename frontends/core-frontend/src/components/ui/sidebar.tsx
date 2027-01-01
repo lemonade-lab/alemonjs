@@ -2,6 +2,7 @@ import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useEffect, useState, useRef } from 'preact/hooks';
 import { Menu, PanelLeftClose, PanelLeftOpen, Search, PanelsTopLeft } from 'lucide-preact';
 import { Button } from './button';
+import { nextIndex } from './collection-navigation';
 import { CommandMenu } from './command';
 import { Sheet } from './sheet';
 
@@ -102,11 +103,19 @@ export function Sidebar({ back, items, current, select, mobileOpen, onMobileChan
         value={query}
         onInput={e => search(e.currentTarget.value)}
         onKeyDown={e => {
+          if (e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return;
+          if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            const entries = (mobile ? drawer : directory).current?.querySelectorAll<HTMLButtonElement>('.links section:not([hidden]) button:not([hidden])');
+            if (entries?.length) {
+              e.preventDefault();
+              entries[e.key === 'ArrowDown' ? 0 : entries.length - 1].focus();
+            }
+          }
           if (e.key === 'Escape' && query) {
             e.preventDefault();
             search('');
           }
-          if (e.key === 'Enter' && term && !e.isComposing) {
+          if (e.key === 'Enter' && term) {
             const match = items.find(matches);
             if (match) {
               search('');
@@ -118,7 +127,27 @@ export function Sidebar({ back, items, current, select, mobileOpen, onMobileChan
     </label>
   );
   const links = (all: boolean) => (
-    <div data-slot='sidebar-content' className='links'>
+    <div
+      data-slot='sidebar-content'
+      className='links'
+      onKeyDown={e => {
+        if (e.isComposing || e.altKey || e.metaKey || e.ctrlKey) return;
+        const entries = Array.from(e.currentTarget.querySelectorAll<HTMLButtonElement>('section:not([hidden]) button:not([hidden])'));
+        const index = entries.indexOf(e.target as HTMLButtonElement);
+        if (index < 0) return;
+        if (e.key === 'Escape' && term) {
+          e.preventDefault();
+          search('');
+          e.currentTarget.closest('dialog,nav')?.querySelector<HTMLInputElement>('input[type=search]')?.focus();
+          return;
+        }
+        if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') return;
+        const next = nextIndex(e.key, index, entries.length);
+        if (next === undefined) return;
+        e.preventDefault();
+        entries[next].focus();
+      }}
+    >
       {groups.map(group => (
         <section key={group} aria-label={group} hidden={!all && !term && !compact && group !== active}>
           {items

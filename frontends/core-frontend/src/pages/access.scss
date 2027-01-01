@@ -83,8 +83,8 @@
 }
 .access-field {
   display: flex;
-  background: transparent;
-  border: 1px solid var(--control-edge);
+  background: var(--field);
+  border: 1px solid transparent;
   border-radius: 10px;
   min-height: 52px;
   align-items: center;
@@ -200,10 +200,6 @@
   }
 }
 
-[data-theme='dark'] .access-page .access-intro {
-  color: var(--ink);
-  background: linear-gradient(145deg, #16243b, #193961);
-}
 .access-field > svg {
   width: 19px;
   height: 19px;
@@ -216,7 +212,7 @@
 }
 .access-form .access-submit {
   background: var(--accent);
-  border-radius: 12px;
+  border-radius: 7px;
   color: var(--on);
   box-shadow: none;
 }
@@ -251,11 +247,11 @@
 .access-page .access-intro {
   isolation: isolate;
   overflow: hidden;
-  background: radial-gradient(ellipse at 41% 69%, #f5fcff, transparent 33%), linear-gradient(144deg, #f0f9ff, #c7e2ff 63%, #82bafa);
-  color: #102951;
+  background: var(--active);
+  color: var(--ink);
 }
 .access-page .access-field input {
-  border-radius: 12px;
+  border-radius: 7px;
 }
 @media (min-width: 901px) {
   .access-page .access-form {
@@ -271,11 +267,9 @@
   }
 }
 .access-page .access-intro :is(p, small) {
-  color: #354e71;
+  color: var(--link);
 }
-[data-theme='dark'] .access-page .access-intro :is(p, small) {
-  color: #cbddf8;
-}
+
 .access-page .access-field > input {
   min-height: 1.8em;
 }

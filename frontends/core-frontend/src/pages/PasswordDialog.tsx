@@ -78,8 +78,8 @@ export default function PasswordDialog({ session, close, changed }: { session: S
           <Button type='button' variant='ghost' disabled={busy} onClick={guard(close)}>
             取消
           </Button>
-          <Button type='submit' variant='default' disabled={busy}>
-            {busy ? '保存中…' : '保存密码并退出'}
+          <Button type='submit' variant='default' loading={busy} loadingLabel='保存中…'>
+            保存密码并退出
           </Button>
         </div>
       </form>

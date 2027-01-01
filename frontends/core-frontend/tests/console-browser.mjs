@@ -167,6 +167,31 @@ async function verify(page, secret) {
   for (const selector of ['.quick-actions button', '.trend-tabs button[aria-pressed=false]', '.rail button[aria-pressed=false]']) {
     check((await hovered(page.locator(selector).first()))[0] === afterHover[0], 'inconsistent hover ' + selector);
   }
+  const initialTheme = await page.locator('html').getAttribute('data-theme');
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate(t => (document.documentElement.dataset.theme = t), theme);
+    const background = await hovered(otherRow);
+    const selected = await hovered(currentRow);
+    const colors = await page.evaluate(() => {
+      const probe = document.createElement('span');
+      document.body.append(probe);
+      const result = ['--row-hover', '--row-current', '--raised'].map(token => {
+        probe.style.backgroundColor = 'var(' + token + ')';
+        return getComputedStyle(probe).backgroundColor;
+      });
+      probe.remove();
+      return result;
+    });
+    check(background[0] === colors[0] && selected[0] === colors[1] && selected[0] !== background[0], theme + ' navigation feedback');
+    check((await page.locator('.console-bar').evaluate(surface))[0] === colors[2], theme + ' account bar');
+  }
+  await page.evaluate(t => (document.documentElement.dataset.theme = t), initialTheme);
+  const navSearch = sidebar.getByLabel('筛选导航');
+  await navSearch.fill('性能监控');
+  await navSearch.press('ArrowDown');
+  check(await otherRow.evaluate(el => el === document.activeElement), 'filtered navigation did not focus the result');
+  await page.keyboard.press('Escape');
+  check(await navSearch.evaluate(el => !el.value && el === document.activeElement), 'escape did not restore navigation search');
   await sidebar.getByLabel('筛选导航').fill('无此功能');
   await text('没有匹配的页面').waitFor();
   await sidebar.getByLabel('筛选导航').press('Escape');
@@ -184,6 +209,11 @@ async function verify(page, secret) {
   check(await mobileFilter.evaluate(el => el.getBoundingClientRect().top >= 0), 'drawer search scrolled out');
   await mobileFilter.fill('消息调试');
   check((await drawer.locator('.links button:visible').count()) === 1, 'mobile navigation filter');
+  await mobileFilter.press('ArrowUp');
+  check((await drawer.locator('.links button:focus').count()) === 1, 'drawer keyboard navigation');
+  await page.keyboard.press('Escape');
+  check(await mobileFilter.evaluate(el => !el.value && el === document.activeElement), 'drawer search lost focus');
+  await mobileFilter.fill('消息调试');
   await mobileFilter.press('Escape');
   await text('应用管理', drawer).waitFor();
   await page.keyboard.press('Escape');
@@ -196,11 +226,21 @@ async function verify(page, secret) {
   check(!(await page.locator('main > header').count()), 'duplicate page header');
   await page.getByRole('button', { name: '搜索页面', exact: true }).click();
   const quickSearch = page.getByRole('combobox', { name: '搜索页面' });
+  check(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY === 'hidden'), 'search dialog did not lock the page');
+  const dialogSurface = () =>
+    page.locator('dialog[open]').evaluate(el => {
+      const backdrop = getComputedStyle(el, '::backdrop');
+      return [backdrop.backgroundColor, backdrop.backdropFilter, getComputedStyle(el).boxShadow, getComputedStyle(document.documentElement).overflowY].join(
+        '|'
+      );
+    });
+  const initialSurface = await dialogSurface();
   await quickSearch.fill('离线测试消息');
   await page.getByRole('option').filter({ hasText: '消息调试' }).waitFor();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: '账户与安全' }).click();
   await text('刷新当前页面').click();
+  check(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY !== 'hidden'), 'scroll lock left after dismissal');
   const notices = page.getByRole('region', { name: '控制台通知' });
   await text('已同步运行状态', notices).waitFor();
   await notices.getByRole('button', { name: '关闭通知' }).click();
@@ -284,7 +324,8 @@ async function verify(page, secret) {
   check((await port.inputValue()) === '34123', 'cross-page settings draft lost');
   await port.focus();
   await page.keyboard.press('Control+k');
-  await page.getByRole('combobox', { name: '搜索页面' }).press('Escape');
+  check((await dialogSurface()) === initialSurface, 'lazy page styles changed command dialog');
+  await quickSearch.press('Escape');
   check(await port.evaluate(el => el === document.activeElement), 'command menu did not restore focus');
   await page.keyboard.press('Control+k');
   const box = page.getByRole('combobox', { name: '搜索页面' });
@@ -353,6 +394,8 @@ async function verify(page, secret) {
   await page.locator('svg[aria-label^="常驻内存趋势"]').waitFor();
   await text('查看性能').click();
   await text('独立重连').click();
+  await alert.waitFor();
+  check(await alert.getByRole('button', { name: '取消' }).evaluate(el => el === document.activeElement), 'destructive confirmation did not focus cancel');
   await answer('确认重连');
   await text('a · 连接已恢复').waitFor({ timeout: 10000 });
   await page.getByText(/待收发验证.*心跳已确认/).waitFor();

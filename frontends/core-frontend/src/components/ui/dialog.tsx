@@ -32,7 +32,7 @@ export function DialogContent({ title, close, children, locked = false }: { lock
   const Icon = title === '账户与安全' ? CircleUser : title.includes('推送') ? Bell : title.includes('密码') ? KeyRound : Settings;
   return (
     <DialogSurface
-      className='dialog border border-solid border-border rounded-xl bg-card text-card-foreground shadow-lg'
+      className='dialog border border-solid border-border rounded-xl bg-card text-card-foreground'
       aria-label={title}
       onClick={event => {
         if (!locked && title === '账户与安全' && event.target === event.currentTarget) {

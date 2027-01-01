@@ -12,9 +12,9 @@ const buttonVariants = cva(
       variant: {
         default: 'action-primary bg-primary text-primary-foreground',
         destructive: 'action-danger bg-destructive text-destructive-foreground',
-        outline: 'action-plain border border-solid border-input bg-card',
-        secondary: 'action-plain bg-secondary text-secondary-foreground',
-        selected: 'border border-solid border-transparent bg-card text-primary font-semibold',
+        outline: 'action-plain bg-muted',
+        secondary: 'action-plain bg-muted',
+        selected: 'bg-accent text-primary font-semibold',
         ghost: 'action-plain bg-transparent',
         link: 'action-link bg-transparent text-primary underline-offset-4'
       },
@@ -32,11 +32,28 @@ const buttonVariants = cva(
   }
 );
 
-export interface ButtonProps extends ComponentProps<'button'>, VariantProps<typeof buttonVariants> {}
+export interface ButtonProps extends ComponentProps<'button'>, VariantProps<typeof buttonVariants> {
+  loading?: boolean;
+  loadingLabel?: string;
+}
 
-const Button = forwardRef<HTMLButtonElement, ButtonProps>(({ className, variant, size, type = 'button', ...props }, ref) => {
-  return <button type={type} data-slot='button' className={cn(buttonVariants({ variant, size, className }))} ref={ref} {...props} />;
-});
+const Button = forwardRef<HTMLButtonElement, ButtonProps>(
+  ({ className, variant, size, type = 'button', loading, loadingLabel = '处理中…', children, disabled, ...props }, ref) => {
+    return (
+      <button
+        type={type}
+        data-slot='button'
+        className={cn(buttonVariants({ variant: variant ?? (size === 'icon' ? 'ghost' : 'outline'), size, className }))}
+        ref={ref}
+        aria-busy={loading || undefined}
+        disabled={disabled || loading}
+        {...props}
+      >
+        {loading ? loadingLabel : children}
+      </button>
+    );
+  }
+);
 Button.displayName = 'Button';
 
 export { Button, buttonVariants };

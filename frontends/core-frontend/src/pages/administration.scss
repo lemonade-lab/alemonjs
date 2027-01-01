@@ -66,6 +66,8 @@
     width: 32px;
   }
   input {
+    background: var(--field);
+    border: 1px solid transparent;
     padding-left: 34px;
     width: 100%;
     &::-webkit-search-cancel-button {
@@ -199,15 +201,11 @@
     }
   }
 }
-body:has(dialog[open]) {
-  overflow: hidden;
+.responsive-table :is(thead, tbody tr:nth-child(even)) {
+  background: var(--section);
 }
-dialog {
-  color: inherit;
-}
-dialog::backdrop {
-  background: #16131066;
-  backdrop-filter: blur(3px);
+.responsive-table th[aria-sort]:not([aria-sort='none']) button {
+  color: var(--link);
 }
 .app-symbol {
   display: grid;

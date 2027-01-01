@@ -238,7 +238,13 @@ export default function Roles() {
               <small aria-live='polite'>
                 已授权 {draft.access.length} 个应用 · {draft.access.reduce((n, x) => n + x.actions.length, 0)} 项操作
               </small>
-              <Button variant='default' disabled={busy || !draft.name.trim()} onClick={() => save('role', { ...draft, name: draft.name.trim() })}>
+              <Button
+                variant='default'
+                loading={busy}
+                loadingLabel='保存中…'
+                disabled={!draft.name.trim()}
+                onClick={() => save('role', { ...draft, name: draft.name.trim() })}
+              >
                 保存角色
               </Button>
             </EditorActions>
@@ -291,7 +297,9 @@ export default function Roles() {
               </small>
               <Button
                 variant='default'
-                disabled={busy || !person.name.trim() || ((!person.id || !!password) && password.trim().length < 8)}
+                loading={busy}
+                loadingLabel='保存中…'
+                disabled={!person.name.trim() || ((!person.id || !!password) && password.trim().length < 8)}
                 onClick={() => save('account', { ...person, name: person.name.trim() })}
               >
                 保存成员

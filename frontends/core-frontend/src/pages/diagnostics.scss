@@ -94,14 +94,14 @@
 .shell main .debug-chat {
   border: 1px solid var(--edge);
   padding: 20px;
-  background: var(--paper);
+  background: var(--page);
   min-height: 160px;
 }
 .shell main .debug-chat > div {
   padding: 10px 15px;
   border-radius: 14px 14px 3px 14px;
-  background: #2168ed;
-  color: white;
+  background: var(--accent);
+  color: var(--on);
   max-width: 85%;
   width: fit-content;
   margin-left: auto;

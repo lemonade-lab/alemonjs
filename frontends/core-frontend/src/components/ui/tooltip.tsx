@@ -42,11 +42,7 @@ export function TooltipButton({
         {children}
       </Button>
       {open && (
-        <span
-          id={id}
-          role='tooltip'
-          className='absolute right-0 top-full z-50 w-max rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground shadow-md'
-        >
+        <span id={id} role='tooltip' className='absolute right-0 top-full z-50 w-max rounded-md bg-primary px-3 py-1.5 text-xs text-primary-foreground'>
           {label}
         </span>
       )}

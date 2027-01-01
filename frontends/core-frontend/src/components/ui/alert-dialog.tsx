@@ -20,7 +20,7 @@ function AlertDialog({ options, finish }: { options: Options; finish: (accepted:
       role='alertdialog'
       aria-labelledby='confirm-title'
       aria-describedby='confirm-description'
-      className='w-full max-w-md rounded-xl border border-solid border-border bg-card p-6 text-card-foreground shadow-lg'
+      className='w-full max-w-md rounded-xl border border-solid border-border bg-card p-6 text-card-foreground'
       close={() => finish(false)}
     >
       <div className='flex items-center gap-2'>
@@ -34,7 +34,7 @@ function AlertDialog({ options, finish }: { options: Options; finish: (accepted:
       </p>
       <div className='mt-6 flex flex-wrap justify-end gap-2'>
         {options.action && (
-          <Button variant='ghost' onClick={() => finish(false)}>
+          <Button autoFocus variant='ghost' onClick={() => finish(false)}>
             取消
           </Button>
         )}

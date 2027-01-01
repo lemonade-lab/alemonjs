@@ -1,7 +1,8 @@
 // Only interactive targets get a surface. Keep the same geometry for every state.
-@mixin feedback($state, $fill, $tint) {
+@mixin feedback($state, $fill) {
   :is(.action-plain, [role='menuitem'], [role='tab'], summary, .trend-tabs button, .app-filters button):not(
       :disabled,
+      .action-danger,
       [aria-disabled='true'],
       [aria-current],
       [aria-selected='true'],
@@ -12,12 +13,12 @@
   .shell .console-bar button:enabled:#{$state},
   .shell nav .menu:enabled:#{$state},
   .overview-summary .stats button:enabled:#{$state} {
-    background-color: $tint;
+    background-color: $fill;
   }
   .access-page .action-primary:enabled:#{$state},
   .action-primary:enabled:#{$state},
   a.action-primary:#{$state} {
-    background-color: color-mix(in srgb, var(--accent) 90%, var(--ink));
+    background-color: var(--primary-hover);
   }
   .action-danger:enabled:#{$state} {
     background-color: color-mix(in srgb, var(--err) 90%, var(--bad));
@@ -28,6 +29,34 @@
 }
 
 @media (hover: hover) {
-  @include feedback(hover, var(--row-hover), #00173533);
+  @include feedback(hover, var(--row-hover));
 }
-@include feedback(active, var(--row-down), #00173555);
+@include feedback(active, var(--row-down));
+
+[role='menuitem'].action-danger:enabled:is(:hover, :focus-visible, :active) {
+  background: var(--err);
+  color: var(--bad);
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .shell main :is(button.h-8, .app-filters button),
+  button[role='menuitem'] {
+    min-height: 40px;
+  }
+}
+
+@media (forced-colors: active) {
+  :root {
+    --edge: CanvasText;
+    --accent: Highlight;
+  }
+  :is(button[aria-current='page'], button[aria-pressed='true'], [role='option'][aria-selected='true']) {
+    outline: 1px solid Highlight;
+    outline-offset: -2px;
+  }
+  .shell input[type='checkbox'] {
+    appearance: auto !important;
+  }
+  .shell input[type='checkbox']::before {
+    display: none !important;
+  }
+}

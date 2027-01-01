@@ -1,26 +1,25 @@
 .app-filters {
   display: flex;
-  gap: 14px;
+  gap: 4px;
   flex-wrap: wrap;
   margin: 16px 0;
-  border-bottom: 1px solid var(--rail);
+
   button {
     border: none;
     background: none;
-    padding: 6px 0;
+    padding: 6px 10px;
     color: var(--dim);
     cursor: pointer;
     font-size: 13px;
   }
   button[aria-pressed='true'] {
-    color: var(--accent);
-    border-radius: 0;
-    box-shadow: inset 0 -2px currentColor;
+    background: var(--active);
+    color: var(--link);
   }
 }
 .failure-info {
-  background: #1e2d46;
-  color: #edf5ff;
+  background: var(--err);
+  color: var(--bad);
   border-radius: 7px;
   padding: 14px;
   white-space: pre-wrap;
@@ -62,7 +61,7 @@
   min-height: 44px;
   white-space: normal;
   overflow-wrap: anywhere;
-  border-bottom: 1px solid var(--rail);
+
   border-radius: 0;
   text-align: left;
 }

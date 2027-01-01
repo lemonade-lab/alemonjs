@@ -19,7 +19,7 @@ export function Toast({ notice, dismiss }: { notice: Notice; dismiss: (id: numbe
       onMouseLeave={() => hover(false)}
       onFocusIn={() => focus(true)}
       onFocusOut={() => focus(false)}
-      className='pointer-events-auto flex items-center gap-2 rounded-lg border border-solid border-border bg-card p-2 pl-4 text-sm text-card-foreground shadow-lg'
+      className='pointer-events-auto flex items-center gap-2 rounded-lg border border-solid border-border bg-card p-2 pl-4 text-sm text-card-foreground'
     >
       <Check size={16} aria-hidden='true' className='shrink-0 text-[var(--good)]' />
       <span className='flex-1'>{notice.message}</span>

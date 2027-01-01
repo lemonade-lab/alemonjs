@@ -21,11 +21,7 @@ export default function CommandDialog({ items, close, select }: { items: Page[];
     select(item.id);
   }
   return (
-    <DialogSurface
-      className='w-full max-w-lg overflow-hidden rounded-xl border border-solid border-border bg-card p-2 shadow-lg'
-      aria-label='搜索页面'
-      close={close}
-    >
+    <DialogSurface className='w-full max-w-lg overflow-hidden rounded-xl border border-solid border-border bg-card p-2' aria-label='搜索页面' close={close}>
       <div className='flex items-center gap-2 px-2'>
         <Search size={18} className='shrink-0 text-muted-foreground' aria-hidden='true' />
         <input
@@ -70,7 +66,7 @@ export default function CommandDialog({ items, close, select }: { items: Page[];
             role='option'
             aria-selected={i === selected}
             id={id + '-' + item.id}
-            className='flex cursor-pointer select-none items-center gap-3 rounded-md px-3 py-2.5 text-sm aria-selected:bg-[var(--row-hover)]'
+            className='flex cursor-pointer select-none items-center gap-3 rounded-md px-3 py-2.5 text-sm aria-selected:bg-accent aria-selected:text-primary'
             onMouseMove={() => move(i)}
             onClick={() => choose(item)}
           >

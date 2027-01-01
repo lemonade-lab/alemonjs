@@ -6,11 +6,6 @@
 #rule-editor .op-fields {
   margin-bottom: 16px;
 }
-#rule-editor > button:first-of-type {
-  background: var(--accent);
-  color: var(--on);
-  margin-right: 10px;
-}
 .shell .ops-center #rule-editor {
   background: none;
   padding: 0;
@@ -43,6 +38,21 @@
 .rule-transfer input[type='file'] {
   max-width: 100%;
   min-width: 0;
+}
+.rule-transfer input::file-selector-button {
+  font: inherit;
+  color: var(--link);
+  background: var(--card);
+  padding: 8px 12px;
+  margin-right: 8px;
+  border: 0;
+  border-radius: 7px;
+  cursor: pointer;
+}
+@media (hover: hover) {
+  .rule-transfer input:enabled::file-selector-button:hover {
+    background: var(--row-hover);
+  }
 }
 .rule-transfer .op-block {
   margin-top: 12px;

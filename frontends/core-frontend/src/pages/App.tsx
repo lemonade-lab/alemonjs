@@ -496,7 +496,7 @@ function ConsoleApp() {
                     <div className='overview-brand'>
                       <img width='32' src='./assets/lemon.svg' alt='' />
                       ALemonJS
-                      <Badge variant={online ? 'secondary' : 'destructive'}>{online ? '运行中' : '离线'}</Badge>
+                      <Badge variant={online ? 'success' : 'destructive'}>{online ? '运行中' : '离线'}</Badge>
                       <small>v{import.meta.env.FRAMEWORK_VERSION}</small>
                     </div>
                     <div className='stats'>
