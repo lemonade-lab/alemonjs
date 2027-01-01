@@ -125,3 +125,33 @@ export async function reconnectAccount(Platform: string, BotId: string) {
   reportAccount(key, { state: 'connecting' });
   remember(Platform, BotId, 'connecting');
 }
+
+// Only publish account identity and timing. Never expose events, message
+// content, routing keys or adapter credentials through the local status API.
+export function workbenchAccounts() {
+  return [...bots].map(([key, bot]) => {
+    const health = accountHealth(key);
+
+    return {
+      platform: bot.Platform.slice(0, 64),
+      botId: bot.BotId.slice(0, 128),
+      state: bot.state,
+      received: health?.received,
+      sent: health?.sent,
+      failure: health?.failure
+    };
+  });
+}
+
+let lastProbe = 0;
+
+export async function workbenchHealth() {
+  // Coalesce requests from multiple windows. A slow adapter must never
+  // block application control or the message processing loop.
+  if (process.env.login && Date.now() - lastProbe > 4500) {
+    lastProbe = Date.now();
+    await Promise.race([discoverAccounts(), new Promise(resolve => setTimeout(resolve, 900).unref())]);
+  }
+
+  return { configured: !!process.env.login, accounts: workbenchAccounts() };
+}

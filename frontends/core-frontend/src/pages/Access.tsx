@@ -6,7 +6,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { admin, type State } from '@/api/console';
 import './access.scss';
 
-export type Session = { token: string; method: 'code' | 'password' | 'member'; remainingMs: number };
+export type Session = { token: string; method: 'workbench' | 'code' | 'password' | 'member'; remainingMs: number };
 
 export async function memberState(token: string): Promise<State> {
   const { runtime } = await admin<Pick<State, 'runtime'>>(token, 'auth-session', '', {});
@@ -17,6 +17,7 @@ function loadSession(session: Session) {
 }
 export function Login({ restore, message, enter }: { restore: boolean; message: string; enter: (session: Session, state: State) => void }) {
   const [reveal, showPassword] = useState(false);
+  const [workbench, allowWorkbench] = useState(false);
   const [member, setMember] = useState(false);
   const [name, setName] = useState('');
   const [hasPassword, configured] = useState<boolean>();
@@ -30,7 +31,7 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
   useEffect(() => {
     let active = true;
     fail('');
-    const options = () => admin<{ hasPassword: boolean }>('', 'auth-options', '', {});
+    const options = () => admin<{ hasPassword: boolean; workbench?: boolean }>('', 'auth-options', '', {});
     const initial = restore ? admin<Session>('', 'auth-restore', '', {}).catch(options) : options();
     initial
       .then(async result => {
@@ -42,6 +43,7 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
         if (!active) return;
         switchMode(!result.hasPassword);
         configured(result.hasPassword);
+        allowWorkbench(!!result.workbench);
       })
       .catch(() => {
         if (active) fail('连接失败，请重试');
@@ -55,7 +57,7 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
     const timer = setTimeout(() => countdown(seconds - 1), 1000);
     return () => clearTimeout(timer);
   }, [seconds]);
-  async function submit(requestCode = false) {
+  async function submit(requestCode = false, authorize = false) {
     pending(true);
     fail('');
     try {
@@ -70,7 +72,7 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
         '',
         'auth-login',
         '',
-        member ? { method: 'member', name, value } : codeMode ? { method: 'code', id, value } : { method: 'password', value }
+        authorize ? { method: 'workbench' } : member ? { method: 'member', name, value } : codeMode ? { method: 'code', id, value } : { method: 'password', value }
       );
       try {
         enter(result, await loadSession(result));
@@ -179,6 +181,11 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
               <Button variant='default' className='access-submit' type='submit' disabled={busy || (codeMode && !id)}>
                 {busy ? '处理中…' : '登录'} <ArrowRight aria-hidden='true' />
               </Button>
+              {workbench && !member && (
+                <Button type='button' variant='outline' disabled={busy} onClick={() => void submit(false, true)}>
+                  使用 AlemonX 管理员身份登录
+                </Button>
+              )}
               <div className='access-modes'>
                 <Button
                   type='button'

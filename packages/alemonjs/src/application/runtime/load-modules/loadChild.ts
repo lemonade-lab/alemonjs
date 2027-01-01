@@ -39,6 +39,12 @@ initRequire.resolve = () => '';
 const require = module?.createRequire?.(import.meta.url) ?? initRequire;
 
 export const resolvePackageDir = (appName: string) => {
+  if (process.env.ALEMON_RUNTIME_KIND === 'sandbox' && process.env.ALEMON_TEST_PROJECT && !appName.includes('..')) {
+    for (const base of ['packages', 'node_modules']) {
+      const dir = join(process.env.ALEMON_TEST_PROJECT, base, appName);
+      if (existsSync(join(dir, 'package.json'))) return dir;
+    }
+  }
   const managed = managedDir(appName);
 
   if (managed) {

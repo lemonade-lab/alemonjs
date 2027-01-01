@@ -2,7 +2,6 @@ import { markPhase } from './health.js';
 import { releaseResources } from './resources.js';
 import { startOperations, stopOperations } from './console/operations.js';
 import { exclusiveOperations } from './console/api.js';
-import { answerConsoleCheck } from './console/auth.js';
 import { disposeMediaEvents } from '../../common/media-event.js';
 import { mediaStorage } from '../media-storage.js';
 import '../define-children.js';
@@ -17,7 +16,7 @@ import './event-group.js';
 import { cbpClient } from './cbp/index.js';
 import { loadModels } from './load-modules/load.js';
 import { defaultPort } from '../../common/variable.js';
-import { createServer } from './http-server.js';
+import { startRuntimeControl } from './runtime-control.js';
 import { listRuntimeApps, disposeAllRuntimeApps } from './store.js';
 import { drainTasks, scheduleCancelByApp, unregisterAppDir } from './schedule-store.js';
 import { dispatchDisposeAllApps } from './lifecycle-callbacks.js';
@@ -34,7 +33,7 @@ export const disposeClientRuntime = async () => {
   }
   runtimeDisposed = true;
   markPhase('stopping');
-  process.off('message', answerConsoleCheck);
+  closeControl?.();
   stopOperations();
   await Promise.all(listRuntimeApps().map(app => drainTasks(app.name)));
   await dispatchDisposeAllApps();
@@ -49,25 +48,7 @@ export const disposeClientRuntime = async () => {
   });
 };
 
-const mainServer = () => {
-  const port = process.env.serverPort;
-
-  if (!port) {
-    return;
-  }
-  if (process.send) {
-    process.on('message', answerConsoleCheck);
-  }
-  createServer(port, actualPort => {
-    process.env._serverPort = String(actualPort);
-    if (typeof process.send === 'function') {
-      process.send({ type: 'server_ready', port: actualPort, protocolVersion: 'v2' });
-    }
-    const httpURL = `http://127.0.0.1:${actualPort}`;
-
-    logger.info(`应用服务器: ${httpURL}`);
-  });
-};
+let closeControl: () => void;
 
 const main = (): Promise<void> => {
   return new Promise(resolve => {
@@ -99,7 +80,7 @@ export const startClientRuntime = async () => {
     return;
   }
   mediaStorage(true);
-  mainServer();
+  closeControl = startRuntimeControl();
   await loadModels();
   if (!runtimeDisposed) {
     startOperations(exclusiveOperations);

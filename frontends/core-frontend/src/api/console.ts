@@ -35,7 +35,9 @@ export async function admin<T = State>(token: string, path = 'state', revision =
   const res = await fetch(resolveAPIUrl(base + path), {
     method: body === undefined ? 'GET' : 'POST',
     keepalive: path === 'auth-logout',
-    headers: { Authorization: 'Bearer ' + token, 'X-Console-Revision': revision, 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
+    headers: {
+      ...(path === 'auth-login' && (body as { method?: string })?.method === 'workbench' ? { 'X-ALX-Authorize': '1' } : {}),
+      Authorization: 'Bearer ' + token, 'X-Console-Revision': revision, 'Content-Type': file ? 'application/octet-stream' : 'application/json' },
     body: file ? body : JSON.stringify(body),
     signal: AbortSignal.timeout(['manage', 'ops-write', 'ops-read'].includes(path) ? 900000 : 45000)
   });

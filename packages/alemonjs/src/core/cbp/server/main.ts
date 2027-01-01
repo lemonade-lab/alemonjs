@@ -470,7 +470,12 @@ export const cbpServer = (port: number, listeningListener?: (port: number) => vo
           allowMethods: ['GET', 'POST', 'PUT', 'DELETE'] // 允许的 HTTP 方法
         })
       );
-      const server = app.listen(currentPort, () => listeningListener?.(currentPort));
+      const sandbox = process.env.ALEMON_RUNTIME_KIND === 'sandbox';
+      const ready = () => {
+        const address = server.address();
+        if (address && typeof address !== 'string') listeningListener?.(address.port);
+      };
+      const server = sandbox ? app.listen(0, '127.0.0.1', ready) : app.listen(currentPort, ready);
 
       // 创建 WebSocketServer 并监听同一个端口
       global.chatbotServer = new WebSocketServer({ server });
@@ -479,7 +484,7 @@ export const cbpServer = (port: number, listeningListener?: (port: number) => vo
       global.chatbotServer.on('connection', (ws, request) => {
         // 测试平台的连接
         if (request.url === '/testone') {
-          if (!global.__sandbox) {
+          if (!global.__sandbox || (sandbox && request.headers['x-alx-sandbox'] !== process.env.ALEMON_SANDBOX_ID)) {
             ws.close(4000, 'Sandbox mode required');
 
             return;

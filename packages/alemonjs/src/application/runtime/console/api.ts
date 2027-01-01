@@ -317,9 +317,14 @@ export async function consoleApi(ctx: Context) {
       }
       const logout = action === 'auth-logout' && secret && appsSession(header).resume === secret;
       if (action === 'auth-login' && (origin || site)) check(sameOrigin, '仅允许同源登录', 403);
-      const result = action === 'auth-restore'
-        ? restoreSession(secret || '', scope)
-        : await authenticate(action, header, input, { secret, scope, browser: !!(origin || site) });
+      const result =
+        action === 'auth-restore'
+          ? restoreSession(secret || '', scope)
+          : await authenticate(action, header, input, {
+              secret, scope, browser: !!(origin || site),
+              workbench: sameOrigin && ctx.get('X-ALX-Workbench') === '1',
+              ticket: sameOrigin ? ctx.get('X-ALX-Ticket') : ''
+            });
       // TLS can terminate at the browser proxy, before Koa sees the request.
       const secure = ctx.secure || (sameOrigin && origin.startsWith('https://'));
       // Only a successful login can mint cookies. Polling and recovery must

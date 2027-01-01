@@ -10,7 +10,7 @@ const key = () => randomBytes(32).toString('base64url');
 // A browser secret is neither a Bearer nor an application credential.
 const resumeKey = randomBytes(32);
 const browserToken = (secret: string) => createHmac('sha256', resumeKey).update(secret).digest('base64url');
-type Method = 'code' | 'password' | 'member';
+type Method = 'workbench' | 'code' | 'password' | 'member';
 type Member = { id: string; role: string; name: string; access: { app: string; actions: string[] }[] };
 type Grant = { active: () => boolean; parent: string; app: string; actions: string[] };
 type Session = { member?: Member; grant?: Grant; method: Method; expires: number; appsKey: string; resume?: string; scope?: string; browser?: boolean };
@@ -160,7 +160,18 @@ export function memberWebAccess(digest: string, app: string) {
   const member = byDigest(digest)?.member;
   return member?.access.some(x => x.app === app) && catalog().some(a => a.name === app && a.web);
 }
-type LoginContext = { scope?: string; browser?: boolean; secret?: string };
+const workbenchTickets = new Map<string, { scope: string; until: number }>();
+
+// Tickets stay between the local control socket and the workbench proxy.
+export function grantWorkbenchLogin(scope: string) {
+  check(typeof scope === 'string' && /^[a-f0-9]{64}$/.test(scope), '工作台会话无效', 403);
+  const ticket = key();
+  while (workbenchTickets.size >= 32) workbenchTickets.delete(workbenchTickets.keys().next().value);
+  workbenchTickets.set(hash(ticket), { scope, until: Date.now() + 10000 });
+  return ticket;
+}
+
+type LoginContext = { workbench?: boolean; ticket?: string; scope?: string; browser?: boolean; secret?: string };
 function issue(method: Method, context: LoginContext, member?: Member) {
   if (context.secret) {
     const old = hash('Bearer ' + browserToken(context.secret));
@@ -169,7 +180,7 @@ function issue(method: Method, context: LoginContext, member?: Member) {
   }
   const resume = key();
   const token = browserToken(resume);
-  const expires = Date.now() + (method === 'code' ? 30 : 720) * minute;
+  const expires = Date.now() + (method === 'code' || method === 'workbench' ? 30 : 720) * minute;
   while (sessions.size >= 32) sessions.delete(sessions.keys().next().value);
   sessions.set(hash('Bearer ' + token), { member, method, expires, resume, appsKey: key(), scope: context.scope, browser: context.browser });
   return { token, method, expires, remainingMs: expires - Date.now() };
@@ -201,7 +212,14 @@ export async function authenticate(action: string, header: string, input: Record
   for (const id of sessions.keys()) if (!byDigest(id)) sessions.delete(id);
   check(input && typeof input === 'object' && !Array.isArray(input), '需要 JSON 对象');
   const file = join(home(), 'password.json');
-  if (action === 'auth-options') return { hasPassword: existsSync(file) };
+  if (action === 'auth-options') return { hasPassword: existsSync(file), ...(context.workbench ? { workbench: true } : {}) };
+  if (action === 'auth-login' && input.method === 'workbench') {
+    const digest = hash(context.ticket || '');
+    const grant = workbenchTickets.get(digest);
+    workbenchTickets.delete(digest);
+    check(context.browser && grant && grant.until > now && grant.scope === context.scope, '工作台授权已失效，请重新授权', 403);
+    return issue('workbench', context);
+  }
   if (action === 'auth-roles') {
     requireAdmin(header);
     if (!input.op) return roleView();
@@ -305,6 +323,7 @@ export async function authenticate(action: string, header: string, input: Record
   if (action === 'auth-password') {
     requireAdmin(header);
     check(session, '请重新登录管理面板', 401);
+    check(session.method !== 'workbench', '修改密码请使用控制台原有登录方式', 403);
     check(typeof password === 'string' && password.trim().length >= 8 && password.length <= 32, '固定密码需为 8–32 个字符');
   } else {
     check(action === 'auth-login' && method === 'password', '不支持的认证操作');

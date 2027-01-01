@@ -652,7 +652,7 @@ function ConsoleApp() {
                 <RefreshCw className={busy ? 'motion-safe:animate-spin' : ''} aria-hidden='true' />
                 <span>刷新当前页面</span>
               </Button>
-              {!member && (
+              {!member && session.method !== 'workbench' && (
                 <Button
                   className='menu-action'
                   variant='ghost'

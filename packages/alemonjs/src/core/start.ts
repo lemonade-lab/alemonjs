@@ -68,6 +68,8 @@ const startClient = (options: StartOptions, port?: number) => {
   startModuleAdapter();
 };
 
+let sandboxStarted = false;
+
 /**
  * 启动 alemonjs
  */
@@ -76,6 +78,14 @@ export const start = (options: StartOptions | string = {}) => {
     options = { input: options };
   }
 
+  const sandbox = process.env.ALEMON_RUNTIME_KIND === 'sandbox';
+  if (sandbox) {
+    // An imported project entry may call start() again. It must never start
+    // another adapter or supervisor inside the test client.
+    if (process.env.__ALEMON_IPC === '1' || sandboxStarted) return;
+    sandboxStarted = true;
+    options = { ...options, port: 0, serverPort: 0, autoPort: false, platform: '', login: '', url: '' };
+  }
   global.__options = { ...options };
 
   const port = createOptionsByKey(options, 'port', '');
@@ -107,7 +117,7 @@ export const start = (options: StartOptions | string = {}) => {
   global.__options._port = port ? Number(port) : undefined;
   global.__options._serverPort = serverPort ? Number(serverPort) : undefined;
 
-  if (port) {
+  if (port || sandbox) {
     const autoPortEnabled = autoPort === true || autoPort === 'true' || autoPort === 1 || autoPort === '1';
 
     cbpServer(
