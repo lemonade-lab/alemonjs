@@ -36,7 +36,9 @@ type DirectoryCheck = { parent: string; real: string; paths: string[]; mixed?: b
 type PinnedFile = FileRevision & { direct?: boolean };
 
 function directoryChecks(files: Map<string, PinnedFile>) {
-  if (files.size < 2 || process.platform === 'win32') { return; }
+  if (files.size < 2 || process.platform === 'win32') {
+    return;
+  }
   const groups: DirectoryCheck[] = [];
   let byParent: Map<string, DirectoryCheck> | undefined;
 
@@ -54,7 +56,9 @@ function directoryChecks(files: Map<string, PinnedFile>) {
       groups.push(group);
       byParent?.set(parent, group);
     }
-    if (group.real !== real) { group.mixed = true; }
+    if (group.real !== real) {
+      group.mixed = true;
+    }
     group.paths.push(path);
     file.direct = group.real === real && basename(path) === basename(file.real) && file.stat.nlink === 1n;
   }
@@ -72,15 +76,21 @@ function directoryChecks(files: Map<string, PinnedFile>) {
 // ancestor may have no selected guard, hence no DirectoryCheck. Only
 // recheck missing candidates below the first divergent path component.
 function redirectedGuards(files: Map<string, PinnedFile>, directories: DirectoryCheck[] | undefined, probes: ApiProbes) {
-  if (directories?.every(group => !group.mixed && group.parent === group.real)) { return; }
+  if (directories?.every(group => !group.mixed && group.parent === group.real)) {
+    return;
+  }
   let prefix: string | undefined;
 
   for (const [path, file] of files) {
-    if (path === file.real) { continue; }
+    if (path === file.real) {
+      continue;
+    }
     let parent = dirname(path);
 
     while (parent !== dirname(parent) && !file.real.startsWith(parent + sep)) {
-      if (!prefix || parent.length + 1 < prefix.length) { prefix = parent + sep; }
+      if (!prefix || parent.length + 1 < prefix.length) {
+        prefix = parent + sep;
+      }
       parent = dirname(parent);
     }
   }
@@ -95,7 +105,9 @@ function parentChanged(parent: string, expected: string) {
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
 
-    if (code !== 'ENOENT' && code !== 'ENOTDIR') { throw error; }
+    if (code !== 'ENOENT' && code !== 'ENOTDIR') {
+      throw error;
+    }
 
     return true;
   }
@@ -174,7 +186,9 @@ export function captureApiFiles(match: Match, probes: ApiProbes, options: ApiRou
     for (const [path, original] of files) {
       const reason = validateLeaf(path, original);
 
-      if (reason) { return reason; }
+      if (reason) {
+        return reason;
+      }
     }
     if (matchesChanged(probes, options)) {
       return changed;
@@ -185,7 +199,9 @@ export function captureApiFiles(match: Match, probes: ApiProbes, options: ApiRou
       for (const path of files.keys()) {
         const reason = validateFile(path);
 
-        if (reason) { return reason; }
+        if (reason) {
+          return reason;
+        }
       }
 
       return;
@@ -195,16 +211,22 @@ export function captureApiFiles(match: Match, probes: ApiProbes, options: ApiRou
         for (const path of group.paths) {
           const reason = validateLeaf(path, files.get(path));
 
-          if (reason) { return reason; }
+          if (reason) {
+            return reason;
+          }
         }
         // Resolve the parent after its leaves, deepest directory first.
-        if (!parentChanged(group.parent, group.real)) { continue; }
+        if (!parentChanged(group.parent, group.real)) {
+          continue;
+        }
       }
       // A group of external leaf links may share a target directory.
       for (const path of group.paths) {
         const reason = validateFile(path);
 
-        if (reason) { return reason; }
+        if (reason) {
+          return reason;
+        }
       }
     }
   }
@@ -212,8 +234,12 @@ export function captureApiFiles(match: Match, probes: ApiProbes, options: ApiRou
   function validate() {
     const reason = validateSelection();
 
-    if (reason) { return reason; }
-    if (guardProbes && matchesChanged(guardProbes, options)) { return changed; }
+    if (reason) {
+      return reason;
+    }
+    if (guardProbes && matchesChanged(guardProbes, options)) {
+      return changed;
+    }
   }
 
   function vanished(error: unknown, path: string) {

@@ -32,7 +32,7 @@ try {
       let hits = 0;
       const start = performance.now();
       for (let i = 0; i < rounds; i++) if (fn()) hits++;
-      const us = (performance.now() - start) * 1000 / rounds;
+      const us = ((performance.now() - start) * 1000) / rounds;
       assert.equal(hits, 0);
       return us;
     }

@@ -1,4 +1,5 @@
-import {recordReply} from './console/account-health.js';
+import { recordPluginError } from './plugin-errors.js';
+import { recordReply } from './console/account-health.js';
 import { setLogTrace } from '../../common/recent-logs.js';
 import { currentTraceId, endTrace, traceStep } from './console/traces.js';
 import { borrowEventMounts, withEventMounts, withoutEventMounts } from './event-mounts.js';
@@ -165,7 +166,8 @@ export const withEventContext = <T extends EventKeys, R>(
 ): R => {
   const current = eventStore.getStore();
 
-  return withAppContext(options?.appName ?? current?.appName, () => eventStore.run(
+  return withAppContext(options?.appName ?? current?.appName, () =>
+    eventStore.run(
       {
         event,
         next,
@@ -275,7 +277,7 @@ export const markEventSendSuccess = <T extends EventKeys>(event?: Events[T]) => 
   }
 
   setSendAttempted(target);
-  traceStep(target, '发送成功回执');
+  traceStep(target, '发送成功回执', getCurrentAppName());
   countSent();
   setSendSucceeded(target);
   setLastSendError(target, null);
@@ -292,6 +294,7 @@ export const markEventSendFailure = <T extends EventKeys>(error: unknown, event?
   }
 
   setSendAttempted(target);
+  recordPluginError(getCurrentAppName(), 'delivery', error, target);
   traceStep(target, '发送失败回执');
   setLastSendError(target, error instanceof Error ? error.message : typeof error === 'string' ? error : 'Unknown send error');
 };

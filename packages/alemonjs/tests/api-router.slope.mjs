@@ -14,7 +14,7 @@ function finish() {
   const first = samples.get(start);
   const last = samples.get(end);
   assert.ok(first && last, 'Missing interval boundary for ' + mode);
-  const slope = key => Number(((last[key] - first[key]) * 1024 / (end - start)).toFixed(2));
+  const slope = key => Number((((last[key] - first[key]) * 1024) / (end - start)).toFixed(2));
   const row = { mode, start, end, heapStartMiB: first.heapMiB, heapEndMiB: last.heapMiB, heapKiBPerReload: slope('heapMiB') };
   if (mode !== 'control') {
     assert.equal(run.reloads, run.previous);

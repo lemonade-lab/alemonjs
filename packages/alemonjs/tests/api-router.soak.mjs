@@ -81,7 +81,7 @@ try {
   assert.ok(Number.isInteger(depth) && depth >= 0 && depth <= 32);
   const stride = Number(process.env.ALEMON_API_STRIDE ?? 1);
   assert.ok(Number.isInteger(stride) && stride >= 1 && stride <= 32);
-  const marker = label => traceImports ? `globalThis[${JSON.stringify(name)}](v,${JSON.stringify(label)});` : '';
+  const marker = label => (traceImports ? `globalThis[${JSON.stringify(name)}](v,${JSON.stringify(label)});` : '');
   if (traceImports) {
     globalThis[name] = (version, label) => {
       if (trace) trace.modules.push({ version, label, at: performance.now() });
@@ -103,7 +103,9 @@ try {
   );
   await writeFile(
     join(dir, '_middleware.js'),
-    `import {v} from '../../v.js';${marker('guard0')}export default async(c,n)=>{${traceImports ? 'c.state.onGuard?.();' : ''}${probe ? "c.state.mark?.('before');" : ''}c.state.v=v;c.state.layer=0;${overlap ? 'if(c.state.enter)await c.state.enter(v);' : ''}await n()}`
+    `import {v} from '../../v.js';${marker('guard0')}export default async(c,n)=>{${traceImports ? 'c.state.onGuard?.();' : ''}${
+      probe ? "c.state.mark?.('before');" : ''
+    }c.state.v=v;c.state.layer=0;${overlap ? 'if(c.state.enter)await c.state.enter(v);' : ''}await n()}`
   );
   for (let i = 1; i <= depth; i++) {
     const child = join(dir, 'd/'.repeat(i));
@@ -111,12 +113,16 @@ try {
     if (i % stride) continue;
     await writeFile(
       join(child, '_middleware.js'),
-      `import {v} from '${'../'.repeat(i + 2)}v.js';${marker('guard' + i)}export default async(c,n)=>{if(c.state.v!==v||++c.state.layer!==${i / stride})throw Error('Mixed middleware versions');await n()}`
+      `import {v} from '${'../'.repeat(i + 2)}v.js';${marker('guard' + i)}export default async(c,n)=>{if(c.state.v!==v||++c.state.layer!==${
+        i / stride
+      })throw Error('Mixed middleware versions');await n()}`
     );
   }
   await writeFile(
     join(dir, suffix, 'check.js'),
-    `import {v} from '${'../'.repeat(depth + 2)}v.js';${marker('handler')}export const GET=c=>{${probe ? "c.state.mark?.('inside');" : ''}if(c.state.layer!==${Math.floor(depth / stride)})throw Error('Missing middleware');c.body=c.state.v+'-'+v}`
+    `import {v} from '${'../'.repeat(depth + 2)}v.js';${marker('handler')}export const GET=c=>{${
+      probe ? "c.state.mark?.('inside');" : ''
+    }if(c.state.layer!==${Math.floor(depth / stride)})throw Error('Missing middleware');c.body=c.state.v+'-'+v}`
   );
   const links = process.env.ALEMON_SOAK_LINKS === '1';
   if (links) {
@@ -155,7 +161,9 @@ try {
         trace.entry ??= start;
         trace.arrivals++;
         const sample = trace;
-        ctx.state.onGuard = () => { sample.guard ??= performance.now(); };
+        ctx.state.onGuard = () => {
+          sample.guard ??= performance.now();
+        };
       }
       if (serverTimes) {
         probe?.request(ctx, start);
@@ -195,9 +203,24 @@ try {
         client.once('exit', exit);
         client.once('message', receive);
         client.once('error', fail);
-        client.send({ url, headers, n, parallel, v, followParallel, control, resetClock, rate: times || crossing ? rate : 0, overlap: crossing, queue: queue && (crossing || Boolean(times)) }, error => {
-          if (error) fail(error);
-        });
+        client.send(
+          {
+            url,
+            headers,
+            n,
+            parallel,
+            v,
+            followParallel,
+            control,
+            resetClock,
+            rate: times || crossing ? rate : 0,
+            overlap: crossing,
+            queue: queue && (crossing || Boolean(times))
+          },
+          error => {
+            if (error) fail(error);
+          }
+        );
       });
       if (result.error) throw Error(result.error);
       assert.equal(result.times.length, n);
@@ -337,7 +360,9 @@ try {
     const wave = Math.min(parallel, overlap);
     let pending = 0;
     let start;
-    const entered = new Promise(resolve => { start = resolve; });
+    const entered = new Promise(resolve => {
+      start = resolve;
+    });
     enter = async version => {
       assert.equal(version, control ? i : i - 1);
       if (++pending === wave) {
@@ -356,11 +381,16 @@ try {
       await Promise.race([entered, requests.then(() => assert.fail('No guard entered'))]);
       if (paired && probe) followProbe = { count: 0 };
       const begin = performance.now();
-      const [result, ready] = await Promise.all([requests, control ? null : app.run(async () => {
-        await reloadAppPackage(name);
+      const [result, ready] = await Promise.all([
+        requests,
+        control
+          ? null
+          : app.run(async () => {
+              await reloadAppPackage(name);
 
-        return performance.now() - begin;
-      })]);
+              return performance.now() - begin;
+            })
+      ]);
       const waveEnd = performance.now();
       lag.disable();
       await tick();
@@ -407,9 +437,12 @@ try {
       let imports;
       if (trace) {
         const expected = ['handler'];
-        for (let j = depth - depth % stride; j >= 0; j -= stride) expected.push('guard' + j);
+        for (let j = depth - (depth % stride); j >= 0; j -= stride) expected.push('guard' + j);
         if (control || statuses.current) {
-          assert.deepEqual(trace.modules.map(m => m.label), control ? [] : expected);
+          assert.deepEqual(
+            trace.modules.map(m => m.label),
+            control ? [] : expected
+          );
           assert.ok(trace.guard >= trace.entry);
         }
         for (const m of trace.modules) {
@@ -424,16 +457,23 @@ try {
         };
       }
       log(control ? 'control' : 'overlap', {
-        i, pair, wave, queries, imports, ...statuses, readyMs: control ? null : round(ready),
+        i,
+        pair,
+        wave,
+        queries,
+        imports,
+        ...statuses,
+        readyMs: control ? null : round(ready),
         batchMs: round(result.batchMs),
-        ...(followParallel && { followMs: round(result.followMs), followRps: round((overlap - wave) * 1000 / result.followMs) }),
-        completedRps: round(overlap * 1000 / result.batchMs),
-        successRps: round(statuses.current * 1000 / result.batchMs),
+        ...(followParallel && { followMs: round(result.followMs), followRps: round(((overlap - wave) * 1000) / result.followMs) }),
+        completedRps: round((overlap * 1000) / result.batchMs),
+        successRps: round((statuses.current * 1000) / result.batchMs),
         loopMaxMs: lag.count ? round(lag.max / 1e6) : null,
         gc: gcStats(waveStart, waveEnd),
         firstSuccessMs: first === -1 ? null : round(firstAt - performance.timeOrigin - begin),
         firstRequestMs: first === -1 ? null : round(times[first]),
-        breakdown, p99: pct(times.sort(), 0.99)
+        breakdown,
+        p99: pct(times.sort(), 0.99)
       });
     } finally {
       lag.disable();
@@ -473,8 +513,14 @@ try {
     const mounted = app.run(() => getChildrenApp(name));
     await update(reloads + 1);
     for (let i = 1; i <= overflow; i++) {
-      await assert.rejects(app.run(() => reloadAppPackage(name)), { code: 'ALEMON_APP_RELOAD_LIMIT' });
-      assert.equal(app.run(() => getChildrenApp(name)), mounted);
+      await assert.rejects(
+        app.run(() => reloadAppPackage(name)),
+        { code: 'ALEMON_APP_RELOAD_LIMIT' }
+      );
+      assert.equal(
+        app.run(() => getChildrenApp(name)),
+        mounted
+      );
       if (i % 200 === 0 || i === overflow) {
         if (client) await batch(1, reloads);
         else await request(reloads);

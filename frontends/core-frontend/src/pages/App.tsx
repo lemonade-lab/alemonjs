@@ -1,8 +1,8 @@
 import { LazyDialog } from '@/components/ui/lazy-dialog';
 import { watchKeyboardViewport } from './keyboardViewport';
-import { Navigation, pageUrl, readPage, sections } from './navigation';
+import { Navigation, routes, pages, pageUrl, readPage, sections } from './navigation';
 import type { Rule } from './CommandTransfer';
-import { Users, KeyRound, LogOut, FileCog, FileClock, ShieldAlert, ArrowLeft, ListChecks, ToggleRight, FileUp } from 'lucide-preact';
+import { KeyRound, LogOut, ArrowLeft } from 'lucide-preact';
 import { Sidebar } from '@/components/ui/sidebar';
 import { DraftContext, useDraftGuard } from './drafts';
 import { AlertDialogProvider } from '@/components/ui/alert-dialog';
@@ -12,36 +12,12 @@ import { useErrorBoundary } from 'preact/hooks';
 import { lazy, Suspense } from 'preact/compat';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import {
-  Radio,
-  LayoutDashboard,
-  Boxes,
-  Settings2,
-  Activity,
-  Store,
-  History,
-  MessagesSquare,
-  RefreshCw,
-  ShieldCheck,
-  Bell,
-  CircleUser,
-  ChevronDown,
-  Terminal,
-  Route,
-  Clock,
-  Globe,
-  Download,
-  Command,
-  SlidersHorizontal,
-  X,
-  ArrowUpRight,
-  AlertTriangle
-} from 'lucide-preact';
+import { MessagesSquare, RefreshCw, Bell, CircleUser, ChevronDown, X, ArrowUpRight, AlertTriangle } from 'lucide-preact';
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import Performance from './Performance';
 
-import { Theme } from './Theme';
+import { Theme, watchTheme } from './Theme';
 import { useVisiblePoll } from './useVisiblePoll';
 import { memberState, Login, type Session } from './Access';
 
@@ -49,7 +25,7 @@ import { Toast, type Notice } from '@/components/ui/toast';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { RuntimeApp } from '@/api/runtime';
 import { admin, AdminError, sessionChanges, type State } from '@/api/console';
-import { ConsoleContext, Dialog, SavingFields } from './shared';
+import { ConsoleContext, Dialog, SavingFields, Task } from './shared';
 
 const AppPanel = lazy(() => import('./AppPanel'));
 const PasswordDialog = lazy(() => import('./PasswordDialog'));
@@ -63,35 +39,6 @@ const Offline = lazy(() => import('./Offline'));
 const Traces = lazy(() => import('./Traces'));
 const Logs = lazy(() => import('./Logs'));
 const Roles = lazy(() => import('./Roles'));
-const pages = [
-  '运行概览',
-  '应用管理',
-  '性能监控',
-  '应用市场',
-  '安装记录',
-  '框架配置',
-  '角色与权限',
-  '实时日志',
-  '消息追踪',
-  '消息调试',
-  '更新中心',
-  '作用范围',
-  '指令管理',
-  '配置历史',
-  '维护与流量',
-  '异常告警',
-  '定时任务',
-  '平台连接',
-  '异常应用',
-  '插件配置',
-  '指令转移',
-  '配置文件管理',
-  '成员管理',
-  '安全模式',
-  '指令规则',
-  '消息处理',
-  '事件开关'
-];
 const groups = {
   工作台: [0, 2, 17, 7, 8, 9],
   应用管理: [1, 18, 19, 11, 12, 24, 20],
@@ -100,41 +47,13 @@ const groups = {
   框架配置: [5, 25, 26, 21, 13],
   访问控制: [6, 22]
 };
-const icons = [
-  LayoutDashboard,
-  Boxes,
-  Activity,
-  Store,
-  History,
-  Settings2,
-  ShieldCheck,
-  Terminal,
-  Route,
-  MessagesSquare,
-  Download,
-  Globe,
-  Command,
-  History,
-  SlidersHorizontal,
-  Bell,
-  Clock,
-  Radio,
-  AlertTriangle,
-  Settings2,
-  FileUp,
-  FileCog,
-  Users,
-  ShieldAlert,
-  ListChecks,
-  FileClock,
-  ToggleRight
-];
 function Icon({ i }: { i: number }) {
-  const Glyph = icons[i] ?? MessagesSquare;
+  const Glyph = routes[i]?.[2] ?? MessagesSquare;
   return <Glyph size={17} aria-hidden='true' />;
 }
 const destinations = Object.entries(groups).flatMap(([group, ids]) => ids.map(id => ({ id, group, label: pages[id], icon: <Icon i={id} /> })));
 export default function App() {
+  useLayoutEffect(() => watchTheme(), []);
   useLayoutEffect(watchKeyboardViewport, []);
   return (
     <AlertDialogProvider>
@@ -164,7 +83,7 @@ function ConsoleApp() {
   const [range, chooseRange] = useState('15');
   const [reload, remount] = useState(0);
   const [filter, setFilter] = useState('');
-  const [showAll, setShowAll] = useState(false);
+
   const [page, go] = useState(0);
   const [detail, selectDetail] = useState('');
   const [rules, setRules] = useState<Rule[]>([]);
@@ -189,6 +108,7 @@ function ConsoleApp() {
     restore.current = false;
     showMenu('');
     active.current = undefined;
+    writing.current = false;
     chooseRange('15');
     pending(false);
     publish([]);
@@ -217,18 +137,20 @@ function ConsoleApp() {
     expiry.current = setTimeout(expire, session.remainingMs);
     return () => clearTimeout(expiry.current);
   }, [session]);
+  const verification = useRef(0);
   async function verifySession() {
+    const id = ++verification.current;
     try {
       const result = await admin<{ remainingMs: number; runtime?: RuntimeApp[] }>(token, 'auth-session', '', {
         runtime: page < 2 || page === 18 || page >= pages.length
       });
-      if (active.current !== session) return;
+      if (active.current !== session || id !== verification.current) return;
       status(true);
       if (result.runtime) setRuntime(result.runtime);
       clearTimeout(expiry.current);
       expiry.current = setTimeout(expire, result.remainingMs);
     } catch (e) {
-      if (active.current !== session) return;
+      if (active.current !== session || id !== verification.current) return;
       if (e instanceof AdminError && (e.status === 401 || e.status === 403)) expire();
       else status(false);
     }
@@ -263,14 +185,17 @@ function ConsoleApp() {
       return () => clearTimeout(timer);
     }
   }, [notice]);
+  const writing = useRef(false);
   async function save(action: string, body?: unknown) {
-    if (!state || !session) return;
+    if (!state || !session || writing.current) return;
+    writing.current = true;
     pending(true);
     fail('');
     try {
       const result = member ? await memberState(token) : await admin(token, action, state.revision, body);
 
       if (active.current !== session) return;
+      verification.current++;
       update(result);
       setRuntime(result.runtime);
       status(true);
@@ -299,7 +224,10 @@ function ConsoleApp() {
         }
       } else if (!(e instanceof AdminError)) status(false);
     } finally {
-      if (active.current === session) pending(false);
+      if (active.current === session) {
+        writing.current = false;
+        pending(false);
+      }
     }
   }
   useLayoutEffect(() => {
@@ -321,6 +249,7 @@ function ConsoleApp() {
       }
     }
     showMenu('');
+
     if (moving || status) setFilter(status);
     if (!moving) window.scrollTo(0, 0);
     const url = pageUrl(i, target, panelIds);
@@ -410,7 +339,7 @@ function ConsoleApp() {
           <div className='shell' data-page={panel ? 'panel' : page}>
             <div className='console-bar'>
               <Button variant='ghost' className='account' title='账户与安全' aria-label='账户与安全' onClick={() => showMenu('账户与安全')}>
-                <CircleUser />
+                <CircleUser aria-hidden='true' />
                 <span>{member ? '成员' : '管理员'}</span>
                 <ChevronDown />
               </Button>
@@ -435,31 +364,7 @@ function ConsoleApp() {
               account={() => showMenu('账户与安全')}
               failed={member ? 0 : failed.length}
             />
-            <main
-              key={reload}
-              onFocusIn={e => {
-                const field = e.target;
-                if (!(field instanceof HTMLElement) || !field.matches('input,textarea,select')) return;
-                if (field.closest('dialog')) return;
-                const bar = e.currentTarget.querySelector('.saveBar');
-                requestAnimationFrame(() => {
-                  if (document.activeElement !== field) return;
-                  const bounds = field.getBoundingClientRect();
-                  if (window.innerHeight <= 320) {
-                    // At high browser zoom keep the label and input together when they fit.
-                    const label = field.closest('.item')?.querySelector('label');
-                    const header = document.querySelector('.console-bar');
-                    const top = (header?.getBoundingClientRect().bottom ?? 0) + 8;
-                    const bottom = window.innerHeight - 8;
-                    const start = Math.min(label?.getBoundingClientRect().top ?? bounds.top, bounds.top);
-                    const y = bounds.bottom - start <= bottom - top ? start : bounds.top;
-                    if (y < top || bounds.bottom > bottom) window.scrollBy({ top: y - top, behavior: 'instant' });
-                  } else if (bar?.isConnected && bounds.bottom > bar.getBoundingClientRect().top) {
-                    field.scrollIntoView({ block: 'center' });
-                  }
-                });
-              }}
-            >
+            <main key={reload}>
               <h1 className='sr-only'>
                 {state?.safe && page !== 23 ? '安全模式 · ' : ''}
                 {title}
@@ -518,17 +423,33 @@ function ConsoleApp() {
                       ))}
                     </div>
                   </div>
-                  {failed.slice(0, 3).map(a => (
-                    <Alert variant='warning' key={a.name}>
-                      {a.name} · {a.error?.message || '加载失败'}
-                      <Button variant='ghost' size='sm' onClick={() => navigate(7, a.name)}>
-                        查看日志
-                      </Button>
-                    </Alert>
-                  ))}
+                  {failed.length > 0 && (
+                    <Task title={'异常应用 · ' + failed.length}>
+                      <div className='data-list'>
+                        {failed.map(a => (
+                          <Alert variant='warning' key={a.name}>
+                            {a.name} · {a.error?.message || '加载失败'}
+                            <Button onClick={() => navigate(7, a.name)}>查看日志</Button>
+                          </Alert>
+                        ))}
+                      </div>
+                    </Task>
+                  )}
                   <Card>
                     <div className='row'>
                       <h2>运行检查</h2>
+                      <Task title='全部操作'>
+                        <div className='quick-actions data-list'>
+                          {items
+                            .filter(item => item.id !== 0)
+                            .map(({ id, label }) => (
+                              <Button key={id} onClick={() => navigate(id)}>
+                                <Icon i={id} />
+                                <span>{label}</span>
+                              </Button>
+                            ))}
+                        </div>
+                      </Task>
                       <div className='actions'>
                         <Button onClick={() => navigate(2)}>
                           查看性能 <ArrowUpRight aria-hidden='true' />
@@ -544,20 +465,16 @@ function ConsoleApp() {
                   <Card>
                     <div className='row'>
                       <h2>快捷操作</h2>
-                      <Button variant='ghost' aria-expanded={showAll} onClick={() => setShowAll(!showAll)}>
-                        {showAll ? '收起' : '展开全部'}
-                        <ChevronDown />
-                      </Button>
                     </div>
                     <div className='quick-actions footer'>
                       {items
-                        .filter(item => item.id !== 0 && (showAll || [7, 10, 9, panels[0]?.id ?? 5].includes(item.id)))
+                        .filter(item => item.id !== 0 && [7, 10, 9, panels[0]?.id ?? 5].includes(item.id))
                         .map(({ id: i, label }) => (
                           <Button key={i} onClick={() => navigate(i)}>
                             <Icon i={i} />
                             <span>
                               {label}
-                              {!showAll && (
+                              {
                                 <small>
                                   {(
                                     { 7: '查找运行事件与错误', 10: '检查插件可用版本', 9: '使用隔离样本测试', 5: '管理服务与消息处理' } as Record<
@@ -566,7 +483,7 @@ function ConsoleApp() {
                                     >
                                   )[i] ?? '进入应用面板'}
                                 </small>
-                              )}
+                              }
                             </span>
                             <ArrowUpRight />
                           </Button>
@@ -628,7 +545,7 @@ function ConsoleApp() {
           </LazyDialog>
         )}
         {menu === '账户与安全' && (
-          <Dialog title={menu} close={() => showMenu('')}>
+          <Dialog icon={CircleUser} dismissOutside title={menu} close={() => showMenu('')}>
             <div className='stack account-actions'>
               <div className='account-info'>
                 <strong>{member ? '成员' : '管理员'} · ALemonJS</strong>

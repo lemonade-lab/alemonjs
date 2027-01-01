@@ -138,7 +138,7 @@ export default async () => {
 | ------------------------------------------------------------------------- | ---------------------- |
 | [`lvyjs`](https://github.com/lemonade-lab/lvyjs/tree/main/packages/lvyjs) | Node.js 开发与打包工具 |
 | [`jsxp`](https://github.com/lemonade-lab/lvyjs/tree/main/packages/jsxp)   | 截图工具               |
-| [`alemonre`](https://github.com/lemonade-lab/alemonapp)                  | 手机端             |
+| [`alemonre`](https://github.com/lemonade-lab/alemonapp)                   | 手机端                 |
 | [`alemonx`](https://github.com/lemonade-lab/alemonx)                      | 开发运维工作台         |
 
 ## 仓库结构

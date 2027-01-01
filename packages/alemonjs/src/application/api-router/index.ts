@@ -168,13 +168,15 @@ export function createApiRouter(input: string | URL, options: ApiRouterOptions =
         };
         // Third-party loaders can return arbitrary objects with executable
         // getters. Recheck the logical file after awaiting the loader.
-        const beforeExport = loadTarget ? checkActive : () => {
-          checkActive?.();
-          aborted = snapshot.policyChanged() ? { status: 503, reason: 'changed' } : snapshot.validateFile(file);
-          if (aborted) {
-            throw new Error('API file changed before export access');
-          }
-        };
+        const beforeExport = loadTarget
+          ? checkActive
+          : () => {
+              checkActive?.();
+              aborted = snapshot.policyChanged() ? { status: 503, reason: 'changed' } : snapshot.validateFile(file);
+              if (aborted) {
+                throw new Error('API file changed before export access');
+              }
+            };
         let handler;
         let middlewares: Middleware[];
 
@@ -186,17 +188,24 @@ export function createApiRouter(input: string | URL, options: ApiRouterOptions =
           checkActive?.();
           const method = ctx.method;
 
-          if (!loadTarget) { beforeExport?.(); }
+          if (!loadTarget) {
+            beforeExport?.();
+          }
           handler = namespace[method];
           if (typeof handler !== 'function') {
             return snapshot.validate() ?? ({ status: 405 } as const);
           }
-          middlewares = await loadMiddlewares(match.middlewarePaths, read, path => {
-            checkActive?.();
-            aborted = snapshot.policyChanged() ? { status: 503, reason: 'changed' } : snapshot.validateFile(path);
+          middlewares = await loadMiddlewares(
+            match.middlewarePaths,
+            read,
+            path => {
+              checkActive?.();
+              aborted = snapshot.policyChanged() ? { status: 503, reason: 'changed' } : snapshot.validateFile(path);
 
-            return !aborted;
-          }, beforeExport);
+              return !aborted;
+            },
+            beforeExport
+          );
           if (aborted) {
             return aborted;
           }

@@ -41,14 +41,14 @@ export const createCallHandler = valueEvent => {
 
         return;
       }
-      const reason=pluginAdmission(valueEvent,meta?.appName);
-      if(reason){
-        traceStep(valueEvent,reason,meta?.appName);
+      const reason = pluginAdmission(valueEvent, meta?.appName);
+      if (reason) {
+        traceStep(valueEvent, reason, meta?.appName);
         if (reason === '维护中' && meta?.notifyMaintenance?.()) await maintenanceReply(valueEvent).catch(() => {});
         advance();
         return;
       }
-      const release=enterHandler(meta?.appName);
+      const release = enterHandler(meta?.appName);
       traceStep(valueEvent, '进入处理器', meta?.appName);
       const started = performance.now();
       const owner = index;
@@ -86,8 +86,8 @@ export const createCallHandler = valueEvent => {
           return;
         }
         finishCurrentTrace('error');
-        const shouldContinue
-          = meta?.appName && meta?.phase
+        const shouldContinue =
+          meta?.appName && meta?.phase
             ? await dispatchEventError({
                 event: valueEvent,
                 error: err,
@@ -103,7 +103,9 @@ export const createCallHandler = valueEvent => {
         }
 
         return;
-      } finally {release?.();}
+      } finally {
+        release?.();
+      }
 
       ++index;
       void trackRuntimeTask(start());

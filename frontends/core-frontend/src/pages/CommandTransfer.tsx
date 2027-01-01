@@ -65,19 +65,21 @@ export function CommandTransfer({ disabled, rows, review }: { disabled: boolean;
       {exporting ? (
         <div className='stack'>
           <h2>可导出规则 · {rows.length}</h2>
-          {rows.map(row => (
-            <div className='row' key={row.id}>
-              <b>{row.trigger}</b>
-              <small>
-                {row.app} · 优先级 {row.priority} · 冷却 {row.cooldown} ms
-              </small>
-            </div>
-          ))}
+          <div className='data-list'>
+            {rows.map(row => (
+              <div className='row' key={row.id}>
+                <b>{row.trigger}</b>
+                <small>
+                  {row.app} · 优先级 {row.priority} · 冷却 {row.cooldown} ms
+                </small>
+              </div>
+            ))}
+          </div>
           <Button variant='default' disabled={!rows.length} onClick={download}>
             导出全部规则
           </Button>
         </div>
-      ) : (
+      ) : !rules.length ? (
         <>
           <div
             className='file-drop'
@@ -107,30 +109,36 @@ export function CommandTransfer({ disabled, rows, review }: { disabled: boolean;
             />
           </div>
           {error && <p role='alert'>{error}</p>}
-          {rules.map(({ id, alias, priority, cooldown }) => {
-            const row = entries.get(id);
-            const reason = !row
-              ? '未注册'
-              : row.kind === '正则' && alias
-              ? '正则不支持别名'
-              : row.alias === alias && row.priority === priority && row.cooldown === cooldown
-              ? '无变化'
-              : '';
-            return (
-              <div className='row op-block' key={id}>
-                <span>
-                  {row?.trigger ?? id} · 优先级 {priority} · 冷却 {cooldown} ms · {alias || '无别名'}
-                </span>
-                {reason || !row ? (
-                  <small>{reason}</small>
-                ) : (
-                  <Button disabled={disabled} onClick={() => review({ ...row, alias, priority, cooldown })}>
-                    检查变更
-                  </Button>
-                )}
-              </div>
-            );
-          })}
+        </>
+      ) : (
+        <>
+          <Button onClick={() => setRules([])}>重新选择文件</Button>
+          <div className='data-list'>
+            {rules.map(({ id, alias, priority, cooldown }) => {
+              const row = entries.get(id);
+              const reason = !row
+                ? '未注册'
+                : row.kind === '正则' && alias
+                ? '正则不支持别名'
+                : row.alias === alias && row.priority === priority && row.cooldown === cooldown
+                ? '无变化'
+                : '';
+              return (
+                <div className='row op-block' key={id}>
+                  <span>
+                    {row?.trigger ?? id} · 优先级 {priority} · 冷却 {cooldown} ms · {alias || '无别名'}
+                  </span>
+                  {reason || !row ? (
+                    <small>{reason}</small>
+                  ) : (
+                    <Button disabled={disabled} onClick={() => review({ ...row, alias, priority, cooldown })}>
+                      检查变更
+                    </Button>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </>
       )}
     </section>

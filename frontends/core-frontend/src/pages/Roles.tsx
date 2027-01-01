@@ -113,7 +113,7 @@ export default function Roles() {
                   tell('');
                 }}
               >
-                <ShieldCheck />
+                <ShieldCheck aria-hidden='true' />
                 角色 {data.roles.length}
               </Button>
               <Button
@@ -125,7 +125,7 @@ export default function Roles() {
                   tell('');
                 }}
               >
-                <Users />
+                <Users aria-hidden='true' />
                 成员 {data.accounts.length}
               </Button>
             </div>
@@ -139,7 +139,7 @@ export default function Roles() {
                 else edit(blank);
               }}
             >
-              <Plus />
+              <Plus aria-hidden='true' />
               {members ? '添加成员' : '新建角色'}
             </Button>
           </div>
@@ -159,7 +159,7 @@ export default function Roles() {
           {term && !(members ? accounts : roles).length && <p>没有匹配的记录</p>}
           {!person && !draft && alert}
           {notice && <p role='status'>{notice}</p>}
-          <div className='role-list'>
+          <div className='role-list data-list'>
             {members
               ? accounts.map(a => (
                   <div key={a.id} className='roleItem'>
@@ -210,7 +210,7 @@ export default function Roles() {
           </div>
           {!(members ? data.accounts : data.roles).length && (
             <Card className='roleEmpty'>
-              <ShieldCheck size={32} />
+              <ShieldCheck aria-hidden='true' size={32} />
               <h2>{members ? '暂无成员' : '暂无自定义角色'}</h2>
               <p>{!data.roles.length ? '创建第一个角色后，即可添加成员。' : '添加成员后，可使用成员账号登录。'}</p>
             </Card>

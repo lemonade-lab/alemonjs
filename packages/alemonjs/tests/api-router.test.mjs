@@ -1097,7 +1097,11 @@ test('late guard aliases follow the filesystem lookup rules across next', async 
         }
       };
     }
-    return { default: ctx => { ctx.denied = true; } };
+    return {
+      default: ctx => {
+        ctx.denied = true;
+      }
+    };
   };
   const first = await apiRouter.dispatch({ method: 'GET' }, '/child/item', load);
   assert.ok(added);
@@ -1115,12 +1119,15 @@ test('dispatch pins guards before the caller can install a new one in the same t
   const file = await put('route/api/item.js');
   const { apiRouter } = createApiRouter(entry, { middlewareBoundary: 'api' });
   const calls = [];
-  const load = async path => path === file
-    ? { GET: () => calls.push('handler') }
-    : { default: (_, next) => {
-      calls.push('middleware');
-      return next();
-    } };
+  const load = async path =>
+    path === file
+      ? { GET: () => calls.push('handler') }
+      : {
+          default: (_, next) => {
+            calls.push('middleware');
+            return next();
+          }
+        };
   const pending = apiRouter.dispatch({ method: 'GET' }, '/item', load);
   writeFileSync(join(dirname(file), '_middleware.js'), '');
   assert.deepEqual(await pending, { status: 503, reason: 'changed' });
@@ -1137,9 +1144,10 @@ for (const leaf of ['item.js', '_middleware.js']) {
         const fs = (await import('node:fs')).default;
         const { syncBuiltinESMExports } = await import('node:module');
         const { entry, put } = await fixture(t);
-        const source = (name, version) => name === 'item.js'
-          ? `export function GET(ctx){ctx.hit('${version}')}`
-          : `export default function guard(ctx,next){ctx.arm('${version}');return next()}`;
+        const source = (name, version) =>
+          name === 'item.js'
+            ? `export function GET(ctx){ctx.hit('${version}')}`
+            : `export default function guard(ctx,next){ctx.arm('${version}');return next()}`;
         const directory = dirname(await put('route/api/old.js', source(leaf, 'old')));
         await put('route/api/new.js', source(leaf, 'new'));
         const other = leaf === 'item.js' ? '_middleware.js' : 'item.js';
@@ -1166,10 +1174,12 @@ for (const leaf of ['item.js', '_middleware.js']) {
           const load = async path => {
             const version = path !== link ? 'fixed' : basename(fs.realpathSync.native(path)) === 'new.js' ? 'new' : 'old';
             if (basename(path) === 'item.js') return { GET: c => c.hit(version) };
-            return { default: (c, next) => {
-              c.arm(version);
-              return next();
-            } };
+            return {
+              default: (c, next) => {
+                c.arm(version);
+                return next();
+              }
+            };
           };
           const { apiRouter } = createApiRouter(entry, { middlewareBoundary: 'api' });
           const dispatch = () => apiRouter.dispatch({ ...ctx }, '/item', native ? undefined : load);
@@ -1242,14 +1252,22 @@ test('a moved target directory cannot hide a changed real path behind an unchang
   syncBuiltinESMExports();
   try {
     const { apiRouter } = createApiRouter(entry, { middlewareBoundary: 'api' });
-    const result = await apiRouter.dispatch({ method: 'GET' }, '/item', async path => path === link
-      ? { GET() { called = true; } }
-      : { default(ctx, next) {
-        retarget(previous, moved);
-        armed = true;
+    const result = await apiRouter.dispatch({ method: 'GET' }, '/item', async path =>
+      path === link
+        ? {
+            GET() {
+              called = true;
+            }
+          }
+        : {
+            default(ctx, next) {
+              retarget(previous, moved);
+              armed = true;
 
-        return next();
-      } });
+              return next();
+            }
+          }
+    );
 
     assert.deepEqual(result, { status: 503, reason: 'changed' });
     assert.equal(called, false);
@@ -1285,13 +1303,22 @@ for (const boundary of ['filesystem', 'entry', 'api']) {
     try {
       const { apiRouter } = createApiRouter(entry, boundary === 'filesystem' ? {} : { middlewareBoundary: boundary });
       const ctx = { method: 'GET' };
-      const load = async path => path === endpoint
-        ? { get GET() {
-          armed = true;
+      const load = async path =>
+        path === endpoint
+          ? {
+              get GET() {
+                armed = true;
 
-          return c => { c.hit = true; };
-        } }
-        : { default(c) { c.blocked = true; } };
+                return c => {
+                  c.hit = true;
+                };
+              }
+            }
+          : {
+              default(c) {
+                c.blocked = true;
+              }
+            };
       const result = await apiRouter.dispatch(ctx, '/item', load);
       assert.ok(reads >= 2);
       assert.equal(result.status, boundary === 'api' ? 200 : 503);

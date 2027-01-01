@@ -2,7 +2,7 @@ import { Button } from '@/components/ui/button';
 import { TooltipButton } from '@/components/ui/tooltip';
 import { Sun, Moon } from 'lucide-preact';
 
-import { useState } from 'preact/hooks';
+import { useState, useLayoutEffect } from 'preact/hooks';
 
 const key = 'alemonjs-theme';
 const root = document.documentElement;
@@ -15,8 +15,20 @@ try {
 }
 root.dataset.theme = initial;
 
+export function watchTheme(set?: (theme: string) => void) {
+  const sync = (e: StorageEvent) => {
+    if (e.key === key && (e.newValue === 'light' || e.newValue === 'dark')) {
+      if (set) set(e.newValue);
+      else root.dataset.theme = e.newValue;
+    }
+  };
+  window.addEventListener('storage', sync);
+  return () => window.removeEventListener('storage', sync);
+}
+
 export function Theme({ menu = false }: { menu?: boolean }) {
   const [theme, set] = useState(root.dataset.theme);
+  useLayoutEffect(() => watchTheme(set), []);
   const dark = theme === 'dark';
   const label = dark ? '切换浅色主题' : '切换深色主题';
   const toggle = () => {

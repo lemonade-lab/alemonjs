@@ -3,7 +3,7 @@ import { getConfig } from '../../common/config.js';
 import { readConfigFiles } from '../../common/config-files.js';
 import { listRuntimeApps } from './store.js';
 
-const startupKeys = ['login', 'platform', 'serverPort', 'port', 'autoPort', 'input'] as const;
+export const startupKeys = ['login', 'platform', 'serverPort', 'port', 'autoPort', 'input'] as const;
 
 function startupValues() {
   const config = getConfig().storedValue as Record<string, unknown>;

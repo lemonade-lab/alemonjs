@@ -4,16 +4,21 @@ import { ArrowDown, ArrowUp, ArrowUpDown } from 'lucide-preact';
 import { Button } from './button';
 import { Empty } from './empty';
 import { Checkbox } from './checkbox';
-import { Collapsible } from './collapsible';
 import { NativeSelect } from './native-select';
 import { Pagination } from './pagination';
 import { Table, TableHeader, TableBody, TableRow, TableHead, TableCell } from './table';
 
 type Column<T> = { label: string; value: (row: T) => number | string; render?: (row: T) => ComponentChildren };
-type Props<T> = { label: string; columns: Column<T>[]; rows: T[]; filterKey?: string };
+type Props<T> = {
+  columnDialog: (props: { title: string; children: ComponentChildren }) => preact.JSX.Element;
+  label: string;
+  columns: Column<T>[];
+  rows: T[];
+  filterKey?: string;
+};
 const size = 10;
 const collator = new Intl.Collator('zh-CN', { numeric: true });
-export function DataTable<T>({ label, columns, rows, filterKey }: Props<T>) {
+export function DataTable<T>({ label, columns, rows, filterKey, columnDialog: Task }: Props<T>) {
   const root = useRef<HTMLDivElement>(null);
   const [sort, order] = useState(0);
   const [hidden, hide] = useState<string[]>([]);
@@ -49,7 +54,7 @@ export function DataTable<T>({ label, columns, rows, filterKey }: Props<T>) {
             return [<option value={n}>{c.label}升序</option>, <option value={-n}>{c.label}降序</option>];
           })}
         </NativeSelect>
-        <Collapsible label='显示列'>
+        <Task title='显示列'>
           <div className='actions py-2'>
             {columns.slice(1).map(c => (
               <label key={c.label} className='inline-flex items-center gap-1 text-sm'>
@@ -65,7 +70,7 @@ export function DataTable<T>({ label, columns, rows, filterKey }: Props<T>) {
               </label>
             ))}
           </div>
-        </Collapsible>
+        </Task>
       </div>
       <Table className='responsive-table' aria-label={label}>
         <TableHeader>

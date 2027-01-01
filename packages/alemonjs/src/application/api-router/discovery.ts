@@ -54,7 +54,9 @@ function middlewareState(path: string, ignoreBroken: boolean) {
 }
 
 export function matchesChanged(probes: ApiProbes, options: ApiRouterOptions) {
-  if (probes.higher.some(isFile)) { return true; }
+  if (probes.higher.some(isFile)) {
+    return true;
+  }
   // In strict mode any directory entry (even a broken link) invalidates
   // an absent candidate. Never cache absence across execution boundaries.
   const ignore = options.brokenMiddlewareLink === 'ignore';

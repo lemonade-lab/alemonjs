@@ -294,43 +294,6 @@ html {
   }
 }
 
-[data-slot='collapsible'][open] > summary > svg {
-  transform: rotate(180deg);
-}
-.metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 16px 0;
-}
-.metrics > div {
-  display: grid;
-  gap: 6px;
-  border-radius: 10px;
-  background: var(--page);
-  padding: 14px;
-}
-.metrics b {
-  font-size: 19px;
-  overflow-wrap: anywhere;
-  font-variant-numeric: tabular-nums;
-}
-@media (max-width: 720px) {
-  .metrics {
-    gap: 5px;
-  }
-  .metrics > div {
-    padding: 10px 5px;
-    text-align: center;
-  }
-  .metrics small {
-    font-size: 12px;
-  }
-  .metrics b {
-    font-size: 14px;
-  }
-}
-
 .sheet {
   margin: 0;
   height: 100dvh;

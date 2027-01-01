@@ -62,27 +62,27 @@ qq-bot:
 
 ### 配置项说明
 
-| 配置项                      | 类型             | 默认值          | 说明                                                                                      |
-| --------------------------- | ---------------- | --------------- | ----------------------------------------------------------------------------------------- |
-| `app_id`                    | string           | —               | 单机器人 AppID；可通过扫码自动写入                                                        |
-| `secret`                    | string           | —               | AppSecret；Webhook 模式同时用于签名                                                       |
-| `bots`                      | object           | —               | 多机器人配置，键为 BotId/AppID，仅用于 WebSocket                                          |
-| `default_bot`               | string           | 单个机器人的 ID | 默认机器人，配置多个机器人时必填                                                          |
-| `master_key`                | string[]         | `[]`            | 主人 UserKey 列表                                                                         |
-| `master_id`                 | string[]         | `[]`            | 主人 UserId 列表                                                                          |
-| `route`                     | string           | `/webhook`      | Webhook 回调路由；显式配置后启用 Webhook                                                  |
-| `port`                      | string           | `17157`         | Webhook 本地监听端口；显式配置后启用 Webhook                                              |
-| `ws`                        | string           | —               | 已有 Webhook 转发服务的 WebSocket 地址                                                    |
-| `gatewayURL`                | string           | —               | 自定义 WebSocket 网关地址                                                                 |
-| `base_url_gateway`          | string           | —               | 网关域名代理                                                                              |
-| `base_url_app_access_token` | string           | —               | 获取 access_token 的域名代理                                                              |
-| `is_private`                | boolean          | `false`         | 私域机器人，影响默认事件订阅                                                              |
-| `sandbox`                   | boolean          | `false`         | 显式使用旧版沙盒域名；默认正式环境使用 api.bot.qq.com                                     |
-| `shard`                     | number[]         | `[0, 1]`        | WebSocket 分片                                                                            |
+| 配置项                      | 类型             | 默认值          | 说明                                                                                                                                                       |
+| --------------------------- | ---------------- | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `app_id`                    | string           | —               | 单机器人 AppID；可通过扫码自动写入                                                                                                                         |
+| `secret`                    | string           | —               | AppSecret；Webhook 模式同时用于签名                                                                                                                        |
+| `bots`                      | object           | —               | 多机器人配置，键为 BotId/AppID，仅用于 WebSocket                                                                                                           |
+| `default_bot`               | string           | 单个机器人的 ID | 默认机器人，配置多个机器人时必填                                                                                                                           |
+| `master_key`                | string[]         | `[]`            | 主人 UserKey 列表                                                                                                                                          |
+| `master_id`                 | string[]         | `[]`            | 主人 UserId 列表                                                                                                                                           |
+| `route`                     | string           | `/webhook`      | Webhook 回调路由；显式配置后启用 Webhook                                                                                                                   |
+| `port`                      | string           | `17157`         | Webhook 本地监听端口；显式配置后启用 Webhook                                                                                                               |
+| `ws`                        | string           | —               | 已有 Webhook 转发服务的 WebSocket 地址                                                                                                                     |
+| `gatewayURL`                | string           | —               | 自定义 WebSocket 网关地址                                                                                                                                  |
+| `base_url_gateway`          | string           | —               | 网关域名代理                                                                                                                                               |
+| `base_url_app_access_token` | string           | —               | 获取 access_token 的域名代理                                                                                                                               |
+| `is_private`                | boolean          | `false`         | 私域机器人，影响默认事件订阅                                                                                                                               |
+| `sandbox`                   | boolean          | `false`         | 显式使用旧版沙盒域名；默认正式环境使用 api.bot.qq.com                                                                                                      |
+| `shard`                     | number[]         | `[0, 1]`        | WebSocket 分片                                                                                                                                             |
 | `intents`                   | string[]         | 自动组装        | 自定义事件订阅，覆盖默认值，见 [intents.ts](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/src/sdk/intents.ts)；通常省略，不要填空数组 |
-| `autoInteractionAck`        | boolean          | `true`          | 自动确认按钮、快捷菜单事件；关闭后由应用调用 `useInteraction().ack()`                     |
-| `markdownToText`            | boolean          | `false`         | 将 Markdown 和按钮降级为可读纯文本                                                        |
-| `hideUnsupported`           | boolean / number | `false`         | 消息降级时的隐藏级别，见下方说明                                                          |
+| `autoInteractionAck`        | boolean          | `true`          | 自动确认按钮、快捷菜单事件；关闭后由应用调用 `useInteraction().ack()`                                                                                      |
+| `markdownToText`            | boolean          | `false`         | 将 Markdown 和按钮降级为可读纯文本                                                                                                                         |
+| `hideUnsupported`           | boolean / number | `false`         | 消息降级时的隐藏级别，见下方说明                                                                                                                           |
 
 `hideUnsupported` 支持以下级别，转换后内容为空时跳过发送：
 
@@ -94,8 +94,8 @@ qq-bot:
 
 ## 文档目录
 
-| 文档                                              | 内容                                                         |
-| ------------------------------------------------- | ------------------------------------------------------------ |
+| 文档                                                                                                               | 内容                                                         |
+| ------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------ |
 | [安装与快速开始](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/GETTING_STARTED.md)            | 安装、路由注册和第一个消息回复                               |
 | [框架开发指南](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/FRAMEWORK.md)                    | 群聊、单聊、菜单、面板、管理能力及标准事件，业务开发优先阅读 |
 | [扫码登录](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/QR_LOGIN.md)                         | 授权流程、密钥重置和失败处理                                 |
@@ -104,4 +104,4 @@ qq-bot:
 | [QQ 专用 Markdown 扩展](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/MARKDOWN_EXTENSIONS.md) | Markdown 扩展语法和使用示例                                  |
 | [事件参考](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/EVENTS.md)                           | 事件映射、数据结构与读取示例                                 |
 | [常见问题与验证范围](https://github.com/lemonade-lab/alemonjs/blob/main/packages/qq-bot/FAQ.md)                    | 排障、能力覆盖和验证命令                                     |
-| [QQ 官方开发文档](https://bot.q.qq.com/wiki/)     | 平台接口与权限说明                                           |
+| [QQ 官方开发文档](https://bot.q.qq.com/wiki/)                                                                      | 平台接口与权限说明                                           |

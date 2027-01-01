@@ -11,7 +11,7 @@
   align-items: start;
   main {
     min-width: 0;
-    padding: 0 clamp(19px, 2.5vw, 36px) 52px;
+    padding: 0 clamp(19px, 2.5vw, 36px);
   }
   main :is(h2, h3) {
     letter-spacing: 0;
@@ -287,12 +287,12 @@
     text-align: left;
   }
 }
-.shell[data-page='7'] .card > p.border-t {
+.shell[data-page='7'] .data-list > p.border-t {
   font: 13px/1.8 ui-monospace, monospace;
   padding: 12px;
   border-color: var(--rail);
 }
-.shell[data-page='7'] .card > p.border-t:nth-child(even) {
+.shell[data-page='7'] .data-list > p.border-t:nth-child(even) {
   background: var(--field);
 }
 .shell[data-page='3'] .opsGrid {
@@ -434,7 +434,6 @@
   font-size: 12px;
   color: var(--dim);
 }
-.transfer,
 .file-drop,
 .recovery {
   border-radius: 10px;
@@ -443,19 +442,11 @@
   padding: 15px;
   overflow-wrap: anywhere;
 }
-.transfer summary {
-  cursor: pointer;
-  color: var(--accent);
-}
-.transfer input {
-  max-width: 100%;
-}
 .file-drop {
   text-align: center;
   border: 1px dashed var(--accent);
 }
 .file-drop button,
-.transfer .actions,
 .recovery .actions {
   margin-top: 12px;
 }
@@ -1306,29 +1297,51 @@ html[data-keyboard] dialog.sheet[open] {
 html[data-keyboard] dialog [role='listbox'] {
   max-height: max(72px, calc(var(--keyboard-height) - 134px));
 }
-html[data-keyboard] .shell main .saveBar {
-  position: static;
+html[data-keyboard] {
+  --kb-end: calc(var(--keyboard-top) + var(--keyboard-height));
+  .dialog[open] {
+    padding-block: 6px;
+  }
+  .dialog > .row:first-child,
+  .dialog :is(form > .actions, .commit) {
+    position: sticky;
+    z-index: 2;
+    bottom: 0;
+    padding-block: 4px;
+  }
+  .dialog > .row:first-child,
+  .dialog form > .actions {
+    background: var(--card);
+  }
+  .dialog > .row:first-child {
+    top: 0;
+    bottom: auto;
+  }
+  .dialog .stack {
+    gap: 8px;
+  }
+  .dialog .commit {
+    background: var(--accent);
+    color: var(--on);
+  }
+  &:not(:has(dialog[open])) {
+    body:after {
+      content: '';
+      display: block;
+      height: calc(100dvh - var(--keyboard-height) + 80px);
+    }
+    :is(main .saveBar, .access-submit, .run-sample) {
+      position: fixed;
+      inset: auto 8px calc(100dvh - var(--kb-end)) 8px;
+      width: auto;
+      z-index: 10;
+      padding-block: 6px;
+    }
+  }
 }
 @media (max-height: 320px) {
   .shell main .saveBar {
     position: static;
-  }
-}
-html[data-keyboard='regular'] .dialog :is(.access, .delivery-form) > .actions {
-  position: sticky;
-  bottom: 0;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
-  gap: 8px;
-  padding-block: 6px;
-  background: var(--card);
-  button {
-    min-height: 44px;
-    height: auto;
-    width: 100%;
-    padding: 6px;
-    white-space: normal;
   }
 }
 
@@ -1390,5 +1403,212 @@ dialog[role='alertdialog'] .warning-icon {
   }
   dialog[role='alertdialog'] button {
     min-height: 44px;
+  }
+}
+
+.sections {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-block: 10px;
+  button {
+    flex: 1 0 auto;
+  }
+}
+.task-body {
+  display: grid;
+  gap: 12px;
+}
+.shell .data-list,
+.shell [data-slot='data-table'] > .overflow-auto {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  max-height: 45dvh;
+}
+.shell dialog .data-list {
+  max-height: 50dvh;
+}
+.shell:not([data-page='0'], [data-page='panel']) main {
+  height: calc(100dvh - var(--bar));
+  display: flex;
+  flex-direction: column;
+}
+.shell
+  main
+  :is(.ops-center, .ops-center > fieldset, .card, .stack, .roles, .plugin-editor, .section-view, .rule-transfer, [data-slot='data-table']):has(
+    > .data-list,
+    > .overflow-auto,
+    > [data-slot='data-table'],
+    > .roleForm,
+    > .plugin-editor,
+    > .stack,
+    > .card > .data-list,
+    > fieldset > .card > .data-list,
+    > fieldset > .data-list,
+    > .card > [data-slot='data-table']
+  ) {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1;
+  align-items: stretch;
+  > .data-list,
+  > .overflow-auto {
+    max-height: none;
+  }
+  > button {
+    align-self: flex-start;
+  }
+}
+.shell .ops-center > .card:first-child {
+  flex: none;
+}
+.shell .dialog .task-body > button {
+  justify-self: start;
+}
+.shell main dialog .quick-actions {
+  grid-template-columns: repeat(auto-fit, minmax(min(175px, 100%), 1fr));
+  margin: 0;
+  gap: 4px;
+  button {
+    min-height: 40px;
+  }
+}
+.dialog:has(.task-body, .op-fields) {
+  width: min(510px, 100%);
+}
+.shell .dialog .task-body .data-list {
+  max-height: 40dvh;
+}
+.shell .dialog .task-body .row {
+  gap: 8px;
+}
+.shell .dialog .task-body .row input {
+  flex: 1;
+  min-width: 100px;
+}
+
+.shell .task-body p[role='status'] {
+  min-height: 22px;
+}
+.shell main .data-list {
+  scroll-padding-block: 6px;
+}
+.shell .sections button {
+  white-space: normal;
+}
+@media (max-width: 640px) {
+  .shell .sections {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .shell .sections:has(:nth-child(4)),
+  .shell .sections:not(:has(:nth-child(3))) {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .shell main .policy-fields input[type='datetime-local'] {
+    width: 100%;
+  }
+  .shell .dialog .delivery-form {
+    gap: 8px;
+  }
+  .shell main .overview-summary .stats {
+    margin-block: 0;
+    gap: 4px;
+  }
+  .shell main .overview-summary .stats button {
+    padding-block: 5px;
+  }
+  .shell main .trend-tabs {
+    margin-block: 6px;
+  }
+  .shell main .card:has(.trend-panel) .trend-panel {
+    margin-top: 4px;
+  }
+  .shell main .card:has(.trend-panel) p {
+    margin: 6px 0;
+  }
+  .shell main [data-slot='data-table'] .blank {
+    padding-block: 8px;
+  }
+  .shell main .ops-center .editor-actions {
+    justify-content: flex-end;
+  }
+}
+
+.shell .section-view .op-block > .data-list {
+  max-height: clamp(80px, 100dvh - 490px, 45dvh);
+}
+.shell .dialog .config-choices {
+  max-height: 24dvh;
+}
+.shell main .data-list > .op-block {
+  margin-block: 10px;
+}
+.shell .ops-center .section-view {
+  min-width: 0;
+}
+
+.shell main .data-list:empty {
+  display: none;
+}
+.shell .dialog .saving-fields {
+  display: contents;
+}
+.shell main .sections button {
+  padding-inline: 8px;
+}
+@media (max-width: 640px), (max-height: 760px) {
+  .shell main .sections {
+    margin: 0;
+  }
+  .shell .op-fields.policy-fields label {
+    padding-block: 6px;
+  }
+  .shell main .ops-center .card,
+  .shell main .ops-center > fieldset {
+    gap: 8px;
+  }
+  .shell main .ops-center > .card:first-child {
+    padding-block: 6px;
+  }
+  .shell:not([data-page='panel']) main {
+    padding-top: 10px;
+  }
+  .shell .ops-center .op-fields.policy-fields label {
+    padding-block: 5px;
+  }
+  .shell main .policy-fields input:not([type='checkbox']) {
+    width: 48%;
+  }
+  .shell main .ops-center .section-view .op-fields label {
+    font-size: 12px;
+  }
+  .shell main .overview-summary {
+    padding-block: 8px;
+    margin-bottom: 8px;
+  }
+  .shell .ops-center > fieldset > .card:not(.card .card) {
+    padding-block: 6px;
+  }
+  .shell main .section-view .opsGrid {
+    gap: 6px;
+  }
+  .shell main #rule-editor label {
+    padding-block: 5px;
+  }
+  .shell .editor-footer {
+    padding-block: 4px;
+  }
+}
+
+@media (max-width: 1150px), (max-height: 760px) {
+  .shell main > section:has(.quick-actions.footer) {
+    display: none;
+  }
+  .shell main:has(> .overview-summary) {
+    display: block;
   }
 }

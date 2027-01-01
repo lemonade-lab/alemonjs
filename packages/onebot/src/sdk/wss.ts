@@ -211,8 +211,8 @@ export class OneBotClient extends OneBotAPI {
   }
 
   #setBotStatus(self: OneBotV12Self | undefined, online: boolean) {
-    if (!self || typeof self.platform !== 'string' || !self.platform || self.platform.includes(':') ||
-        typeof self.user_id !== 'string' || !self.user_id) return;
+    if (!self || typeof self.platform !== 'string' || !self.platform || self.platform.includes(':') || typeof self.user_id !== 'string' || !self.user_id)
+      return;
     const platform = String(self.platform);
     const userId = String(self.user_id);
     const id = `${platform}:${userId}`;

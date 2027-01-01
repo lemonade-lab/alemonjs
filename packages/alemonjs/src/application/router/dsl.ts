@@ -639,8 +639,8 @@ export class Router<P extends string = string, E extends string = string> {
     if (scope.options.events?.length && !scope.options.events.includes(eventName as E)) return { matched: false };
     if (scope.options.platforms?.length && platform && !scope.options.platforms.includes(platform as P)) return { matched: false };
     const rule = getPlatformRouteTextRule(scope.options.routeText, platform);
-    const original=normalizeScopedRouteText(event.MessageText, rule);
-    const text=aliasText(getCurrentAppName(),original,'dsl');
+    const original = normalizeScopedRouteText(event.MessageText, rule);
+    const text = aliasText(getCurrentAppName(), original, 'dsl');
     if (text === null) return { matched: false };
     const lookupEvent = { ...event, MessageText: text, __route: undefined };
     const lookup = getLookupCandidates(lookupEvent, scope?.options.keyPolicy);
@@ -747,7 +747,7 @@ export class Router<P extends string = string, E extends string = string> {
       if (owner) reportCommand(event, match.eventName, owner, 'dsl', key, outcome);
     };
 
-    if (owner && (denied(event, owner, commandId(owner, 'dsl', key)) || !beginCommand(event,commandId(owner,'dsl',key)))) {
+    if (owner && (denied(event, owner, commandId(owner, 'dsl', key)) || !beginCommand(event, commandId(owner, 'dsl', key)))) {
       report('denied');
       return {
         matched: true,

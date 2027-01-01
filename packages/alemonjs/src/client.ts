@@ -38,7 +38,9 @@ const shutdown = async (reason: string) => {
   stopping = true;
   const drain = drainHttpServers();
 
-  if (drain !== undefined) { await drain; }
+  if (drain !== undefined) {
+    await drain;
+  }
   logger.info?.(`[client-bootstrap][${reason}] 收到信号，正在关闭...`);
 
   try {

@@ -14,7 +14,7 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { useState, useEffect } from 'preact/hooks';
 import { admin } from '../api/console';
-import { Dialog, useConsole } from './shared';
+import { Dialog, useConsole, Task } from './shared';
 import { useVisiblePoll } from './useVisiblePoll';
 import type { Listing } from '../../../../packages/alemonjs/src/types/console-market';
 import type { Managed } from '../../../../packages/alemonjs/src/types/console-market';
@@ -167,50 +167,54 @@ export default function Market({ history }: { history: boolean }) {
           <Button disabled={disabled} onClick={() => load(true)}>
             刷新
           </Button>
-          {!history && !!status.installed.length && (
-            <Button disabled={disabled} onClick={checkUpdates}>
-              检查更新
-            </Button>
-          )}
         </div>
       </div>
       {progress}
-      {status.installed.map(a => (
-        <Item key={a.id}>
-          <ItemContent>
-            <b>{a.name}</b> · {revision(a.active)}
-            <p>{a.source}</p>
-            <p>
-              安装版本 {a.active.version} · 运行版本 {a.runningVersion ?? '未确认'} ·{' '}
-              {a.checked ? '启动业务检查通过' : a.runtimeStatus === 'ready' ? '框架就绪' : '未就绪'}
-            </p>
-          </ItemContent>
-          <ItemActions>
-            <Button disabled={disabled} onClick={() => inspect(a.id)}>
-              选择版本
-            </Button>
-            {a.previous && (
-              <Button disabled={disabled} onClick={() => change('rollback', a.id, a.name)}>
-                回退到 {revision(a.previous)}
+      <div className='data-list'>
+        {status.installed.map(a => (
+          <Item key={a.id}>
+            <ItemContent>
+              <b>{a.name}</b> · {revision(a.active)}
+              <p>{a.source}</p>
+              <p>
+                安装版本 {a.active.version} · 运行版本 {a.runningVersion ?? '未确认'} ·{' '}
+                {a.checked ? '启动业务检查通过' : a.runtimeStatus === 'ready' ? '框架就绪' : '未就绪'}
+              </p>
+            </ItemContent>
+            <ItemActions>
+              <Button disabled={disabled} onClick={() => inspect(a.id)}>
+                选择版本
               </Button>
-            )}
-            <DropdownMenu
-              label={a.name + ' 卸载选项'}
-              disabled={disabled}
-              items={[
-                { label: '卸载并保留配置', danger: true, onSelect: () => change('uninstall', a.id, a.name) },
-                { label: '卸载并清除配置', danger: true, onSelect: () => change('uninstall', a.id, a.name, true) }
-              ]}
-            />
-          </ItemActions>
-        </Item>
-      ))}
+              {a.previous && (
+                <Button disabled={disabled} onClick={() => change('rollback', a.id, a.name)}>
+                  回退到 {revision(a.previous)}
+                </Button>
+              )}
+              <DropdownMenu
+                label={a.name + ' 卸载选项'}
+                disabled={disabled}
+                items={[
+                  { label: '卸载并保留配置', danger: true, onSelect: () => change('uninstall', a.id, a.name) },
+                  { label: '卸载并清除配置', danger: true, onSelect: () => change('uninstall', a.id, a.name, true) }
+                ]}
+              />
+            </ItemActions>
+          </Item>
+        ))}
+      </div>
       <p>仅管理从市场安装的插件。手动安装的插件仍可在「应用管理」中启停和重载。</p>
     </Card>
   );
   return (
     <>
-      {!history && installedList}
+      <div className='actions'>
+        <Task title={'已安装 · ' + status.installed.length}>{installedList}</Task>
+        {!history && !!status.installed.length && (
+          <Button disabled={disabled} onClick={checkUpdates}>
+            检查更新
+          </Button>
+        )}
+      </div>
       {history ? (
         <Card>
           <div className='row toolbar'>
@@ -244,6 +248,7 @@ export default function Market({ history }: { history: boolean }) {
             <Empty>暂无安装记录</Empty>
           ) : (
             <DataTable
+              columnDialog={Task}
               label='最近操作'
               rows={records}
               filterKey={JSON.stringify([query, filter])}
@@ -336,7 +341,7 @@ export default function Market({ history }: { history: boolean }) {
               </small>
             </div>
           )}
-          <div className='opsGrid'>
+          <div className='opsGrid data-list'>
             {visible.map(x => (
               <Card key={x.id} className='flex flex-col gap-3'>
                 <div className='row'>
@@ -357,7 +362,7 @@ export default function Market({ history }: { history: boolean }) {
           </div>
         </>
       )}
-      {history && installedList}
+
       {detail && (
         <Dialog title={detail.item.name} close={() => open(undefined)}>
           <p>{detail.item.description}</p>

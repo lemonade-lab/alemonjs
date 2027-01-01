@@ -11,7 +11,7 @@ import { Input } from '@/components/ui/input';
 import { Alert } from '@/components/ui/alert';
 import { useConfirm } from '@/components/ui/alert-dialog';
 import { admin } from '../api/console';
-import { Dialog, useConsole, EditorActions } from './shared';
+import { Dialog, useConsole, EditorActions, Task, Sections } from './shared';
 import { useVisiblePoll } from './useVisiblePoll';
 import './operations.scss';
 
@@ -25,7 +25,7 @@ const tips = [
   '同一行的条件同时满足才匹配。拒绝优先，全局限制始终有效。',
   '按处理顺序查看已注册的消息指令。匹配测试不执行处理器。',
   '保留最近 30 个有效配置快照。恢复前会自动备份，文件归属沿用当前布局。',
-  '启动时间和结束时间留空时立即生效且不自动结束。数值为 0 时关闭对应限制。',
+  '启动、结束时间留空时立即生效且不自动结束。数值为 0 时关闭对应限制。平台、账号和主人豁免作用于接收策略。插件名限定维护和并发。队列与发送间隔作用于全部账号。',
   '每 15 秒检查一次。阈值为 0 时关闭该项，同一异常五分钟内仅通知一次。',
   '任务执行中禁止重入。超时会标记并等待原任务结束，无法撤销已产生的业务操作。'
 ];
@@ -77,7 +77,7 @@ function OperationPage<K extends keyof Responses>({ index, page, View }: { index
       request.current++;
     };
   }, []);
-  useVisiblePoll(page === 'tasks' && !busy && !loading, 5000, refresh);
+  useVisiblePoll(page === 'tasks' && !busy && !loading, 5000, () => refresh());
   async function write(params: Params, confirmation?: string) {
     if (busy || loading) return false;
     if (confirmation && !(await ask({ title: '操作确认', description: confirmation, action: '确认执行', destructive: true }))) return false;
@@ -97,7 +97,9 @@ function OperationPage<K extends keyof Responses>({ index, page, View }: { index
     <div className='ops-center'>
       <Card>
         <div className='row'>
-          <p>{screen === 23 ? '仅在故障排查完成后恢复服务。' : screen === 20 ? '在不同实例之间转移指令规则。' : tips[index]}</p>
+          <Task title='使用说明'>
+            <p>{screen === 23 ? '仅在故障排查完成后恢复服务。' : screen === 20 ? '在不同实例之间转移指令规则。' : tips[index]}</p>
+          </Task>
           <Button
             disabled={busy || loading}
             onClick={async () => {
@@ -115,7 +117,11 @@ function OperationPage<K extends keyof Responses>({ index, page, View }: { index
           <fieldset id='editor-actions' disabled={busy || loading} />
         </div>
         {error && <Alert variant='warning'>{error}</Alert>}
-        {(loading || busy) && <p role='status'>操作执行中，请勿重复提交</p>}
+        {(loading || busy) && (
+          <p className='fixed bottom-4 right-4 z-50 bg-card p-2' role='status'>
+            操作执行中，请勿重复提交
+          </p>
+        )}
       </Card>
       {data ? (
         <fieldset disabled={busy || loading}>
@@ -156,6 +162,7 @@ function Selector({ value, set, probe = false }: { probe?: boolean; value: Targe
 function Scope({ data, read, write }: Context<'scope'>) {
   const [row, pick] = useState(data.items[0]);
   const [access, set] = useState<Access>(row?.access || {});
+  const [edit, editRule] = useState<{ k: string; i: number; value: Target }>();
   const [target, choose] = useState<Target>({ scope: 'channel' });
   const [verdict, show] = useState<Responses['probe']>();
   const guard = useDraft(JSON.stringify(access) !== JSON.stringify(row?.access || {}));
@@ -185,63 +192,92 @@ function Scope({ data, read, write }: Context<'scope'>) {
         </select>
       </label>
       <p>留空的条件不限。指定群聊时必须同时填写平台。空白允许名单会拒绝全部消息。</p>
-      {['deny', 'allow'].map(k => {
-        const rows: Target[] = access[k] || [];
-        return (
-          <div key={k} className='op-block'>
-            <div className='row'>
-              <h2>
-                {k === 'allow' ? '允许名单' : '拒绝名单'} · {rows.length}
-              </h2>
-              <Button onClick={() => set({ ...access, [k]: [...rows, {}] })}>添加{k === 'allow' ? '允许' : '拒绝'}规则</Button>
-              {access[k] && <Button onClick={() => set(withoutKey(access, k))}>移除名单</Button>}
-            </div>
-            {!rows.length && <p>{access[k] && k === 'allow' ? '拒绝全部' : '未限制'}</p>}
-            {rows.map((value, i) => (
-              <div key={i}>
-                <Selector value={value} set={v => set({ ...access, [k]: rows.map((r, j) => (j === i ? v : r)) })} />
-                <Button onClick={() => set({ ...access, [k]: rows.filter((_, j) => i !== j) })}>删除此行</Button>
+      <Sections names={['拒绝名单', '允许名单']}>
+        {['deny', 'allow'].map(k => {
+          const rows: Target[] = access[k] || [];
+          return (
+            <div key={k} className='op-block'>
+              <div className='row'>
+                <Button onClick={() => editRule({ k, i: rows.length, value: {} })}>添加{k === 'allow' ? '允许' : '拒绝'}规则</Button>
+                {access[k] && <Button onClick={() => set(withoutKey(access, k))}>移除名单</Button>}
               </div>
-            ))}
-          </div>
-        );
-      })}
-      <Button
-        onClick={() =>
-          write({ op: 'scope', name: row.name, access: Object.keys(access).length ? access : null }, '保存 ' + row.name + ' 的作用范围并立即生效？')
-        }
-      >
-        保存作用范围
-      </Button>
-      <h2>验证已生效规则</h2>
-      <Selector
-        probe
-        value={target}
-        set={v => {
-          probeId.current++;
-          choose(v);
-          show(undefined);
-        }}
-      />
-      <Button
-        onClick={async () => {
-          const id = ++probeId.current;
-          const value = await read({ page: 'probe', name: row.name, target });
-          if (id === probeId.current) show(value);
-        }}
-      >
-        测试范围
-      </Button>
-      {verdict && (
-        <p role='status'>
-          {verdict.allowed ? '允许' : '拒绝'} · {verdict.rule}
-        </p>
+              {!rows.length && <p>{access[k] && k === 'allow' ? '拒绝全部' : '未限制'}</p>}
+              <div className='data-list'>
+                {rows.map((value, i) => (
+                  <div key={i} className='row'>
+                    <Button onClick={() => editRule({ k, i, value })}>
+                      {Object.entries(value)
+                        .map(([name, v]) => (name === 'scope' ? (v === 'private' ? '私聊' : '群聊') : selectors[name as keyof typeof selectors] + ' ' + v))
+                        .join(' · ') || '不限条件'}
+                    </Button>
+                    <Button onClick={() => set({ ...access, [k]: rows.filter((_, j) => i !== j) })}>删除此行</Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          );
+        })}
+      </Sections>
+      {edit && (
+        <Dialog title={edit.k === 'deny' ? '拒绝规则' : '允许规则'} close={() => editRule(undefined)}>
+          <Selector value={edit.value} set={value => editRule({ ...edit, value })} />
+          <Button
+            className='commit'
+            variant='default'
+            onClick={() => {
+              const rows = [...(access[edit.k] || [])];
+              rows[edit.i] = edit.value;
+              set({ ...access, [edit.k]: rows });
+              editRule(undefined);
+            }}
+          >
+            应用规则
+          </Button>
+        </Dialog>
       )}
+      <EditorActions>
+        <Button
+          onClick={() =>
+            write({ op: 'scope', name: row.name, access: Object.keys(access).length ? access : null }, '保存 ' + row.name + ' 的作用范围并立即生效？')
+          }
+        >
+          保存作用范围
+        </Button>
+      </EditorActions>
+      <Task title='验证已生效规则'>
+        <Selector
+          probe
+          value={target}
+          set={v => {
+            probeId.current++;
+            choose(v);
+            show(undefined);
+          }}
+        />
+        <Button
+          className='commit'
+          onClick={async () => {
+            const id = ++probeId.current;
+            const value = await read({ page: 'probe', name: row.name, target });
+            if (id === probeId.current) show(value);
+          }}
+        >
+          测试范围
+        </Button>
+        <p role='status'>
+          {verdict && (
+            <>
+              {verdict.allowed ? '允许' : '拒绝'} · {verdict.rule}
+            </>
+          )}
+        </p>
+      </Task>
     </Card>
   );
 }
 function Backups({ data, write, read }: Context<'backups'>) {
   const [hour, set] = useState<number>(data.hour);
+  const [pending, requestDiff] = useState(false);
   const [diff, show] = useState<{ id: string; rows: Responses['diff'] }>();
   return (
     <Card>
@@ -249,45 +285,54 @@ function Backups({ data, write, read }: Context<'backups'>) {
         <h2>配置备份 · {data.items.length}</h2>
         <Button onClick={() => write({ op: 'backup' })}>立即备份</Button>
       </div>
-      <div className='op-fields'>
-        <Hour value={hour} set={set} />
-        <Button onClick={() => write({ op: 'backup-hour', hour })}>保存定时备份</Button>
-      </div>
-      {data.items.map(r => (
-        <div className='op-block' key={r.id}>
-          <div className='row'>
-            <b>{stamp(r.time)}</b>
-            <span>
-              {r.action} · {r.actor}
-            </span>
-            <Button
-              onClick={async () => {
-                const rows = await read({ page: 'diff', id: r.id });
-                if (rows) show({ id: r.id, rows });
-              }}
-            >
-              对比当前配置
-            </Button>
-          </div>
-          {diff?.id === r.id && diff && (
-            <>
-              {diff.rows.map(d => (
-                <div key={JSON.stringify(d.path)} className='row'>
-                  <span>
-                    {d.path.join(' / ')} · {d.now} → {d.saved} · {d.effect}
-                  </span>
-                  <Button onClick={() => write({ op: 'restore', id: r.id, path: d.path }, '仅恢复 ' + d.path.join(' / ') + '？')}>恢复此项</Button>
-                </div>
-              ))}
-              {diff.rows.length ? (
-                <Button onClick={() => write({ op: 'restore', id: r.id }, '恢复全部有效配置？端口等设置需重启生效。')}>整体恢复</Button>
-              ) : (
-                <p>内容一致</p>
-              )}
-            </>
-          )}
+      <Task title='定时备份'>
+        <div className='op-fields'>
+          <Hour value={hour} set={set} />
+          <Button onClick={() => write({ op: 'backup-hour', hour })}>保存定时备份</Button>
         </div>
-      ))}
+      </Task>
+      <div className='data-list'>
+        {data.items.map(r => (
+          <div className='op-block' key={r.id}>
+            <div className='row'>
+              <b>{stamp(r.time)}</b>
+              <span>
+                {r.action} · {r.actor}
+              </span>
+              <Button
+                disabled={pending}
+                onClick={async () => {
+                  requestDiff(true);
+                  const rows = await read({ page: 'diff', id: r.id });
+                  requestDiff(false);
+                  if (rows) show({ id: r.id, rows });
+                }}
+              >
+                对比当前配置
+              </Button>
+            </div>
+            {diff?.id === r.id && diff && (
+              <Dialog title='配置差异' close={() => show(undefined)}>
+                <div className='data-list'>
+                  {diff.rows.map(d => (
+                    <div key={JSON.stringify(d.path)} className='row'>
+                      <span>
+                        {d.path.join(' / ')} · {d.now} → {d.saved} · {d.effect}
+                      </span>
+                      <Button onClick={() => write({ op: 'restore', id: r.id, path: d.path }, '仅恢复 ' + d.path.join(' / ') + '？')}>恢复此项</Button>
+                    </div>
+                  ))}
+                </div>
+                {diff.rows.length ? (
+                  <Button onClick={() => write({ op: 'restore', id: r.id }, '恢复全部有效配置？端口等设置需重启生效。')}>整体恢复</Button>
+                ) : (
+                  <p>内容一致</p>
+                )}
+              </Dialog>
+            )}
+          </div>
+        ))}
+      </div>
     </Card>
   );
 }
@@ -374,14 +419,19 @@ function Traffic({ data, write }: Context<'traffic'>) {
   useChanged(rule);
   return (
     <Card>
-      <h2>维护模式 · {data.active ? '生效中' : '未生效'}</h2>
-      <Rules fields={maintenance} rule={rule} set={set} />
-      <h2>消息流量 · 当前积压 {data.window.pending}</h2>
-      <p>平台、账号和主人豁免作用于接收策略。插件名限定维护和并发。队列与发送间隔作用于全部账号。</p>
-      <Rules fields={traffic} rule={rule} set={set} />
-      <Button variant='default' onClick={() => write({ op: 'traffic', rule }, '确认立即应用维护和流量规则？')}>
-        保存流量策略
-      </Button>
+      <p>
+        维护{data.active ? '生效中' : '未生效'} · 积压 {data.window.pending}
+      </p>
+      <Sections names={['接收', '队列', '维护范围', '维护时间']}>
+        {[traffic.slice(0, 4), traffic.slice(4), maintenance.slice(0, 4), maintenance.slice(4)].map((fields, i) => (
+          <Rules key={i} fields={fields} rule={rule} set={set} />
+        ))}
+      </Sections>
+      <EditorActions>
+        <Button variant='default' onClick={() => write({ op: 'traffic', rule }, '确认立即应用维护和流量规则？')}>
+          保存流量策略
+        </Button>
+      </EditorActions>
     </Card>
   );
 }
@@ -435,7 +485,7 @@ function PushSettings({ value, apply, close }: { value: Delivery; apply: (next: 
     close();
   }
   return (
-    <Dialog title='告警推送设置' close={cancel}>
+    <Dialog icon={Bell} title='告警推送设置' close={cancel}>
       <form
         ref={form}
         className='stack delivery-form'
@@ -515,21 +565,24 @@ function Alerts({ data, write }: Context<'alerts'>) {
   return (
     <>
       <Card>
-        <h2>告警阈值</h2>
-        <Rules fields={thresholds} rule={rule} set={set} />
-        <h2>自动恢复</h2>
-        <Rules fields={actions} rule={rule} set={set} />
-        <h2>告警推送</h2>
-        <div className='row delivery-summary'>
-          <div>
-            <strong>{rule.bot && rule.destination ? (rule.channel ? '群聊' : '私聊') + ' · ' + rule.destination : '未设置消息接收方'}</strong>
-            <p>
-              {rule.bot && '发送账号 ' + rule.bot + ' · '}Webhook {rule.clear ? '待清除' : rule.webhook ? '待更新' : rule.configured ? '已配置' : '未配置'}
-            </p>
-          </div>
-          <Button onClick={() => show(true)}>推送设置</Button>
-        </div>
-        <p>暂停仅影响当前运行实例。未配置推送时仍会记录告警。</p>
+        <Sections names={['运行阈值', '资源阈值', '自动恢复', '告警推送']}>
+          <Rules fields={thresholds.slice(0, 3)} rule={rule} set={set} />
+          <Rules fields={thresholds.slice(3)} rule={rule} set={set} />
+
+          <Rules fields={actions} rule={rule} set={set} />
+          <>
+            <div className='row delivery-summary'>
+              <div>
+                <strong>{rule.bot && rule.destination ? (rule.channel ? '群聊' : '私聊') + ' · ' + rule.destination : '未设置消息接收方'}</strong>
+                <p>
+                  {rule.bot && '发送账号 ' + rule.bot + ' · '}Webhook {rule.clear ? '待清除' : rule.webhook ? '待更新' : rule.configured ? '已配置' : '未配置'}
+                </p>
+              </div>
+              <Button onClick={() => show(true)}>推送设置</Button>
+            </div>
+            <p>暂停仅影响当前运行实例。未配置推送时仍会记录告警。</p>
+          </>
+        </Sections>
         <EditorActions>
           <Button
             variant='default'
@@ -547,15 +600,16 @@ function Alerts({ data, write }: Context<'alerts'>) {
           </Button>
         </EditorActions>
         {editing && <PushSettings value={rule} apply={set} close={() => show(false)} />}
-      </Card>
-      <Card>
-        <h2>最近告警 · {data.events.length}</h2>
-        {!data.events.length && <Empty icon={Bell}>暂无告警记录</Empty>}
-        {data.events.map((r, i: number) => (
-          <p key={i}>
-            {stamp(r.time)} · {r.text} · {r.result}
-          </p>
-        ))}
+        <Task title={'最近告警 · ' + data.events.length}>
+          <div className='data-list'>
+            {!data.events.length && <Empty icon={Bell}>暂无告警记录</Empty>}
+            {data.events.map((r, i: number) => (
+              <p key={i}>
+                {stamp(r.time)} · {r.text} · {r.result}
+              </p>
+            ))}
+          </div>
+        </Task>
       </Card>
     </>
   );
@@ -578,47 +632,52 @@ function Tasks({ data, write }: Context<'tasks'>) {
         }}
       />
       {!rows.length && <Empty icon={Clock}>{query ? '未找到匹配任务' : '暂无调度任务'}</Empty>}
-      {rows.map(r => {
-        const action = (mode: string, ms?: number) =>
-          write({ op: 'task', id: r.id, mode, ms }, mode === 'run' ? '立即执行真实任务？一次性任务执行后将从计划中移除。' : undefined);
-        return (
-          <div className='op-block' key={r.id}>
-            <div className='row'>
-              <b>
-                {r.appName} · {r.label} {r.mode} · {r.type} {r.cron || (r.ms !== undefined ? r.ms + ' ms' : '')}
-              </b>
-              <span>
-                {r.running ? '执行中' : r.status === 'paused' ? '已暂停' : r.status ? '等待调度' : '已结束'} · {r.id}
-              </span>
-            </div>
-            <p>
-              上次 {stamp(r.history[0]?.start)} · 下次 {stamp(r.next)} · 跳过 {r.skipped || 0} 次
-            </p>
-            {r.status && (
-              <div className='op-fields'>
-                {r.cancellable && <Button onClick={() => action('abort')}>取消本次</Button>}
-                <Button disabled={r.running} onClick={() => action('run')}>
-                  运行一次
-                </Button>
-                <Button onClick={() => action(r.status === 'paused' ? 'resume' : 'pause')}>{r.status === 'paused' ? '恢复任务' : '暂停任务'}</Button>
-                <label>
-                  超时毫秒
-                  <Input min={0} type='number' value={timeouts[r.id] ?? r.timeout} onInput={e => edit({ ...timeouts, [r.id]: +e.currentTarget.value })} />
-                </label>
-                <Button onClick={() => action('timeout', timeouts[r.id] ?? r.timeout)}>设置超时</Button>
+      <div className='data-list'>
+        {rows.map(r => {
+          const action = (mode: string, ms?: number) =>
+            write({ op: 'task', id: r.id, mode, ms }, mode === 'run' ? '立即执行真实任务？一次性任务执行后将从计划中移除。' : undefined);
+          return (
+            <div className='op-block' key={r.id}>
+              <div className='row'>
+                <b>
+                  {r.appName} · {r.label} {r.mode} · {r.type} {r.cron || (r.ms !== undefined ? r.ms + ' ms' : '')}
+                </b>
+                <span>
+                  {r.running ? '执行中' : r.status === 'paused' ? '已暂停' : r.status ? '等待调度' : '已结束'} · {r.id}
+                </span>
               </div>
-            )}
-            <details>
-              <summary>执行历史 · {r.history.length}</summary>
-              {r.history.map((h, i: number) => (
-                <p key={i}>
-                  {stamp(h.start)} · {h.outcome} · {h.elapsed} ms {h.reason}
-                </p>
-              ))}
-            </details>
-          </div>
-        );
-      })}
+              <p>
+                上次 {stamp(r.history[0]?.start)} · 下次 {stamp(r.next)} · 跳过 {r.skipped || 0} 次
+              </p>
+              {r.status && (
+                <Task title='任务操作'>
+                  <div className='op-fields'>
+                    {r.cancellable && <Button onClick={() => action('abort')}>取消本次</Button>}
+                    <Button disabled={r.running} onClick={() => action('run')}>
+                      运行一次
+                    </Button>
+                    <Button onClick={() => action(r.status === 'paused' ? 'resume' : 'pause')}>{r.status === 'paused' ? '恢复任务' : '暂停任务'}</Button>
+                    <label>
+                      超时毫秒
+                      <Input min={0} type='number' value={timeouts[r.id] ?? r.timeout} onInput={e => edit({ ...timeouts, [r.id]: +e.currentTarget.value })} />
+                    </label>
+                    <Button onClick={() => action('timeout', timeouts[r.id] ?? r.timeout)}>设置超时</Button>
+                  </div>
+                </Task>
+              )}
+              <Task title={'执行历史 · ' + r.history.length}>
+                <div className='data-list'>
+                  {r.history.map((h, i: number) => (
+                    <p key={i}>
+                      {stamp(h.start)} · {h.outcome} · {h.elapsed} ms {h.reason}
+                    </p>
+                  ))}
+                </div>
+              </Task>
+            </div>
+          );
+        })}
+      </div>
     </Card>
   );
 }

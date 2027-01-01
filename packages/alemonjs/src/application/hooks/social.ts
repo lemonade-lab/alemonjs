@@ -1,3 +1,4 @@
+import { socialContacts } from './social-contacts';
 import { getPushFormats, checkPushFormats } from './push-formats';
 export { getPushFormats, checkPushFormats, type PushFormats } from './push-formats';
 import { Format, type DataEnums, ResultCode, createResult, sendAction } from './common';
@@ -186,7 +187,7 @@ export function useSocial(input?: ActionContext) {
   const caps = socialCapabilities(Platform);
   const event = { Platform, BotId };
   const call = createActionCaller(event);
-  async function directory(kind: 'friends' | 'groups', check: () => void = () => {}) {
+  async function fetchDirectory(kind: 'friends' | 'groups', check: () => void = () => {}) {
     if (!valid(BotId) || !caps[kind]) throw Error('不支持该通讯录');
     if (!caps.paged) {
       check();
@@ -214,6 +215,14 @@ export function useSocial(input?: ActionContext) {
       seen.add(after);
     }
     throw Error('通讯录超过分页上限');
+  }
+  const account = { platform: Platform, botId: BotId };
+  async function directory(kind: 'friends' | 'groups', check: () => void = () => {}) {
+    const started = Date.now();
+    const data = await fetchDirectory(kind, check);
+    check();
+    socialContacts.recordSnapshot(account, kind, data.rows, started, { complete: !data.partial });
+    return data;
   }
   async function members(guildId: string, options: { ordinaryGroup?: boolean; check?: () => void } = {}) {
     if (!valid(BotId) || !valid(guildId) || !caps.members) throw Error('不支持成员列表');
@@ -274,6 +283,22 @@ export function useSocial(input?: ActionContext) {
     });
   }
   async function send(to: SocialDestination, format: DataEnums[]) {
+    const denial = socialContacts.reason(account, to);
+    if (denial) return createResult(ResultCode.Fail, denial, null);
+    const result = await transmit(to, format);
+    const confirmed = result.code === ResultCode.Ok;
+    try {
+      socialContacts.recordDelivery(account, to, {
+        at: Date.now(),
+        state: confirmed ? 'confirmed' : 'unconfirmed',
+        detail: confirmed ? '' : '平台未确认'
+      });
+    } catch {
+      console.warn('[alemonjs] 联系人推送结果写入失败');
+    }
+    return result;
+  }
+  async function transmit(to: SocialDestination, format: DataEnums[]) {
     const target = socialTarget(Platform, BotId, to);
     if (!Array.isArray(format) || !format.length) throw Error('消息不能为空');
     const user = to.scope === 'user';
@@ -308,12 +333,17 @@ export function useSocial(input?: ActionContext) {
       capabilities: () => socialCapabilities(Platform),
       pushFormats: (scope: SocialDestination['scope']) => getPushFormats(Platform, BotId, scope),
       directory,
+      // Importers with their own transaction persist only after their commit.
+      fetchDirectory,
       members,
       async deleteFriend(userId: string) {
         if (!caps.features.includes('deleteFriend') || !valid(BotId) || !/^\d+$/.test(userId) || Number(userId) <= 0 || !Number.isSafeInteger(Number(userId)))
           throw Error('无效的好友操作');
+        const started = Date.now();
         const r = await sendAction({ action: 'friend.delete', payload: { event, BotId, UserId: userId, params: {} } });
-        return createResult(r.length && r.every(x => x.code === ResultCode.Ok && x.data !== false) ? ResultCode.Ok : ResultCode.Fail, 'friend.delete', null);
+        const ok = r.length && r.every(x => x.code === ResultCode.Ok && x.data !== false);
+        if (ok) socialContacts.recordRemoval(account, { scope: 'user', id: userId }, started);
+        return createResult(ok ? ResultCode.Ok : ResultCode.Fail, 'friend.delete', null);
       },
       send,
       prepare,

@@ -204,10 +204,10 @@ export function configureApp(s: Settings, name: string, patch: Record<string, un
     const path = ['apps', name, key];
 
     if (key === 'access') {
-      if(value===null) s.doc.deleteIn(path);
+      if (value === null) s.doc.deleteIn(path);
       else {
-        check(mapping(value),'无效范围');
-        s.doc.setIn(path,value);
+        check(mapping(value), '无效范围');
+        s.doc.setIn(path, value);
       }
     } else if (key === 'prefix') {
       check(typeof value === 'string' && value.length <= 64 && !/\s/.test(value), '前缀不能含空白');

@@ -126,7 +126,6 @@ Expose 不创建或切换聊天事件上下文，也不会自动执行 Router �
 
 自定义 PromiseLike 只读取一次 `then`，转为标准 Promise，调用方应使用 `await` 读取结果，不能依赖原对象的自定义方法或严格相等。同步普通返回值和同步抛错沿用原行为。
 
-
 ```ts
 import { createBackgroundRunner, Expose } from 'alemonjs';
 

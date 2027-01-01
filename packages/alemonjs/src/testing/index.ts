@@ -1,4 +1,4 @@
-import {releaseResources,openResources} from '../application/runtime/resources.js';
+import { releaseResources, openResources } from '../application/runtime/resources.js';
 import { runMediaEvent } from '../common/media-event.js';
 import { withAppContext } from '../application/runtime/app-context.js';
 import { runtimeScope, runtimeExecution, type RuntimeScope, type RuntimeExecution } from '../common/runtime-scope.js';

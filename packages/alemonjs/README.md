@@ -382,3 +382,26 @@ async function inspectGroup(event: ActionContext, userId: string) {
 - useRuntimeStatus() 返回版本、进程资源、当前分钟处理异常、应用和调度器汇总。cpu 以单核百分比计，rss、heap 单位字节，uptime 单位秒。loopP99 单位毫秒，首个采样周期前为 null。schedules 只统计框架调度器任务，不含插件内部队列。
 - await useConnection({})[0].accounts() 返回账号状态。heartbeatRttMs 仅在在线且有网关心跳实测数据时提供，当前由 QQ WebSocket 适配器提供。缺省时不要以零值或读取缓存耗时替代。
 - 发言计数、分时排行和隐私设置由插件按平台、机器人、群、成员和统计时区维护。可使用事件的 Timestamp、MessageId 和 IsBot，消息正文不需要写入统计库。
+
+## 共享联系人与主动消息权限
+
+从 2.2.2 起，框架在事件分发前记录可识别的好友和普通群。无需安装 Console。联系人按平台、机器人和目标类型隔离，保存在宿主工作目录的 `data/alemonjs/contacts.sqlite`，使用 Node.js 内置 SQLite，建议使用 Node.js 22.15+。部署时请持久化该目录。记录目标 ID、名称、互动时间和次数、关系、权限、去重标识摘要与最新推送状态，不保存消息正文。
+
+```ts
+import { socialContacts, useSocial } from 'alemonjs';
+
+const account = { platform: 'qq-bot', botId: '42' };
+const to = { scope: 'user', id: 'person' } as const;
+const contact = socialContacts.get(account, to);
+const friends = socialContacts.list(account, 'friends');
+const stats = socialContacts.summarize(friends);
+const reason = socialContacts.reason(account, to);
+if (!reason) {
+  const [api] = useSocial({ Platform: account.platform, BotId: account.botId });
+  await api.sendText(to, '通知');
+}
+```
+
+`reason` 返回空字符串表示没有已知禁发依据。明确删除好友、退群或拒收时，`useSocial` 在每次主动发送前拦截。权限未知时仍可尝试，收到过消息或发送成功不会产生授权。普通回复、频道、频道私信和直接调用适配器的底层操作不走这项检查。QQ 关系事件、主动消息开关和 `useGuild().botInfo` 的明确查询结果更新状态。
+
+`useSocial().directory` 同步框架联系人。需要自行提交事务的导入程序可使用 `fetchDirectory` 读取原始列表，事务成功后调用 `socialContacts.recordSnapshot`。插件卸载时不要关闭共享存储。

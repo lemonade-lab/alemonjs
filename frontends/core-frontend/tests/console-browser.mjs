@@ -52,6 +52,57 @@ async function verify(page, secret) {
   const check = (ok, label) => {
     if (!ok) throw Error(label);
   };
+  const fits = async label => {
+    const hidden = await page.evaluate(() => {
+      const scope = document.querySelector('dialog[open]') || document.querySelector('main') || document.body;
+      return Array.from(scope.querySelectorAll('button,input,select,textarea'))
+        .filter(el => {
+          if (el.closest('.data-list, .overflow-auto, .config-choices') || el.disabled) return false;
+          const rect = el.getBoundingClientRect();
+          return rect.width && rect.height && (rect.bottom > innerHeight + 1 || rect.top < 0);
+        })
+        .map(el => el.getAttribute('aria-label') || el.innerText || el.tagName);
+    });
+    check(!hidden.length, label + ' controls outside viewport: ' + hidden.join(','));
+  };
+  // Simulate keyboards that shrink only visualViewport (including a panned window).
+  const keyboardFit = async (field, selector, label) => {
+    await field.focus();
+    const failures = await field.evaluate(async (input, selector) => {
+      const v = window.visualViewport;
+      const paint = async () => {
+        v.dispatchEvent(new Event('resize'));
+        await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+      };
+      const failures = [];
+      try {
+        for (const [height, offsetTop] of [
+          [319, 0],
+          [280, 0],
+          [218, 28]
+        ]) {
+          Object.defineProperties(v, { height: { configurable: true, value: height }, offsetTop: { configurable: true, value: offsetTop } });
+          await paint();
+          const actions = Array.from(document.querySelectorAll(selector));
+          if (!actions.length) failures.push('missing actions');
+          const gap = Math.min(...actions.map(el => el.getBoundingClientRect().top)) - input.getBoundingClientRect().bottom;
+          if (gap < 3) failures.push([height, 'action gap', gap]);
+          for (const el of [input, ...actions]) {
+            const b = el.getBoundingClientRect();
+            const hit = document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2);
+            if (!b.width || b.top < offsetTop - 1 || b.bottom > offsetTop + height + 1 || !el.contains(hit))
+              failures.push([height, el.tagName, Math.round(b.top), Math.round(b.bottom), hit?.tagName]);
+          }
+        }
+      } finally {
+        delete v.height;
+        delete v.offsetTop;
+        await paint();
+      }
+      return failures;
+    }, selector);
+    check(!failures.length, label + ' keyboard hit test ' + JSON.stringify(failures));
+  };
   const text = (name, root = page) => root.getByText(name, { exact: true });
   const navigate = async name => {
     const link = page.locator('nav .links').getByRole('button', { name, exact: true });
@@ -66,11 +117,48 @@ async function verify(page, secret) {
   const save = page.getByRole('button', { name: '保存配置 · 1' });
   const guard = () => page.evaluate(() => !window.dispatchEvent(new Event('beforeunload', { cancelable: true })));
   await page.setViewportSize({ width: 1366, height: 840 });
+  // Failed entry module must leave a usable link, even when the host disables storage and channels.
+  const sandbox = await page.context().newPage();
+  sandbox.setDefaultTimeout(5000);
+  await sandbox.addInitScript(() => {
+    Object.defineProperty(window, 'BroadcastChannel', {
+      get() {
+        throw Error('unsupported');
+      }
+    });
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw Error('blocked');
+      }
+    });
+    Object.defineProperty(window.AbortSignal, 'timeout', { value: undefined });
+  });
+  const entryPath = '**/assets/index.js';
+  await sandbox.route(entryPath, route => route.abort());
+  await sandbox.goto(page.url());
+  await sandbox.unroute(entryPath);
+  await sandbox.locator('#loading').click();
+  await sandbox.locator('#credential').waitFor();
+  check(!(await sandbox.locator('#loading').count()), 'retry link remained after recovery');
+  await sandbox.locator('.theme').click();
+  await sandbox.close();
   // Both login forms were opened before either tab had a session.
   const second = await page.context().newPage();
   second.setDefaultTimeout(5000);
   await second.goto(page.url());
+  const originalTheme = await page.locator('html').getAttribute('data-theme');
+  await second.locator('.theme').click();
+  await page.locator('html[data-theme=' + (originalTheme === 'light' ? 'dark' : 'light') + ']').waitFor();
+  await second.locator('.theme').click();
+  await page.locator('html[data-theme=' + originalTheme + ']').waitFor();
   await second.locator('#credential').fill(secret);
+  await page.setViewportSize({ width: 320, height: 650 });
+  await fits('管理员登录');
+  await text('成员登录').click();
+  await fits('成员登录');
+  await keyboardFit(page.locator('#credential'), '.access-submit', 'member');
+  await text('返回管理员登录').click();
+  await page.setViewportSize({ width: 1366, height: 840 });
   await page.getByLabel('显示密码').click();
   check((await page.locator('#credential').getAttribute('type')) === 'text', 'password preview');
   await page.getByLabel('隐藏密码').click();
@@ -141,10 +229,28 @@ async function verify(page, secret) {
       initial.every(path => ['/assets/index.js', '/assets/index.css', '/assets/lemon.svg', '/assets/console-bot.svg'].includes(path)),
     'Unexpected initial downloads ' + initial
   );
+  await page.getByRole('button', { name: '账户与安全' }).click();
+  await page
+    .locator('dialog button')
+    .filter({ hasText: /修改密码|设置固定密码/ })
+    .click();
+  const passwordForm = page.locator('dialog form');
+  await passwordForm.waitFor();
+  for (const input of await passwordForm.locator('input').all()) await input.fill('test-only-1');
+  const repeat = passwordForm.getByLabel('确认新密码');
+  await repeat.fill('test-only-2');
+  await passwordForm.locator('button[type=submit]').click();
+  await text('两次密码不一致').waitFor();
+  check(await repeat.evaluate(el => el === document.activeElement && el.getAttribute('aria-invalid') === 'true'), 'password error did not focus confirmation');
+  await repeat.fill('test-only-1');
+  await text('两次密码不一致').waitFor({ state: 'detached' });
+  await page.keyboard.press('Escape');
+  await text('放弃修改').click();
+  await passwordForm.waitFor({ state: 'detached' });
   const sidebar = page.locator('nav[data-slot=sidebar]');
-  await text('展开全部').click();
-  check((await page.locator('.quick-actions button').count()) === 26, 'incomplete quick actions');
-  await text('收起').click();
+  await text('全部操作').click();
+  check((await page.locator('dialog .quick-actions button').count()) === 26, 'incomplete quick actions');
+  await page.keyboard.press('Escape');
   check((await page.locator('.quick-actions button').count()) === 4, 'expected four shortcuts');
   await sidebar.getByLabel('进入工作台').click();
   const surface = el => {
@@ -301,6 +407,7 @@ async function verify(page, secret) {
   await text('刷新当前页面').click();
   await text('已同步运行状态', notices).waitFor();
   await port.fill('34123');
+  await keyboardFit(port, '.saveBar button', 'settings');
   await page.waitForFunction(() => document.activeElement.getBoundingClientRect().bottom <= document.querySelector('.saveBar').getBoundingClientRect().top);
   check(
     await save.evaluate(el => {
@@ -369,11 +476,76 @@ async function verify(page, secret) {
     json.data.samples = [0, 5000, 180000].map((delta, i) => ({ ...row, time: now - 180000 + delta, cpu: i + 3 }));
     await route.fulfill({ response, json });
   });
+  const refocus = () => page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  const logPath = '**/api/system/logs';
+  const row = seq => ({ seq, level: 'info', plugin: 'test', text: 'line-' + seq, time: Date.now() });
+  let reads = 0;
+  await page.route(logPath, async route => {
+    const n = ++reads;
+    if (n === 1) await new Promise(resolve => setTimeout(resolve, 300));
+    await route.fulfill({
+      json: {
+        data: {
+          stream: n < 3 ? 'a' : 'b',
+          seq: n < 4 ? n : 503,
+          gap: n === 3,
+          items: n === 1 ? [row(1)] : n === 2 ? [row(1), row(2)] : n === 3 ? [row(3)] : Array.from({ length: 500 }, (_, i) => row(i + 4))
+        }
+      }
+    });
+  });
+  const firstRead = page.waitForRequest(logPath);
   await navigate('实时日志');
+  await firstRead;
+  await refocus();
+  await page.locator('.log-row').first().waitFor();
+  check(reads === 1, 'focus duplicated initial log read');
   await text('暂停刷新').click();
+  await refocus();
   await text('恢复刷新').click();
+  await page.locator('.log-row').filter({ hasText: 'line-2' }).waitFor();
+  check((await page.locator('.log-row').count()) === 2, 'duplicate log after resume');
+  await refocus();
+  await page.locator('.log-row').filter({ hasText: 'line-3' }).waitFor();
+  check((await page.locator('.log-row').count()) === 1, 'old stream remained after restart');
+  await refocus();
+  const logRows = page.locator('.log-row');
+  await logRows.first().filter({ hasText: 'line-503' }).waitFor();
+  await text('暂停刷新').click();
+  check((await logRows.count()) === 500 && (await logRows.last().innerText()).includes('line-4'), 'log ring order or cap');
+  const logSearch = page.getByLabel('搜索日志');
+  await logSearch.fill('LINE-503');
+  check((await logRows.count()) === 1, 'log search failed after rotation');
+  await logSearch.fill('');
+  check((await logRows.count()) === 500, 'clearing log search lost records');
+  await page.unroute(logPath);
+  const traces = '**/api/system/message-traces';
+  let release;
+  const pending = new Promise(resolve => {
+    release = resolve;
+  });
+  let traceReads = 0;
+  await page.route(traces, async route => {
+    const first = ++traceReads === 1;
+    if (!first) await pending;
+    await route.fulfill({ json: { data: first ? [{ id: 'trace-one', account: 'test-bot', time: Date.now(), result: '完成', steps: [] }] : [] } });
+  });
   await navigate('消息追踪');
   await page.getByLabel('筛选消息').fill('test-bot');
+  const traceEntry = page.locator('main button').filter({ hasText: 'test-bot' });
+  await traceEntry.waitFor();
+  const inFlight = page.waitForRequest(traces);
+  await refocus();
+  await inFlight;
+  await traceEntry.click();
+  await text('追踪详情').waitFor();
+  release();
+  await refocus();
+  await page.waitForTimeout(100);
+  check((await text('追踪详情').isVisible()) && traceReads === 2, 'late refresh replaced trace details');
+  await page.keyboard.press('Escape');
+  await traceEntry.waitFor({ state: 'detached' });
+  await page.unroute(traces);
   await navigate('消息调试');
   await page.getByText('脱敏样本', { exact: false }).waitFor();
   await page
@@ -382,6 +554,9 @@ async function verify(page, secret) {
     .waitFor();
   if (await text('运行样本').count()) {
     await page.getByLabel('测试消息').fill('测试样本');
+    await page.setViewportSize({ width: 320, height: 650 });
+    await keyboardFit(page.getByLabel('测试消息'), '.run-sample', 'sample');
+    await page.setViewportSize({ width: 1366, height: 840 });
     await text('重置样本').click();
     check((await page.getByLabel('测试消息').inputValue()) === '你好', 'sample reset failed');
     await page.getByLabel('测试场景').selectOption('mention');
@@ -393,6 +568,7 @@ async function verify(page, secret) {
   await page.locator('.trend-tabs button').nth(1).click();
   await page.locator('svg[aria-label^="常驻内存趋势"]').waitFor();
   await text('查看性能').click();
+  await text('平台连接', page.locator('.sections')).click();
   await text('独立重连').click();
   await alert.waitFor();
   check(await alert.getByRole('button', { name: '取消' }).evaluate(el => el === document.activeElement), 'destructive confirmation did not focus cancel');
@@ -400,15 +576,17 @@ async function verify(page, secret) {
   await text('a · 连接已恢复').waitFor({ timeout: 10000 });
   await page.getByText(/待收发验证.*心跳已确认/).waitFor();
   check(reconnected, 'reconnect was not sent');
+  await text('资源趋势').click();
   await text('采样中断 · 1 处').waitFor();
   await text('采样中断 · 1 处').press('Enter');
-  await page.locator('main [data-slot="collapsible"][open] p').first().waitFor();
-  await text('采样中断 · 1 处').click();
+  await page.locator('main dialog[open] p').first().waitFor();
+  await page.keyboard.press('Escape');
+  await text('处理器', page.locator('.sections')).click();
   const table = page.getByRole('table', { name: '插件处理器' });
   await table.getByRole('button', { name: '调用' }).click();
   await table.getByRole('button', { name: '调用' }).click();
   check((await table.locator('tbody td').first().innerText()) === '插件12', 'numeric sort');
-  check((await resources.count()) === 1, 'resource card duplicated after lazy load');
+  check((await resources.count()) === 0, 'resource card stacked behind handler list');
   await text('下一页').click();
   await text('2 / 2').waitFor();
   const pluginQuery = page.getByPlaceholder('搜索处理器插件');
@@ -421,11 +599,12 @@ async function verify(page, secret) {
   await avg.uncheck();
   check((await table.locator('thead th').count()) === 3, 'column still visible');
   await avg.check();
-  await text('显示列').click();
+  await page.keyboard.press('Escape');
   await page.setViewportSize({ width: 320, height: 730 });
   await page.getByLabel('插件处理器排序').selectOption('2');
   check((await table.locator('tbody td').first().innerText()) === '插件1', 'mobile sorting');
   await page.setViewportSize({ width: 1366, height: 840 });
+  await text('资源趋势').click();
   const graph = page.locator('main svg[aria-label*="趋势"]').first();
   check(await graph.locator('polyline').evaluate(el => el.points.length === 2), 'graph bridged missing samples');
   await graph.hover({ position: { x: 5, y: 10 } });
@@ -483,22 +662,39 @@ async function verify(page, secret) {
   await text('没有匹配的记录').waitFor();
   await historySearch.press('Escape');
   await page.getByRole('table', { name: '最近操作' }).locator('th[aria-sort=ascending]').waitFor();
+  await page.getByRole('button', { name: /已安装 ·/ }).click();
   await page.getByRole('button', { name: '回退到 0.9', exact: true }).click();
   check((await alert.innerText()).includes('1.0 → 0.9'), 'missing rollback versions');
   await answer('取消');
+  await page.keyboard.press('Escape');
   await navigate('更新中心');
   await text('批量检查').waitFor();
   await page.getByText(/运行健康 ·/).click();
   await page.getByText(/心跳延迟/).waitFor();
+  await page.keyboard.press('Escape');
   await navigate('作用范围');
   await text('添加拒绝规则').click();
   await page.getByLabel('用户', { exact: true }).first().fill('visitor');
+  await fits('添加拒绝规则');
+  await page.setViewportSize({ width: 320, height: 650 });
+  await keyboardFit(page.getByLabel('用户', { exact: true }).first(), 'dialog[open] .commit', 'scope');
+  await page.setViewportSize({ width: 1366, height: 840 });
+  await text('应用规则').click();
+  await text('允许名单').click();
+  check(!(await text('用户 visitor').count()), 'deny list visible while editing allow list');
+  await text('拒绝名单').click();
+  await text('用户 visitor').waitFor();
   await text('保存作用范围').click();
   await answer('确认执行');
   await page.locator('.ops-center > fieldset:enabled').waitFor();
+  await text('验证已生效规则').click();
   await page.getByLabel('用户', { exact: true }).last().fill('visitor');
+  await page.setViewportSize({ width: 320, height: 650 });
+  await keyboardFit(page.getByLabel('用户', { exact: true }).last(), 'dialog[open] .commit', 'probe');
+  await page.setViewportSize({ width: 1366, height: 840 });
   await text('测试范围').click();
   await page.getByText(/拒绝 · apps/).waitFor();
+  await page.keyboard.press('Escape');
   await navigate('配置历史');
   await text('立即备份').click();
   await page
@@ -508,9 +704,13 @@ async function verify(page, secret) {
     .waitFor();
   await text('对比当前配置').first().click();
   await text('内容一致').waitFor();
+  await page.keyboard.press('Escape');
   await navigate('维护与流量');
   await page.getByLabel('群聊每分钟上限').fill('42');
   check(await guard(), 'traffic draft not protected');
+  await text('维护时间').click();
+  await text('接收').click();
+  check((await page.getByLabel('群聊每分钟上限').inputValue()) === '42', 'switching policy lost draft');
   await text('重新读取').click();
   await answer('取消');
   check((await page.getByLabel('群聊每分钟上限').inputValue()) === '42', 'cancelled refresh lost edits');
@@ -518,12 +718,12 @@ async function verify(page, secret) {
   await answer('确认执行');
   await page.locator('.ops-center > fieldset:enabled').waitFor();
   await navigate('异常告警');
-  const cards = page.locator('.ops-center > fieldset > .card');
-  await cards.nth(1).waitFor();
-  check(await cards.evaluateAll(([a, b]) => Math.abs(b.getBoundingClientRect().top - a.getBoundingClientRect().bottom - 14) < 1), 'alert cards double gap');
+  await text('告警推送').click();
+  check(!(await page.getByLabel('离线秒数').count()), 'threshold editor stacked with delivery');
   await text('推送设置').click();
   const delivery = page.getByRole('dialog', { name: '告警推送设置' });
   await page.setViewportSize({ width: 320, height: 650 });
+  await fits('推送设置');
   check(await delivery.evaluate(el => el.scrollWidth <= el.clientWidth), 'delivery dialog overflow');
   await text('群聊', delivery).click();
   check((await delivery.locator('.delivery-target [aria-pressed=true]').innerText()) === '群聊', 'delivery selection');
@@ -550,6 +750,7 @@ async function verify(page, secret) {
       .evaluate(el => el.matches(':focus[aria-invalid=true]') && el.getAttribute('aria-describedby') === 'delivery-error'),
     'Webhook 地址 error focus'
   );
+  await keyboardFit(delivery.getByLabel('Webhook 地址'), 'dialog[open] form .actions button', 'delivery');
   // Model an overlay keyboard separately from a layout resize. Preserve pinch zoom.
   const keyboardCheck = await delivery.evaluate(async dialog => {
     const viewport = window.visualViewport;
@@ -568,7 +769,7 @@ async function verify(page, secret) {
       const actions = dialog.querySelector('.actions').getBoundingClientRect();
       const visible = box.top >= 0 && box.bottom <= 319 && input.top >= box.top && input.bottom <= actions.top && actions.bottom <= 319;
       await resize(218, 1);
-      const compact = dialog.getBoundingClientRect().bottom <= 218 && dialog.scrollHeight > dialog.clientHeight;
+      const compact = dialog.getBoundingClientRect().bottom <= 218 && dialog.querySelector('.actions').getBoundingClientRect().bottom <= 218;
       await resize(218, 2);
       return visible && compact && !document.documentElement.hasAttribute('data-keyboard');
     } finally {
@@ -593,7 +794,9 @@ async function verify(page, secret) {
   await delivery.getByLabel('发送机器人账号').fill('');
   await text('私聊', delivery).click();
   await text('应用设置', delivery).click();
+  await text('运行阈值').click();
   await page.getByLabel('离线秒数').fill('90');
+  await text('自动恢复').click();
   await page.getByLabel('观察期异常自动回退兼容版本，否则暂停').check();
   await text('保存告警规则').click();
   await answer('确认执行');
@@ -618,6 +821,15 @@ async function verify(page, secret) {
   await page.route('**/api/system/ops-read', commands);
   await navigate('指令管理');
   await text('测试匹配').click();
+  const match = page.getByRole('dialog', { name: '测试匹配' });
+  await page.setViewportSize({ width: 320, height: 650 });
+  await keyboardFit(match.getByLabel('测试文本'), 'dialog[open] .commit', 'command');
+  await page.setViewportSize({ width: 1366, height: 840 });
+  await match.getByLabel('测试文本').fill('/help');
+  await text('开始测试', match).click();
+  await text('管理指令', match).waitFor();
+  await page.keyboard.press('Escape');
+  await text('管理指令').waitFor();
   await text('指令规则导入 / 导出').click();
   const importRule = obj =>
     page.getByLabel('导入指令规则').evaluate((el, content) => {
@@ -630,14 +842,24 @@ async function verify(page, secret) {
   await page.getByText(/重复或无效的指令规则/).waitFor();
   await importRule({ version: 1, rules: [{ id: 'unknown-cmd', priority: 10, alias: '', cooldown: 0 }] });
   await text('未注册').waitFor();
+  check(!(await page.getByLabel('导入指令规则').count()), 'import and preview stacked');
+  await text('重新选择文件').click();
   await importRule({ version: 1, rules: [{ ...entry, priority: 24, permission: { master: false } }] });
   await text('检查变更').click();
   await page.locator('#rule-editor').waitFor();
   check(await guard(), 'missing command draft protection');
+  await page.setViewportSize({ width: 320, height: 650 });
+  for (const name of ['触发条件', '用户与平台', '群聊与账号', '权限']) {
+    await text(name, page.locator('.sections')).click();
+    await fits('指令编辑 ' + name);
+  }
+  await page.setViewportSize({ width: 1366, height: 840 });
+  await text('匹配测试').click();
   await page.getByLabel('测试内容').press('Enter');
   await text('已匹配 /help，未执行处理器。').waitFor();
   await page.getByLabel('测试内容').fill('new');
   check(!(await text('已匹配 /help，未执行处理器。').count()), 'old test result not cleared');
+  await page.keyboard.press('Escape');
   check(!(await page.getByLabel('搜索指令或插件').count()) && page.url().includes('#/rule/'), 'rule must have a dedicated editor');
   await page.getByRole('button', { name: '返回指令转移' }).click();
   await answer('取消');
@@ -664,7 +886,7 @@ async function verify(page, secret) {
   await page.getByLabel('筛选任务').fill('job');
   let count = 0;
   for (const width of [1366, 961, 960, 768, 375, 320]) {
-    await page.setViewportSize({ width, height: 812 });
+    await page.setViewportSize({ width, height: width === 320 ? 650 : 812 });
     if (width === 375) {
       await page.getByRole('button', { name: '账户与安全' }).click();
       const menuActions = page.locator('.account-actions .menu-action');
@@ -696,6 +918,19 @@ async function verify(page, secret) {
       if (name === '性能监控') await resources.first().waitFor();
       check((await resources.count()) === (name === '性能监控' ? 1 : 0), name + ' resource card count at ' + width);
       check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name + ' overflows at ' + width);
+      await fits(name + ' ' + width);
+      if (width === 320) {
+        const switcher = page.locator('main .sections button');
+        const n = await switcher.count();
+        for (let j = 1; j < n; j++) {
+          await switcher.nth(j).click();
+          await text('正在读取平台连接…').waitFor({ state: 'hidden' });
+          await text('正在加载处理器列表…').waitFor({ state: 'hidden' });
+          await fits(name + ' 子视图 ' + j);
+        }
+        if (n) await switcher.first().click();
+      }
+      check(!(await page.locator('main details').count()), name + ' has inline disclosure');
       count++;
     }
   }

@@ -181,12 +181,15 @@ const deactivateApp = async (appName: string, status: 'failed' | 'disposed', err
   releaseDefaultApiRouter(getRuntimeApp(appName));
   updateRuntimeAppStatus(appName, status, error);
   new ChildrenApp(appName).un();
-  const cleanup = drainTasks(appName).then(()=>dispatchAppDispose(appName, error, cycle)).then(()=>releaseResources(appName)).finally(() => {
-    draining.delete(appName);
-    releaseAppGeneration(appName, generation);
-    scheduleCancelByApp(appName);
-    unregisterAppDir(appName);
-  });
+  const cleanup = drainTasks(appName)
+    .then(() => dispatchAppDispose(appName, error, cycle))
+    .then(() => releaseResources(appName))
+    .finally(() => {
+      draining.delete(appName);
+      releaseAppGeneration(appName, generation);
+      scheduleCancelByApp(appName);
+      unregisterAppDir(appName);
+    });
   draining.set(appName, cleanup);
   let timer: ReturnType<typeof setTimeout>;
   try {
@@ -349,7 +352,9 @@ const managePackage = <T>(appName: string, operation: () => Promise<T>, refreshO
       if (draining.has(appName)) throw new DisposalPendingError(appName);
       let parent = parentOperations;
 
-      while (parent && !parent.name) { parent = parent.parent; }
+      while (parent && !parent.name) {
+        parent = parent.parent;
+      }
       const operations: PackageOperation = { name: appName, parent };
 
       try {
@@ -457,23 +462,25 @@ const mountPackage = async (appName: string, reload: boolean) => {
 export const loadAppPackage = (appName: string) => managePackage(appName, () => mountPackage(appName, false));
 
 /** Detach an application and await its disposal hooks. */
-export const unloadAppPackage = (appName: string) => managePackage(appName, async () => {
-  if (getRuntimeApp(appName)?.status === 'ready') {
-    await deactivateApp(appName, 'disposed');
-  } else {
-    await releaseResources(appName);
-  }
-});
+export const unloadAppPackage = (appName: string) =>
+  managePackage(appName, async () => {
+    if (getRuntimeApp(appName)?.status === 'ready') {
+      await deactivateApp(appName, 'disposed');
+    } else {
+      await releaseResources(appName);
+    }
+  });
 
 /** Replace an installed ESM application with the code currently on disk. */
-export const reloadAppPackage = (appName: string) => managePackage(appName, async () => {
-  const finish = beginHandover(appName, getChildrenApp(appName)?.cycle?.bufferCommands);
-  try {
-    return await mountPackage(appName, true);
-  } finally {
-    finish(getRuntimeApp(appName)?.status === 'ready');
-  }
-});
+export const reloadAppPackage = (appName: string) =>
+  managePackage(appName, async () => {
+    const finish = beginHandover(appName, getChildrenApp(appName)?.cycle?.bufferCommands);
+    try {
+      return await mountPackage(appName, true);
+    } finally {
+      finish(getRuntimeApp(appName)?.status === 'ready');
+    }
+  });
 
 /** Startup loader keeps a failed package from preventing other apps from loading. */
 export const loadChildrenFile = async (appName: string) => {

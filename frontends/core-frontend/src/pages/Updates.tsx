@@ -1,3 +1,4 @@
+import { Task, Dialog } from './shared';
 import './editor.scss';
 import { Empty } from '@/components/ui/empty-icon';
 import { useNavigation } from './navigation';
@@ -13,16 +14,18 @@ function Recovery({ data, write }: Pick<Context<'updates'>, 'data' | 'write'>) {
   return (
     <>
       {health.reason && <p className='failure-info'>{health.reason}</p>}
-      {data.items.map(r => (
-        <div key={r.name} className='op-block'>
-          {r.name} · {r.phase || r.current || '本地版本'}
-          {r.canRestore && !r.phase && (
-            <Button disabled={r.locked} onClick={() => write({ op: 'safe-rollback', name: r.name }, '仅切换上次版本指针，恢复启动前不会执行插件。')}>
-              回退上一版
-            </Button>
-          )}
-        </div>
-      ))}
+      <div className='data-list'>
+        {data.items.map(r => (
+          <div key={r.name} className='op-block'>
+            {r.name} · {r.phase || r.current || '本地版本'}
+            {r.canRestore && !r.phase && (
+              <Button disabled={r.locked} onClick={() => write({ op: 'safe-rollback', name: r.name }, '仅切换上次版本指针，恢复启动前不会执行插件。')}>
+                回退上一版
+              </Button>
+            )}
+          </div>
+        ))}
+      </div>
       {health.guarded ? (
         <Button onClick={() => write({ op: 'resume-service' }, '退出安全模式并重启，连接将断开，请重新登录。')}>恢复正常启动</Button>
       ) : (
@@ -103,49 +106,57 @@ export default function Updates(ctx: Context<'updates'>) {
           </Button>
         </div>
         {health && (
-          <details>
-            <summary>
-              运行健康 · {health.ready ? '已就绪' : '未就绪'} · {health.tasks} 个任务
-            </summary>
-            <p>
-              心跳延迟 {health.delay} ms · {health.guarded ? '独立守护' : '常规启动'}
-            </p>
-            {health.resources.map(r => (
-              <p key={r.name}>
-                {r.name} · 已登记 {r.count} · 已释放 {r.released} · 残留 {r.residual} {r.kinds.join(' / ')}
+          <Task title={'运行健康 · ' + (health.ready ? '已就绪' : '未就绪') + ' · ' + health.tasks + ' 个任务'}>
+            <div className='data-list'>
+              <p>
+                心跳延迟 {health.delay} ms · {health.guarded ? '独立守护' : '常规启动'}
               </p>
-            ))}
-            {health.handover.map(r => (
-              <p key={r.name}>
-                {r.name} · 等待 {r.pending} · 已分发 {r.dispatched} · 过期 {r.expired} · 拒绝 {r.rejected}
-              </p>
-            ))}
-          </details>
+              {health.resources.map(r => (
+                <p key={r.name}>
+                  {r.name} · 已登记 {r.count} · 已释放 {r.released} · 残留 {r.residual} {r.kinds.join(' / ')}
+                </p>
+              ))}
+              {health.handover.map(r => (
+                <p key={r.name}>
+                  {r.name} · 等待 {r.pending} · 已分发 {r.dispatched} · 过期 {r.expired} · 拒绝 {r.rejected}
+                </p>
+              ))}
+            </div>
+          </Task>
         )}
-        {data.observations?.map(r => (
-          <p key={r.name}>
-            {r.name} · {r.state} · 调用 {r.calls} · 失败 {r.failed} · 平均 {r.avg} ms
-          </p>
-        ))}
         {!data.items.length && <Empty icon={Download}>暂无市场插件或独立 Git 插件</Empty>}
-        {data.results.map(r => (
-          <p key={r.name}>
-            {r.name} · {r.result}
-          </p>
-        ))}
+        {!!(data.observations?.length || data.results.length) && (
+          <Task title='更新记录'>
+            <div className='data-list'>
+              {' '}
+              {data.observations?.map(r => (
+                <p key={r.name}>
+                  {r.name} · {r.state} · 调用 {r.calls} · 失败 {r.failed} · 平均 {r.avg} ms
+                </p>
+              ))}
+              {data.results.map(r => (
+                <p key={r.name}>
+                  {r.name} · {r.result}
+                </p>
+              ))}
+            </div>
+          </Task>
+        )}
       </Card>
-      {data.items.map(row => (
-        <UpdateItem
-          {...ctx}
-          key={row.name}
-          row={row}
-          checked={selected.includes(row.name)}
-          info={checks[row.name]}
-          view={value => setChecks(prev => ({ ...prev, [row.name]: value }))}
-          checking={checking}
-          toggle={() => select(v => (v.includes(row.name) ? v.filter(n => n !== row.name) : [...v, row.name]))}
-        />
-      ))}
+      <div className='data-list'>
+        {data.items.map(row => (
+          <UpdateItem
+            {...ctx}
+            key={row.name}
+            row={row}
+            checked={selected.includes(row.name)}
+            info={checks[row.name]}
+            view={value => setChecks(prev => ({ ...prev, [row.name]: value }))}
+            checking={checking}
+            toggle={() => select(v => (v.includes(row.name) ? v.filter(n => n !== row.name) : [...v, row.name]))}
+          />
+        ))}
+      </div>
     </>
   );
 }
@@ -159,6 +170,7 @@ function UpdateItem({
   view,
   checking
 }: Context<'updates'> & { view: (v: Checked) => void; checking: boolean; row: UpdateRow; checked: boolean; toggle: () => void; info?: Checked }) {
+  const [opened, show] = useState(false);
   const [item, set] = useState(row);
   const [migrate, allow] = useState(false);
   const version = info?.version;
@@ -173,6 +185,7 @@ function UpdateItem({
       if (value) {
         view({ ...value, version: value.versions[0] });
         set({ ...item, branch: value.branch || '' });
+        show(true);
       }
     } finally {
       wait(false);
@@ -205,8 +218,17 @@ function UpdateItem({
           ({ code: '仅代码', compatible: '兼容更新', migrate: '已迁移', irreversible: '不可逆迁移' } as Record<string, string>)[row.mode ?? ''] ||
           '当前数据兼容性未知'}
       </p>
-      {versions && (
-        <>
+      <Button disabled={!versions || loading || checking} onClick={() => show(true)}>
+        版本详情
+      </Button>
+      {opened && versions && (
+        <Dialog
+          title={row.name}
+          close={() => {
+            show(false);
+            allow(false);
+          }}
+        >
           <div className='op-fields'>
             {row.git && (
               <label>
@@ -250,44 +272,48 @@ function UpdateItem({
             本次单独切换允许数据迁移（含不可逆操作）
           </label>
           {versions.diff && (
-            <details>
-              <summary>分支差异 · {versions.diff}</summary>
-              {versions.commits.map((c: string) => (
-                <p key={c}>{c}</p>
-              ))}
-            </details>
+            <Task title={'分支差异 · ' + versions.diff}>
+              <div className='data-list'>
+                {versions.commits.map((c: string) => (
+                  <p key={c}>{c}</p>
+                ))}
+              </div>
+            </Task>
           )}
-        </>
+        </Dialog>
       )}
-      <div className='op-fields'>
-        <label>
-          <input type='checkbox' checked={item.locked} onChange={() => set({ ...item, locked: !item.locked })} />
-          锁定版本
-        </label>
-        <Hour value={item.hour} set={hour => set({ ...item, hour })} />
-        <Button
-          onClick={() =>
-            write(
-              { op: 'update-rule', name: item.name, branch: versions?.branch || item.branch, locked: item.locked, hour: item.hour },
-              item.hour >= 0 && !item.locked ? '允许定时安装依赖、执行可信构建脚本并热重载此插件。' : undefined
-            )
-          }
-        >
-          保存更新策略
-        </Button>
-      </div>
+      <Task title='更新策略'>
+        <div className='op-fields'>
+          <label>
+            <input type='checkbox' checked={item.locked} onChange={() => set({ ...item, locked: !item.locked })} />
+            锁定版本
+          </label>
+          <Hour value={item.hour} set={hour => set({ ...item, hour })} />
+          <Button
+            onClick={() =>
+              write(
+                { op: 'update-rule', name: item.name, branch: versions?.branch || item.branch, locked: item.locked, hour: item.hour },
+                item.hour >= 0 && !item.locked ? '允许定时安装依赖、执行可信构建脚本并热重载此插件。' : undefined
+              )
+            }
+          >
+            保存更新策略
+          </Button>
+        </div>
+      </Task>
       {row.history.length > 0 && (
-        <details>
-          <summary>历史版本 · {row.history.length}</summary>
-          {row.history.map((v: string, i: number) => (
-            <p key={i}>
-              <Button disabled={locked} onClick={() => change(v, true)}>
-                回退
-              </Button>{' '}
-              {v}
-            </p>
-          ))}
-        </details>
+        <Task title={'历史版本 · ' + row.history.length}>
+          <div className='data-list'>
+            {row.history.map((v: string, i: number) => (
+              <p key={i}>
+                <Button disabled={locked} onClick={() => change(v, true)}>
+                  回退
+                </Button>{' '}
+                {v}
+              </p>
+            ))}
+          </div>
+        </Task>
       )}
     </Card>
   );

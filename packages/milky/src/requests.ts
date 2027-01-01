@@ -19,7 +19,7 @@ export async function handleRequest(client: MilkyClient, action: Operation, p: R
         const input = { group_id, invitation_seq: sequence };
         response = await (p.approve ? client.acceptGroupInvitation(input) : client.rejectGroupInvitation(input));
       } else {
-        const notification_type = p.subType === 'invite' ? 'invited_join_request' as const : 'join_request' as const;
+        const notification_type = p.subType === 'invite' ? ('invited_join_request' as const) : ('join_request' as const);
         const input = { group_id, notification_seq: sequence, notification_type, is_filtered };
         response = await (p.approve ? client.acceptGroupRequest(input) : client.rejectGroupRequest({ ...input, reason: p.reason }));
       }

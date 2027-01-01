@@ -112,7 +112,13 @@ try {
     assert.equal(withEventMounts(current, true), true);
     assert.equal(current(), false);
     assert.equal(withoutEventMounts(current), true);
-    assert.throws(() => withoutEventMounts(() => { throw new Error('nested exit'); }), /nested exit/);
+    assert.throws(
+      () =>
+        withoutEventMounts(() => {
+          throw new Error('nested exit');
+        }),
+      /nested exit/
+    );
     assert.equal(current(), false);
   });
   checks.resource.emitDestroy();

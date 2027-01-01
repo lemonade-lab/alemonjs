@@ -60,20 +60,8 @@
     height: 36px;
     padding: 0 9px;
   }
-  details {
-    min-width: 0;
-    font-size: 13px;
-  }
-  summary {
-    cursor: pointer;
-    color: var(--link);
-  }
   p,
   small {
     line-height: 1.6;
-  }
-  details p {
-    margin-top: 8px;
-    font-variant-numeric: tabular-nums;
   }
 }

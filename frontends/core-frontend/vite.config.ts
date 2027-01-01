@@ -6,6 +6,34 @@ const SERVER_URL = process.env.VITE_ALEMONJS_SERVER_URL;
 export default defineConfig({
   // Keep assets usable when the UI is mounted behind a reverse-proxy path.
   base: './',
+  // Lucide emits a fixed array per icon. Sibling keys only need to be unique within that array.
+  plugins: [
+    {
+      name: 'validate-console-endpoints',
+      configResolved(config) {
+        for (const key of ['VITE_ALEMONJS_API_BASE', 'VITE_ALEMONJS_SERVER_URL']) {
+          const value = key === 'VITE_ALEMONJS_API_BASE' ? config.env[key] : SERVER_URL;
+          if (!value) continue;
+          try {
+            const url = new URL(value, key === 'VITE_ALEMONJS_API_BASE' ? 'http://localhost/' : undefined);
+            if (['http:', 'https:'].includes(url.protocol) && !url.username && !url.password && !/[?#]/.test(value)) continue;
+          } catch {
+            /* Never echo a potentially sensitive URL. */
+          }
+          throw Error(key + ' 请使用不含凭据、查询参数和片段的 HTTP(S) 地址');
+        }
+      }
+    },
+    {
+      name: 'compact-icon-keys',
+      apply: 'build',
+      transform(code, id) {
+        if (!id.includes('/lucide-preact/dist/esm/icons/') || !code.includes('= createLucideIcon(')) return;
+        let index = 0;
+        return code.replace(/\bkey: "[a-z0-9]+"/g, () => 'key: ' + index++);
+      }
+    }
+  ],
   define: {
     'import.meta.env.FRAMEWORK_VERSION': JSON.stringify(framework.version)
   },

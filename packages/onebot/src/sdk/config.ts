@@ -29,5 +29,4 @@ export const rejectPendingActions = (reason: Error, socket: WebSocket) => {
     }
     reject(reason);
   }
-
 };

@@ -74,12 +74,8 @@ test('聚合多账号状态，保留分页并拒绝重复游标', async () => {
   await mock(
     async ({ action, payload }) => {
       if (action === 'connection.status')
-        return [
-          ...ok({ Platform: 'slack', bots: [{ id: 'a' }], state: 'ready' }),
-          ...ok({ Platform: 'wechat', bots: [{ BotId: 'b', state: 'ready' }] })
-        ];
-      if (action === 'member.list')
-        return ok({ Items: [{ UserId: payload.params.After ? '2' : '1' }], NextCursor: payload.params.After ? '' : 'x' });
+        return [...ok({ Platform: 'slack', bots: [{ id: 'a' }], state: 'ready' }), ...ok({ Platform: 'wechat', bots: [{ BotId: 'b', state: 'ready' }] })];
+      if (action === 'member.list') return ok({ Items: [{ UserId: payload.params.After ? '2' : '1' }], NextCursor: payload.params.After ? '' : 'x' });
       return ok({ items: [{ id: '1' }], next: 'repeated' });
     },
     async () => {
@@ -106,10 +102,7 @@ test.after(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 test('公开 Hook 通过真实 Slack 与 LINE 驱动调用模拟 SDK', async () => {
-  const [{ createDriver: slack }, { createDriver: line }] = await Promise.all([
-    import('../../slack/lib/driver.js'),
-    import('../../line/lib/driver.js')
-  ]);
+  const [{ createDriver: slack }, { createDriver: line }] = await Promise.all([import('../../slack/lib/driver.js'), import('../../line/lib/driver.js')]);
   const deliveries = [];
   class App {
     event() {}
@@ -215,10 +208,7 @@ test('social requests separate invitations from join requests and preserve filte
   assert.equal(invitation.flag, '7');
   assert.equal(socialRequestDetails({ ...event, tag: 'milky.group_invited_join_request' }), undefined);
   assert.equal(socialRequestDetails({ name: 'private.guild.add', Platform: 'onebot', value: { flag: 'a', sub_type: 'add' } }), undefined);
-  assert.equal(
-    socialRequestDetails({ name: 'private.guild.add', Platform: 'icqq', value: { flag: 'a', sub_type: 'invite' } }).kind,
-    'invitation'
-  );
+  assert.equal(socialRequestDetails({ name: 'private.guild.add', Platform: 'icqq', value: { flag: 'a', sub_type: 'invite' } }).kind, 'invitation');
   const calls = [];
   await mock(
     async ({ action, payload }) => {
@@ -306,46 +296,54 @@ test('OneBot 12 账号路由声明、过期快照和重复适配器隔离', asyn
   const status = bots => ({ Platform: 'onebot', bots });
   const bot = BotId => ({ BotId, state: 'ready', canRouteByBotId: true });
   let results = ok(status([bot('qq:1'), bot('chat:bot:2')]));
-  await mock(async () => results, async () => {
-    const accounts = () => useConnection({})[0].accounts();
-    const list = async () => (await connectionSnapshot(true)).filter(x => x.Platform === 'onebot');
-    assert.ok((await accounts()).every(x => x.canRouteByBotId && x.ready));
-    assert.equal((await list()).filter(x => x.canRouteByBotId).length, 2);
-    results = ok(status([bot('qq:1')]));
-    const missing = (await list()).find(x => x.BotId === 'chat:bot:2');
-    assert.equal(missing.state, 'offline');
-    assert.equal(missing.canRouteByBotId, false);
-    results = [];
-    assert.ok((await list()).every(x => x.state === 'offline'));
-    results = [...ok(status([bot('qq:1')])), ...ok(status([]))];
-    assert.ok((await accounts()).every(x => !x.ready));
-    results.push(...ok(status([bot('qq:1')])));
-    assert.ok((await accounts()).every(x => !x.ready && !x.canRouteByBotId));
-    assert.ok((await list()).every(x => x.state === 'offline'));
-    results = ok({ selfId: '123', apiBaseUrl: 'mock', state: 'offline' });
-    assert.deepEqual(await accounts(), [{ platform: 'milky', botId: '123', ready: false }]);
-    results.push(...ok({ selfId: '123', apiBaseUrl: 'mock2', state: 'ready' }));
-    assert.ok((await accounts()).every(x => !x.ready));
-    assert.equal((await connectionSnapshot(true)).find(x => x.Platform === 'milky').state, 'offline');
-  });
+  await mock(
+    async () => results,
+    async () => {
+      const accounts = () => useConnection({})[0].accounts();
+      const list = async () => (await connectionSnapshot(true)).filter(x => x.Platform === 'onebot');
+      assert.ok((await accounts()).every(x => x.canRouteByBotId && x.ready));
+      assert.equal((await list()).filter(x => x.canRouteByBotId).length, 2);
+      results = ok(status([bot('qq:1')]));
+      const missing = (await list()).find(x => x.BotId === 'chat:bot:2');
+      assert.equal(missing.state, 'offline');
+      assert.equal(missing.canRouteByBotId, false);
+      results = [];
+      assert.ok((await list()).every(x => x.state === 'offline'));
+      results = [...ok(status([bot('qq:1')])), ...ok(status([]))];
+      assert.ok((await accounts()).every(x => !x.ready));
+      results.push(...ok(status([bot('qq:1')])));
+      assert.ok((await accounts()).every(x => !x.ready && !x.canRouteByBotId));
+      assert.ok((await list()).every(x => x.state === 'offline'));
+      results = ok({ selfId: '123', apiBaseUrl: 'mock', state: 'offline' });
+      assert.deepEqual(await accounts(), [{ platform: 'milky', botId: '123', ready: false }]);
+      results.push(...ok({ selfId: '123', apiBaseUrl: 'mock2', state: 'ready' }));
+      assert.ok((await accounts()).every(x => !x.ready));
+      assert.equal((await connectionSnapshot(true)).find(x => x.Platform === 'milky').state, 'offline');
+    }
+  );
 });
 
 test('缺失、截断、重复与完整空名单分别处理，前页总数不能在末页丢失', async () => {
   let data;
-  await mock(async () => ok(data), async () => {
-    const api = hook('onebot');
-    data = null;
-    await assert.rejects(api.members('123'), /成员查询失败/);
-    await assert.rejects(api.directory('friends'), /列表格式/);
-    data = { Items: [], Total: 0 };
-    assert.equal((await api.members('123')).partial, false);
-    assert.equal((await api.directory('friends')).partial, false);
-    for (data of [{ Items: [], HasMore: true }, { data: { items: [], total: 1 } }, { Items: [], NextCursor: 'next' },
-      [{ id: '1' }, { id: '1' }]]) {
-      assert.equal((await api.directory('friends')).partial, true);
-      assert.equal((await api.directory('groups')).partial, true);
+  await mock(
+    async () => ok(data),
+    async () => {
+      const api = hook('onebot');
+      data = null;
+      await assert.rejects(api.members('123'), /成员查询失败/);
+      await assert.rejects(api.directory('friends'), /列表格式/);
+      data = { Items: [], Total: 0 };
+      assert.equal((await api.members('123')).partial, false);
+      assert.equal((await api.directory('friends')).partial, false);
+      for (data of [{ Items: [], HasMore: true }, { data: { items: [], total: 1 } }, { Items: [], NextCursor: 'next' }, [{ id: '1' }, { id: '1' }]]) {
+        assert.equal((await api.directory('friends')).partial, true);
+        assert.equal((await api.directory('groups')).partial, true);
+      }
     }
-  });
+  );
   const pages = [{ Items: [{ UserId: '1' }], Total: 3, NextCursor: 'b' }, { Items: [{ UserId: '2' }] }];
-  await mock(async () => ok(pages.shift()), async () => assert.equal((await hook('qq-bot').members('123')).partial, true));
+  await mock(
+    async () => ok(pages.shift()),
+    async () => assert.equal((await hook('qq-bot').members('123')).partial, true)
+  );
 });

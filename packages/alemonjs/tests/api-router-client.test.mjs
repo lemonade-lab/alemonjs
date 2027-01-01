@@ -24,7 +24,15 @@ test('overlap client rejects stale, mixed and replayed requests and malformed un
   const send = async (list, control = false) => {
     replies = list;
     const message = once(child, 'message');
-    child.send({ url: 'http://127.0.0.1:' + server.address().port, n: list.length, parallel: 1, v: 3, overlap: true, control, followParallel: control ? 1 : 0 });
+    child.send({
+      url: 'http://127.0.0.1:' + server.address().port,
+      n: list.length,
+      parallel: 1,
+      v: 3,
+      overlap: true,
+      control,
+      followParallel: control ? 1 : 0
+    });
     return (await message)[0];
   };
   const busy = [503, '{"code":503}'];
@@ -80,11 +88,14 @@ test('post-reload concurrency varies without changing or overlapping the old wav
   let pending, seen, peak, early, finished;
   const server = createServer((req, res) => {
     if (++seen <= 2) {
-      setTimeout(() => {
-        finished++;
-        res.writeHead(503, { 'Content-Type': 'application/json' });
-        res.end('{"code":503}');
-      }, seen === 1 ? 1 : 80);
+      setTimeout(
+        () => {
+          finished++;
+          res.writeHead(503, { 'Content-Type': 'application/json' });
+          res.end('{"code":503}');
+        },
+        seen === 1 ? 1 : 80
+      );
       return;
     }
     if (finished !== 2) early = true;
@@ -103,7 +114,11 @@ test('post-reload concurrency varies without changing or overlapping the old wav
     await exit;
     await new Promise(resolve => server.close(resolve));
   });
-  for (const [followParallel, resetClock] of [[1, false], [4, false], [1, true]]) {
+  for (const [followParallel, resetClock] of [
+    [1, false],
+    [4, false],
+    [1, true]
+  ]) {
     pending = seen = peak = finished = 0;
     early = false;
     const message = once(child, 'message');

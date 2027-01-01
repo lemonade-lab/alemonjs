@@ -280,3 +280,24 @@
   white-space: normal;
   overflow-wrap: anywhere;
 }
+
+@media (max-height: 760px) {
+  .access-panel {
+    padding-block: 12px;
+  }
+  .access-form p {
+    margin: 6px 0 14px;
+  }
+  .access-intro {
+    gap: 10px;
+    padding-block: 16px 32px;
+  }
+  .access-art {
+    max-height: 28vh;
+  }
+}
+@media (max-width: 760px) and (max-height: 760px) {
+  .access-copy {
+    display: none;
+  }
+}

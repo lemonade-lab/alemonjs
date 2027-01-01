@@ -1,4 +1,4 @@
-import {sendQueued,delivery} from '../../console/traffic.js';
+import { sendQueued, delivery } from '../../console/traffic.js';
 import { transformCommandButtons } from '../../../command-policy.js';
 import { translate } from '../../../../common/i18n.js';
 import { runtimeScope, runtimeExecution, trackRuntimeTask } from '../../../../common/runtime-scope.js';
@@ -32,10 +32,20 @@ const setupActionResolve = (requestId: string, resolve: (value: Result[] | Promi
  * @param data
  */
 export const sendAction = (data: Actions): Promise<Result[]> => {
- if(runtimeScope.getStore()||!data.action?.startsWith('message.send'))return transmit(data);
- return sendQueued(()=>transmit(data),()=>[createResult(ResultCode.Fail,'发送队列已满',null)]).then(results=>{
-   delivery(!results.some(r=>r.code===ResultCode.Ok));return results;
- },error=>{delivery(true);throw error;});
+  if (runtimeScope.getStore() || !data.action?.startsWith('message.send')) return transmit(data);
+  return sendQueued(
+    () => transmit(data),
+    () => [createResult(ResultCode.Fail, '发送队列已满', null)]
+  ).then(
+    results => {
+      delivery(!results.some(r => r.code === ResultCode.Ok));
+      return results;
+    },
+    error => {
+      delivery(true);
+      throw error;
+    }
+  );
 };
 const transmit = (data: Actions): Promise<Result[]> => {
   const payload = data.payload as any;

@@ -56,5 +56,4 @@ export { permissionReason, validatePermission } from './application/runtime/cons
 export { reportCommand } from './application/runtime/lifecycle-callbacks.js';
 export { evaluateAccess } from './common/access-policy.js';
 export { panelActions } from './application/runtime/panel-runtime.js';
-export { registerPanelRuntime } from './application/runtime/panel-runtime.js';
 export type * from './types/workflow.js';

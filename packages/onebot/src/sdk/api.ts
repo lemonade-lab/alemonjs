@@ -37,7 +37,9 @@ const send = (
     // 设置唯一标识符
     data.echo = id;
     actionResolves.set(id, {
-      resolve, reject, socket: ws,
+      resolve,
+      reject,
+      socket: ws,
       sending: ['send_message', 'send_private_msg', 'send_group_msg', 'send_msg'].includes(data.action)
     });
     try {

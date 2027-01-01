@@ -1,11 +1,13 @@
+import { KeyRound } from 'lucide-preact';
 import { useDraft } from './drafts';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { useState } from 'preact/hooks';
+import { useState, useRef } from 'preact/hooks';
 import { admin } from '@/api/console';
 import type { Session } from './Access';
 import { Dialog } from './shared';
 export default function PasswordDialog({ session, close, changed }: { session: Session; close: () => void; changed: () => void }) {
+  const repeat = useRef<HTMLInputElement>(null);
   const [value, setValue] = useState('');
   const [password, setPassword] = useState('');
   const [confirmation, confirm] = useState('');
@@ -16,7 +18,6 @@ export default function PasswordDialog({ session, close, changed }: { session: S
     pending(true);
     fail('');
     try {
-      if (password !== confirmation) throw Error('两次密码不一致');
       await admin(session.token, 'auth-password', '', { value, password });
       changed();
     } catch (e) {
@@ -27,6 +28,8 @@ export default function PasswordDialog({ session, close, changed }: { session: S
   }
   return (
     <Dialog
+      icon={KeyRound}
+      locked={busy}
       title={session.method === 'code' ? '设置固定密码' : '修改密码'}
       close={() => {
         if (!busy) void guard(close)();
@@ -36,7 +39,13 @@ export default function PasswordDialog({ session, close, changed }: { session: S
         className='stack access'
         onSubmit={e => {
           e.preventDefault();
-          if (!busy) void submit();
+          if (busy) return;
+          if (password !== confirmation) {
+            fail('两次密码不一致');
+            repeat.current?.focus();
+            return;
+          }
+          void submit();
         }}
       >
         <fieldset className='password-fields' disabled={busy}>
@@ -56,7 +65,10 @@ export default function PasswordDialog({ session, close, changed }: { session: S
               type='password'
               autoComplete='new-password'
               value={password}
-              onInput={e => setPassword(e.currentTarget.value)}
+              onInput={e => {
+                fail('');
+                setPassword(e.currentTarget.value);
+              }}
             />
           </label>
           <label>
@@ -67,13 +79,23 @@ export default function PasswordDialog({ session, close, changed }: { session: S
               maxLength={32}
               type='password'
               autoComplete='new-password'
+              ref={repeat}
+              aria-invalid={!!error && password !== confirmation}
+              aria-describedby={error ? 'password-error' : undefined}
               value={confirmation}
-              onInput={e => confirm(e.currentTarget.value)}
+              onInput={e => {
+                fail('');
+                confirm(e.currentTarget.value);
+              }}
             />
           </label>
         </fieldset>
         <p className='setting-note'>保存后所有会话都会退出。忘记密码可用验证码重置。</p>
-        {error && <div role='alert'>{error}</div>}
+        {error && (
+          <div id='password-error' role='alert'>
+            {error}
+          </div>
+        )}
         <div className='actions'>
           <Button type='button' variant='ghost' disabled={busy} onClick={guard(close)}>
             取消

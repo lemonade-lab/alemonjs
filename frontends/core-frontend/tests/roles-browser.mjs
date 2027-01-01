@@ -81,6 +81,7 @@ async function verify(page, secret) {
   const initialViewport = page.viewportSize();
   for (const width of [1366, 1050, 1049, 501, 500, 375, 341, 340, 320]) {
     await page.setViewportSize({ width, height: 650 });
+    check(await text('保存角色').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), 'save role outside viewport ' + width);
     const gaps = await page.locator('.roleForm').evaluate(form => {
       const boxes = Array.from(form.children, child => child.getBoundingClientRect()).filter(rect => rect.height);
       return boxes.slice(1).map((box, i) => box.top - boxes[i].bottom);
@@ -95,14 +96,18 @@ async function verify(page, secret) {
   await search.fill('不存在的操作');
   await text('没有匹配的应用或操作').waitFor();
   await search.fill('编辑条目');
+  await page.locator('.roleApp[data-authorized=true]').getByRole('button', { name: '操作权限' }).click();
   await text('选择匹配操作').click();
+  await page.keyboard.press('Escape');
   await search.fill('');
+  await page.locator('.roleApp[data-authorized=true]').getByRole('button', { name: '操作权限' }).click();
   check(!(await page.getByLabel('其他权限', { exact: true }).isChecked()), 'permission filter granted hidden action');
   check(await page.getByLabel('编辑条目', { exact: true }).isChecked(), 'visible permission missing');
   await text('编辑条目').click();
   await text('编辑条目').click();
   await page.setViewportSize({ width: 360, height: 780 });
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'mobile overflow');
+  await page.keyboard.press('Escape');
   await text('保存角色').click();
   await page.setViewportSize({ width: 1366, height: 840 });
   await text('编辑员').waitFor();
@@ -128,12 +133,15 @@ async function verify(page, secret) {
   await page.setViewportSize({ width: 1366, height: 840 });
   await text('成员 0').click();
   await text('添加成员').click();
+  await page.setViewportSize({ width: 320, height: 650 });
+  check(await text('保存成员').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight), 'save member outside viewport');
   await page.getByLabel('成员账号').fill('operator');
   await page.getByPlaceholder('至少 8 个字符').fill('short');
   check(await text('保存成员').isDisabled(), 'short member password allowed');
   await page.getByPlaceholder('至少 8 个字符').fill(secret);
   await text('保存成员').click();
   await text('operator').waitFor();
+  await page.setViewportSize({ width: 1366, height: 840 });
   const context = await page.context().browser().newContext();
   const user = await context.newPage();
   user.setDefaultTimeout(6000);

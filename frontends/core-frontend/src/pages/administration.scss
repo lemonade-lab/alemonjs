@@ -138,10 +138,6 @@
     font-variant-numeric: tabular-nums;
   }
 }
-[data-slot='data-table'] details[open] {
-  width: 100%;
-}
-
 .filter-bar {
   max-width: 100%;
   select {

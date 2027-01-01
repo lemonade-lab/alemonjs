@@ -1,3 +1,4 @@
+import { recordPluginError } from './plugin-errors.js';
 import { isolatedTask, type TaskOptions } from './isolated-task.js';
 import { AsyncResource } from 'node:async_hooks';
 import { currentAppContext } from './app-context.js';
@@ -156,6 +157,9 @@ function safeInvoke(id: string, type: string, manual = false) {
     state.controller = undefined;
     state.running = false;
     state.pending = undefined;
+    if (row.outcome !== '已取消' && (failed || row.outcome.startsWith('超时'))) {
+      recordPluginError(item.appName, 'schedule', error, undefined, row.outcome.startsWith('超时'));
+    }
     state.failures = row.outcome === '已取消' ? state.failures ?? 0 : failed || row.outcome.startsWith('超时') ? (state.failures || 0) + 1 : 0;
     if (options?.pauseAfter && state.failures >= options.pauseAfter) schedulePause(id);
     if (failed) {

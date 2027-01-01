@@ -15,6 +15,13 @@ function bucket() {
   };
 }
 let current = bucket();
+const past: Pick<ReturnType<typeof bucket>, 'minute' | 'plugins'>[] = [];
+
+export function handlerHistory() {
+  const latest = minute();
+
+  return [...past.filter(row => row.minute > latest.minute - 60), latest];
+}
 let intervalMessages = 0;
 const samples: ReturnType<typeof sample>[] = [];
 let previous = process.cpuUsage(),
@@ -43,6 +50,8 @@ function sample() {
 }
 function minute() {
   if (current.minute !== Math.floor(Date.now() / 60000)) {
+    past.push({ minute: current.minute, plugins: new Map([...current.plugins].slice(0, 256)) });
+    if (past.length > 59) { past.shift(); }
     current = bucket();
   }
 
@@ -55,7 +64,7 @@ export function countMessage(duration: number, error: boolean) {
   const m = minute();
 
   m.received++;
-  if (timer) intervalMessages++;
+  if (timer) { intervalMessages++; }
   m.total += duration;
   if (error) {
     m.errors++;
@@ -81,8 +90,7 @@ export function countHandler(name: string, ms: number, error: boolean) {
     return;
   }
   observeHandler(name, error, ms);
-  if (error) failureStreaks.set(name, (failureStreaks.get(name) || 0) + 1);
-  else failureStreaks.delete(name);
+  if (error) { failureStreaks.set(name, (failureStreaks.get(name) || 0) + 1); } else { failureStreaks.delete(name); }
   const map = minute().plugins;
   const p = map.get(name) ?? { count: 0, total: 0, errors: 0 };
 

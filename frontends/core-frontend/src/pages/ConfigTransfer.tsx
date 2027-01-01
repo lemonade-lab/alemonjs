@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button';
 import { NativeSelect } from '@/components/ui/native-select';
 import { useState } from 'preact/hooks';
 import { admin, type Plugin } from '@/api/console';
-import { Dialog, useConsole } from './shared';
+import { Dialog, useConsole, Task, Sections } from './shared';
 
 export default function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: string; select: (name: string) => void }) {
   const ask = useConfirm();
@@ -78,7 +78,7 @@ export default function ConfigTransfer({ dirty, name, select }: { dirty: boolean
 
   return (
     <div className='stack'>
-      <h2>配置范围与导出</h2>
+      <h2>配置范围</h2>
       <div className='actions'>
         <NativeSelect
           aria-label='配置范围'
@@ -96,90 +96,93 @@ export default function ConfigTransfer({ dirty, name, select }: { dirty: boolean
             </option>
           ))}
         </NativeSelect>
-        <Button disabled={disabled} onClick={() => transfer()}>
-          {name ? '导出 YAML' : '导出全部 YAML'}
-        </Button>
-        <Button
-          disabled={disabled || !state.exportablePlugins?.length}
-          onClick={() => {
-            setError('');
-            setChosen(name && state.exportablePlugins.includes(name) ? [name] : []);
-            setPicker({ names: state.exportablePlugins });
-          }}
-        >
-          选择插件导出
-        </Button>
       </div>
-      <div
-        className='file-drop'
-        onDragOver={e => e.preventDefault()}
-        onDrop={e => {
-          e.preventDefault();
-          if (disabled) return;
-          const files = e.dataTransfer?.files;
-          if (!files || files.length !== 1 || !/\.ya?ml$/i.test(files[0].name)) {
-            setError('请选择一个 YAML 文件');
-            return;
-          }
-          void preview(files[0]);
-        }}
-      >
-        <p>拖入 YAML 文件，预览后选择需要导入的插件</p>
-        <Button
-          disabled={disabled}
-          onClick={() => {
-            const input = document.createElement('input');
-            input.type = 'file';
-            input.accept = '.yaml,.yml';
-            input.onchange = () => {
-              if (input.files?.[0]) void preview(input.files[0]);
-            };
-            input.click();
-          }}
-        >
-          导入 YAML
-        </Button>
-      </div>
-      <p>
-        {dirty ? '请先保存或撤销下方更改。' : name ? '仅处理该插件的业务配置。切换到「全部配置」可批量管理。' : '包括主文件和分文件的合并值，不含启动参数。'}{' '}
-        导入后部分设置需重启生效。
-      </p>
-      {name && location && (
-        <div className='stack'>
-          <p style={{ overflowWrap: 'anywhere' }}>{files.length ? '当前文件 · ' + files.join('、') : '此插件尚无业务配置，可先导入 YAML。'}</p>
-          {files.length > 0 && (
-            <div className='actions'>
-              {location.main && (
-                <Button
-                  variant='default'
-                  disabled={disabled}
-                  onClick={() => {
-                    setError('');
-                    void save('split', { name });
-                  }}
-                >
-                  拆分到独立文件
-                </Button>
-              )}
-              {location.fragments.length > 0 && (
-                <Button
-                  disabled={disabled}
-                  onClick={() => {
-                    setError('');
-                    void save('merge', { name });
-                  }}
-                >
-                  合并回主文件
-                </Button>
-              )}
-            </div>
-          )}
-          {location.main && <p style={{ overflowWrap: 'anywhere' }}>拆分目标 · alemon.config.{name.replace('/', '.')}.yaml</p>}
-          {files.length > 1 && <p>将按当前优先级合并该插件的全部字段，仅保留生效值。</p>}
+      <Sections names={['导出', '导入', '拆分合并']}>
+        <div className='actions'>
+          <Button disabled={disabled} onClick={() => transfer()}>
+            {name ? '导出 YAML' : '导出全部 YAML'}
+          </Button>
+          <Button
+            disabled={disabled || !state.exportablePlugins?.length}
+            onClick={() => {
+              setError('');
+              setChosen(name && state.exportablePlugins.includes(name) ? [name] : []);
+              setPicker({ names: state.exportablePlugins });
+            }}
+          >
+            选择插件导出
+          </Button>
         </div>
-      )}
-      {name && !location && <p>仅标准主文件 alemon.config.yaml 下的插件业务配置支持拆分与合并。</p>}
-      {!name && <BatchConfig disabled={disabled} />}
+        <div
+          className='file-drop'
+          onDragOver={e => e.preventDefault()}
+          onDrop={e => {
+            e.preventDefault();
+            if (disabled) return;
+            const files = e.dataTransfer?.files;
+            if (!files || files.length !== 1 || !/\.ya?ml$/i.test(files[0].name)) {
+              setError('请选择一个 YAML 文件');
+              return;
+            }
+            void preview(files[0]);
+          }}
+        >
+          <p>拖入 YAML 文件，预览后选择需要导入的插件</p>
+          <Button
+            disabled={disabled}
+            onClick={() => {
+              const input = document.createElement('input');
+              input.type = 'file';
+              input.accept = '.yaml,.yml';
+              input.onchange = () => {
+                if (input.files?.[0]) void preview(input.files[0]);
+              };
+              input.click();
+            }}
+          >
+            导入 YAML
+          </Button>
+        </div>
+        <>
+          {name && location && (
+            <Task title='文件拆分与合并'>
+              <p style={{ overflowWrap: 'anywhere' }}>{files.length ? '当前文件 · ' + files.join('、') : '此插件尚无业务配置，可先导入 YAML。'}</p>
+              {files.length > 0 && (
+                <div className='actions'>
+                  {location.main && (
+                    <Button
+                      variant='default'
+                      disabled={disabled}
+                      onClick={() => {
+                        setError('');
+                        void save('split', { name });
+                      }}
+                    >
+                      拆分到独立文件
+                    </Button>
+                  )}
+                  {location.fragments.length > 0 && (
+                    <Button
+                      disabled={disabled}
+                      onClick={() => {
+                        setError('');
+                        void save('merge', { name });
+                      }}
+                    >
+                      合并回主文件
+                    </Button>
+                  )}
+                </div>
+              )}
+              {location.main && <p style={{ overflowWrap: 'anywhere' }}>拆分目标 · alemon.config.{name.replace('/', '.')}.yaml</p>}
+              {files.length > 1 && <p>将按当前优先级合并该插件的全部字段，仅保留生效值。</p>}
+            </Task>
+          )}
+          {name && !location && <p>仅标准主文件 alemon.config.yaml 下的插件业务配置支持拆分与合并。</p>}
+          {!name && <BatchConfig disabled={disabled} />}
+        </>
+      </Sections>
+      <p>{dirty ? '请先保存或撤销配置修改。' : name ? '仅处理该插件的业务配置。' : '包含主文件和分文件，不含启动参数。'} 导入后部分设置需重启生效。</p>
       {picker && (
         <Dialog title={picker.file ? '选择要导入的插件' : '选择要导出的插件'} close={closePicker}>
           <div className='stack'>
@@ -239,12 +242,20 @@ function BatchConfig({ disabled }: { disabled: boolean }) {
   const available = state.apps.filter(app => app.location?.main);
   const separated = state.apps.filter(app => app.location?.fragments.length);
 
-  if (!available.length && !separated.length) return null;
+  if (!available.length && !separated.length) return <p>暂无可拆分或合并的插件配置</p>;
 
   return (
     <section className='config-batch' aria-label='插件配置批量管理'>
-      <BatchSection action='split' apps={available} disabled={disabled} />
-      <BatchSection action='merge' apps={separated} disabled={disabled} />
+      {available.length > 0 && (
+        <Task title='批量拆分'>
+          <BatchSection action='split' apps={available} disabled={disabled} />
+        </Task>
+      )}
+      {separated.length > 0 && (
+        <Task title='批量合并'>
+          <BatchSection action='merge' apps={separated} disabled={disabled} />
+        </Task>
+      )}
       <small>跨文件的同名字段只保留当前生效值，加载策略保持不变。</small>
     </section>
   );

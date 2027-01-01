@@ -17,7 +17,7 @@ export function socialRequestDetails(event: Record<string, any>) {
   const flag = String(raw.flag || (friend ? data.initiator_uid : data.invitation_seq) || event.MessageId || '');
   if (!flag) return;
   return {
-    kind: friend ? 'friend' as const : 'invitation' as const,
+    kind: friend ? ('friend' as const) : ('invitation' as const),
     flag,
     userId: String(event.UserId ?? data.initiator_id ?? data.user_id ?? ''),
     groupId: String(data.group_id ?? event.GuildId ?? event.ChannelId ?? ''),
@@ -44,7 +44,11 @@ export const useRequest = (context?: ActionContext) => {
     try {
       const results = await sendAction({
         action: 'request.friend',
-        payload: { event, BotId: event.BotId, params: { flag: params.flag, approve: params.approve, remark: params.remark, ...(params.filtered !== undefined ? { filtered: params.filtered } : {}) } }
+        payload: {
+          event,
+          BotId: event.BotId,
+          params: { flag: params.flag, approve: params.approve, remark: params.remark, ...(params.filtered !== undefined ? { filtered: params.filtered } : {}) }
+        }
       });
       const result = results.find(item => item.code === ResultCode.Ok);
 

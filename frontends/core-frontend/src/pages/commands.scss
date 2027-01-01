@@ -1,33 +1,22 @@
-#rule-editor {
-  border-radius: 12px;
-  background: var(--directory);
-  padding: 16px;
-}
-#rule-editor .op-fields {
-  margin-bottom: 16px;
-}
-.shell .ops-center #rule-editor {
-  background: none;
-  padding: 0;
-}
 .shell .ops-center #rule-editor .op-fields {
   display: grid;
   grid-template-columns: 1fr;
   gap: 0;
 }
 #rule-editor label {
-  padding-block: 12px;
+  font-size: 12px;
+  padding-block: 8px;
   border-bottom: 1px solid var(--rail);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
 }
 #rule-editor label input[type='checkbox'] {
   order: 1;
 }
 #rule-editor label :is(select, input:not([type='checkbox'])) {
-  width: min(100%, 350px);
+  width: min(44%, 350px);
 }
 .rule-transfer .file-drop {
   display: grid;
@@ -59,23 +48,16 @@
 }
 .shell .ops-center .entity-picker select {
   width: auto;
-  flex: 1 1 220px;
-}
-.match-test {
-  margin: 20px 0;
-}
-.match-test .row {
-  margin-top: 10px;
-}
-.match-test input {
-  flex: 1 1 210px;
-}
-.rule-extras summary {
-  cursor: pointer;
-  font-weight: 600;
-  line-height: 2;
+  flex: 1 1 120px;
 }
 #rule-editor input,
 #rule-editor select {
   min-width: 0;
+}
+
+#rule-editor .section-view {
+  margin-bottom: 10px;
+}
+.shell .ops-center .entity-picker {
+  margin: 0;
 }

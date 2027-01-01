@@ -79,14 +79,20 @@ test('服务器和 QQ 频道管理要求可验证的成员与服务器身份', a
       [{ guild_id: '999', owner_id: '33' }, { user: { id: '888' } }],
       [{ id: '123', owner_id: Number.MAX_SAFE_INTEGER + 1 }, { user: { id: ['22'] } }]
     ]) {
-      await run(async () => {
-        assert.notEqual((await useGuildDirectory(ctx)[0].info()).code, ResultCode.Ok);
-        assert.notEqual((await useMember(ctx)[0].profile({ userId: '22' })).code, ResultCode.Ok);
-      }, { 'guild.info': guild, 'member.info': member });
+      await run(
+        async () => {
+          assert.notEqual((await useGuildDirectory(ctx)[0].info()).code, ResultCode.Ok);
+          assert.notEqual((await useMember(ctx)[0].profile({ userId: '22' })).code, ResultCode.Ok);
+        },
+        { 'guild.info': guild, 'member.info': member }
+      );
     }
-    await run(async () => {
-      assert.equal((await useGuildDirectory(ctx)[0].info()).data.ownerId, '33');
-      assert.equal((await useMember(ctx)[0].profile({ userId: '22' })).data.isBot, true);
-    }, { 'guild.info': { id: '123', master_id: '33' }, 'member.info': { user: { id: '22', bot: true } } });
+    await run(
+      async () => {
+        assert.equal((await useGuildDirectory(ctx)[0].info()).data.ownerId, '33');
+        assert.equal((await useMember(ctx)[0].profile({ userId: '22' })).data.isBot, true);
+      },
+      { 'guild.info': { id: '123', master_id: '33' }, 'member.info': { user: { id: '22', bot: true } } }
+    );
   }
 });

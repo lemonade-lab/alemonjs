@@ -8,6 +8,7 @@ import type { EventsEnum } from '../../../types/index.js';
 type Bot = { Platform: string; BotId: string; seen: number; state: string; canRouteByBotId?: boolean; reconnects?: number; heartbeatRttMs?: number };
 const instances = new Map<string, string>();
 const bots = new Map<string, Bot>();
+
 function remember(Platform: string, BotId: string, state?: string, reconnects?: number, canRouteByBotId = false) {
   if (!Platform || !BotId) {
     return;
@@ -41,13 +42,14 @@ export function observeConnection(event: EventsEnum) {
   if (runtimeScope.getStore() || !event.BotId || !event.Platform) {
     return;
   }
-  if (event.name === 'connection.ready') reportAccount(JSON.stringify([String(event.Platform), String(event.BotId)]), { state: 'connecting' });
+  if (event.name === 'connection.ready') { reportAccount(JSON.stringify([String(event.Platform), String(event.BotId)]), { state: 'connecting' }); }
   recordReceipt(event);
   remember(String(event.Platform), String(event.BotId), event.name === 'connection.ready' ? 'ready' : undefined);
 }
 // Once an adapter reports its roster, a failed probe must not revive a cached route.
 const rosterPlatforms = new Set<string>();
 let discovering: Promise<void> | undefined;
+
 function discoverAccounts() {
   return (discovering ??= discoverOnce().finally(() => {
     discovering = undefined;
@@ -59,13 +61,14 @@ async function discoverOnce() {
   const oneBotSources = statuses.filter(r => r.code === ResultCode.Ok && r.data?.Platform === 'onebot' && Array.isArray(r.data.bots));
   const multipleMilky = statuses.filter(r => r.code === ResultCode.Ok && r.data?.selfId && r.data?.apiBaseUrl).length > 1;
   const reported = new Set<string>();
+
   instances.clear();
   for (const r of statuses) {
     if (r.code !== ResultCode.Ok) {
       continue;
     }
     if (Array.isArray(r.data?.bots)) {
-      if (r.data.Platform) rosterPlatforms.add(r.data.Platform);
+      if (r.data.Platform) { rosterPlatforms.add(r.data.Platform); }
       for (const b of r.data.bots) {
         const duplicate = r.data.Platform === 'onebot' && oneBotSources.length > 1;
         const key = remember(
@@ -75,9 +78,10 @@ async function discoverOnce() {
           b.reconnectAttempts,
           !duplicate && b.canRouteByBotId === true
         );
+
         if (key) {
           if (!duplicate && (b.state ?? r.data.state) === 'ready' && Number.isFinite(b.heartbeatRttMs) && b.heartbeatRttMs >= 0) {
-            bots.get(key)!.heartbeatRttMs = b.heartbeatRttMs;
+            bots.get(key).heartbeatRttMs = b.heartbeatRttMs;
           }
           reportAccount(key, { ...b, state: duplicate ? 'offline' : b.state ?? r.data.state });
           reported.add(key);
@@ -89,6 +93,7 @@ async function discoverOnce() {
     } else if (r.data?.selfId && r.data?.apiBaseUrl) {
       rosterPlatforms.add('milky');
       const key = remember('milky', String(r.data.selfId), multipleMilky ? 'offline' : r.data.state ?? 'ready');
+
       if (key) {
         reportAccount(key, { state: multipleMilky ? 'offline' : r.data.state ?? 'ready', capabilities: { healthCheck: true } });
         reported.add(key);
@@ -106,7 +111,8 @@ async function discoverOnce() {
 }
 
 export async function connectionSnapshot(refresh = false) {
-  if (refresh || !bots.size) await discoverAccounts();
+  if (refresh || !bots.size) { await discoverAccounts(); }
+
   return [...bots].map(([key, b]) => ({ ...b, key, health: accountHealth(key), canReconnect: !!instances.get(key) }));
 }
 
@@ -115,8 +121,10 @@ export async function reconnectAccount(Platform: string, BotId: string) {
   await discoverAccounts();
   const key = JSON.stringify([Platform, BotId]);
   const instance = instances.get(key);
+
   check(instance && bots.has(key), '当前连接不支持独立重连或账号不唯一', 409);
   const results = await sendAction({ action: 'connection.reconnect', payload: { Platform, BotId, instance } });
+
   check(
     results.some(r => r.code === ResultCode.Ok && r.data?.instance === instance && r.data.BotId === BotId && r.data.Platform === Platform),
     '重连未确认，请检查登录状态并刷新连接',

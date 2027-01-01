@@ -17,79 +17,80 @@ process.on('message', async ({ url, headers, n, parallel, v, queue, overlap, rat
     const origin = performance.now();
     let schedule = origin;
     let next = 0;
-    const run = (limit, end) => Promise.all(
-      Array.from({ length: Math.min(limit, end - next) }, async () => {
-        while (next < end) {
-          const i = next++;
-          // Assign deadlines independently of completion. Keep the initial
-          // overlap wave simultaneous so the guard barrier can fill.
-          const slot = overlap ? Math.max(0, i - parallel + 1) : i;
-          const due = rate ? schedule + slot * 1000 / rate : undefined;
-          if (rate) {
-            let remaining;
-            while ((remaining = due - performance.now()) > 0) await delay(Math.ceil(remaining));
-          }
-          const start = performance.now();
-          if (phases?.pending) phases.pending[i] = start - due;
-          await new Promise((resolve, reject) => {
-            const req = get(url, { headers, agent }, res => {
-              if (phases) {
-                const entered = Number(res.headers['x-soak-entered']) - performance.timeOrigin;
-                if (!Number.isFinite(entered)) {
-                  res.resume();
-                  reject(Error('Missing server arrival timestamp'));
-                  return;
-                }
-                phases.ingress[i] = entered - start - phases.send[i];
-                phases.headers[i] = performance.now() - entered;
-              }
-              let body = '';
-              res.setEncoding('utf8');
-              res.on('data', chunk => {
-                body += chunk;
-              });
-              res.once('error', reject);
-              res.once('end', () => {
-                if (overlap) {
-                  if ((control || i >= parallel) && res.statusCode === 200 && body === v + '-' + v) {
-                    successes[i] = 1;
-                    statuses.current++;
-                    if (i >= parallel && first === -1) {
-                      first = i;
-                      firstAt = performance.timeOrigin + performance.now();
-                    }
-                  } else if (!control && res.statusCode === 503 && res.headers['content-type']?.includes('application/json')) {
-                    try {
-                      if (JSON.parse(body).code !== 503) throw Error('Invalid unavailable response');
-                      statuses.unavailable++;
-                    } catch (error) {
-                      reject(error);
-                      return;
-                    }
-                  } else {
-                    reject(Error('Unexpected overlap response ' + res.statusCode + ' for generation ' + v + ': ' + body.slice(0, 80)));
+    const run = (limit, end) =>
+      Promise.all(
+        Array.from({ length: Math.min(limit, end - next) }, async () => {
+          while (next < end) {
+            const i = next++;
+            // Assign deadlines independently of completion. Keep the initial
+            // overlap wave simultaneous so the guard barrier can fill.
+            const slot = overlap ? Math.max(0, i - parallel + 1) : i;
+            const due = rate ? schedule + (slot * 1000) / rate : undefined;
+            if (rate) {
+              let remaining;
+              while ((remaining = due - performance.now()) > 0) await delay(Math.ceil(remaining));
+            }
+            const start = performance.now();
+            if (phases?.pending) phases.pending[i] = start - due;
+            await new Promise((resolve, reject) => {
+              const req = get(url, { headers, agent }, res => {
+                if (phases) {
+                  const entered = Number(res.headers['x-soak-entered']) - performance.timeOrigin;
+                  if (!Number.isFinite(entered)) {
+                    res.resume();
+                    reject(Error('Missing server arrival timestamp'));
                     return;
                   }
-                  resolve();
-                  return;
+                  phases.ingress[i] = entered - start - phases.send[i];
+                  phases.headers[i] = performance.now() - entered;
                 }
-                if (res.statusCode !== 200 || body !== v + '-' + v) reject(Error('Unexpected version or status ' + res.statusCode));
-                else resolve();
+                let body = '';
+                res.setEncoding('utf8');
+                res.on('data', chunk => {
+                  body += chunk;
+                });
+                res.once('error', reject);
+                res.once('end', () => {
+                  if (overlap) {
+                    if ((control || i >= parallel) && res.statusCode === 200 && body === v + '-' + v) {
+                      successes[i] = 1;
+                      statuses.current++;
+                      if (i >= parallel && first === -1) {
+                        first = i;
+                        firstAt = performance.timeOrigin + performance.now();
+                      }
+                    } else if (!control && res.statusCode === 503 && res.headers['content-type']?.includes('application/json')) {
+                      try {
+                        if (JSON.parse(body).code !== 503) throw Error('Invalid unavailable response');
+                        statuses.unavailable++;
+                      } catch (error) {
+                        reject(error);
+                        return;
+                      }
+                    } else {
+                      reject(Error('Unexpected overlap response ' + res.statusCode + ' for generation ' + v + ': ' + body.slice(0, 80)));
+                      return;
+                    }
+                    resolve();
+                    return;
+                  }
+                  if (res.statusCode !== 200 || body !== v + '-' + v) reject(Error('Unexpected version or status ' + res.statusCode));
+                  else resolve();
+                });
               });
+              if (phases)
+                req.once('finish', () => {
+                  phases.send[i] = performance.now() - start;
+                });
+              req.once('error', reject);
+              req.setTimeout(30000, () => req.destroy(Error('Request timeout')));
             });
-            if (phases)
-              req.once('finish', () => {
-                phases.send[i] = performance.now() - start;
-              });
-            req.once('error', reject);
-            req.setTimeout(30000, () => req.destroy(Error('Request timeout')));
-          });
-          const elapsed = performance.now() - start;
-          times[i] = rate ? elapsed + (start - due) : elapsed;
-          if (phases) phases.body[i] = elapsed - phases.send[i] - phases.ingress[i] - phases.headers[i];
-        }
-      })
-    );
+            const elapsed = performance.now() - start;
+            times[i] = rate ? elapsed + (start - due) : elapsed;
+            if (phases) phases.body[i] = elapsed - phases.send[i] - phases.ingress[i] - phases.headers[i];
+          }
+        })
+      );
     let followMs;
     if (overlap && followParallel) {
       // Fix the number of retired requests independently of the load cap.

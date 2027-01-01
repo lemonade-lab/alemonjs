@@ -84,7 +84,10 @@ for (const mode of ['automatic', 'message', 'combined', 'api-only']) {
     await change('two');
     if (!module.registerHooks) {
       // Unsupported refresh must fail before disposing a working mount.
-      await assert.rejects(apps[0].run(() => reloadAppPackage(name)), /module\.registerHooks/);
+      await assert.rejects(
+        apps[0].run(() => reloadAppPackage(name)),
+        /module\.registerHooks/
+      );
       await verify(0, 'one');
       await verify(1, 'one');
       await apps[0].run(() => unloadAppPackage(name));

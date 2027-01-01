@@ -17,14 +17,14 @@
 [主应用和插件加载入口](../src/application/runtime/load-modules/load.ts)最终进入 [loadChild.ts 的 `loadChildrenInContext`](../src/application/runtime/load-modules/loadChild.ts)。在 `onCreated` 完成后，加载器选择注册来源。
 
 ```ts
-const res: childrenCallbackRes = app?.register ? await app.register() : createFileRouter(mainPath)
+const res: childrenCallbackRes = app?.register ? await app.register() : createFileRouter(mainPath);
 ```
 
-| 应用入口 | 文件发现行为 |
-| --- | --- |
-| 没有 `register` | 以实际入口文件为基准，自动扫描 `apps/`、`response/`、`middleware/` |
-| 提供 `register`，包括返回 `undefined` 或 `{}` | 只处理显式返回的内容，不再兜底扫描 |
-| 在 `register` 中返回或展开 `createFileRouter(import.meta.url)` | 使用同一套文件发现逻辑，也可以混合显式 Router |
+| 应用入口                                                       | 文件发现行为                                                       |
+| -------------------------------------------------------------- | ------------------------------------------------------------------ |
+| 没有 `register`                                                | 以实际入口文件为基准，自动扫描 `apps/`、`response/`、`middleware/` |
+| 提供 `register`，包括返回 `undefined` 或 `{}`                  | 只处理显式返回的内容，不再兜底扫描                                 |
+| 在 `register` 中返回或展开 `createFileRouter(import.meta.url)` | 使用同一套文件发现逻辑，也可以混合显式 Router                      |
 
 加载器从 [discovery.ts](../src/application/file-router/discovery.ts) 直接导入函数。[公开入口 router.ts](../src/router.ts) 从该文件重新导出同一实现，[package.json](../package.json) 的 `exports["./router"]` 负责子路径映射。
 
@@ -44,28 +44,28 @@ const res: childrenCallbackRes = app?.register ? await app.register() : createFi
 旧项目可以提前使用的入口写法如下。
 
 ```ts
-import { defineChildren } from 'alemonjs'
-import { createFileRouter } from 'alemonjs/router'
+import { defineChildren } from 'alemonjs';
+import { createFileRouter } from 'alemonjs/router';
 
 export default defineChildren({
   register: () => createFileRouter(import.meta.url)
-})
+});
 ```
 
 未来切换时，加载器只需将注册来源改为以下表达式。
 
 ```ts
-const res: childrenCallbackRes = await app?.register?.()
+const res: childrenCallbackRes = await app?.register?.();
 ```
 
 ### 测试改动与验收标准
 
-| 位置 | 切换后的要求 |
-| --- | --- |
-| [file-router.test.mjs](../tests/file-router.test.mjs) | 将 `auto` 用例改为验证没有 `register` 时不扫描、不执行文件，挂载和就绪回调仍收到空文件集合。保留 `explicit-only` 和 `manual`。把自动与手动混合排序用例改为两个显式注册，保留顺序和卸载隔离断言。 |
-| [app-hot-reload.test.mjs](../tests/app-hot-reload.test.mjs) | 首个热重载用例的 `defineChildren` 和热插拔排序用例的空 `callback` 都依赖自动扫描。两处生成的插件入口需显式注册文件路由，保留原消息、版本和顺序断言。 |
-| [testing/index.ts](../src/testing/index.ts) | `createTestApp().mount()` 已按显式注册处理。默认行为必须用真实入口经 `loadChildren` 或插件加载接口验证，单测直接挂载无法证明自动扫描已关闭。 |
-| [重载并发](../tests/file-router-reload.test.mjs)、[公开类型](../tests/file-router.types.ts)、[压力测试](../tests/file-router.stress.mjs) | 继续验证手动兼容入口、旧版查询接口、跨版本隔离及大量文件遍历。手动模式下响应器、应用中间件和目录中间件仍需按原顺序执行且只执行一次。 |
+| 位置                                                                                                                                     | 切换后的要求                                                                                                                                                                                     |
+| ---------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [file-router.test.mjs](../tests/file-router.test.mjs)                                                                                    | 将 `auto` 用例改为验证没有 `register` 时不扫描、不执行文件，挂载和就绪回调仍收到空文件集合。保留 `explicit-only` 和 `manual`。把自动与手动混合排序用例改为两个显式注册，保留顺序和卸载隔离断言。 |
+| [app-hot-reload.test.mjs](../tests/app-hot-reload.test.mjs)                                                                              | 首个热重载用例的 `defineChildren` 和热插拔排序用例的空 `callback` 都依赖自动扫描。两处生成的插件入口需显式注册文件路由，保留原消息、版本和顺序断言。                                             |
+| [testing/index.ts](../src/testing/index.ts)                                                                                              | `createTestApp().mount()` 已按显式注册处理。默认行为必须用真实入口经 `loadChildren` 或插件加载接口验证，单测直接挂载无法证明自动扫描已关闭。                                                     |
+| [重载并发](../tests/file-router-reload.test.mjs)、[公开类型](../tests/file-router.types.ts)、[压力测试](../tests/file-router.stress.mjs) | 继续验证手动兼容入口、旧版查询接口、跨版本隔离及大量文件遍历。手动模式下响应器、应用中间件和目录中间件仍需按原顺序执行且只执行一次。                                                             |
 
 ## HTTP API 的独立决策
 

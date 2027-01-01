@@ -28,10 +28,14 @@ export function trackHttpServer(server: Server) {
 }
 
 export function drainHttpServers(): Promise<void> | undefined {
-  if (state.pending !== undefined) { return state.pending; }
+  if (state.pending !== undefined) {
+    return state.pending;
+  }
   const timeout = Number(process.env.ALEMON_HTTP_DRAIN_MS);
 
-  if (!Number.isInteger(timeout) || timeout <= 0 || timeout > 2147483647) { return; }
+  if (!Number.isInteger(timeout) || timeout <= 0 || timeout > 2147483647) {
+    return;
+  }
   const servers = Array.from(state.servers);
 
   state.pending = new Promise<void>(resolve => {
@@ -42,7 +46,9 @@ export function drainHttpServers(): Promise<void> | undefined {
     }
     let remaining = servers.length;
     const timer = setTimeout(() => {
-      for (const server of servers) { server.closeAllConnections(); }
+      for (const server of servers) {
+        server.closeAllConnections();
+      }
       resolve();
     }, timeout);
 

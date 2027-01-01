@@ -6,12 +6,12 @@
 
 ## 已停止跟进的事项
 
-| 事项 | 归档说明 |
-| --- | --- |
-| 文件与目录切换、加载器竞态 | 已有修复和反例保留。多次文件查询无法保证原子快照，停止主动扩展竞态场景。 |
-| 高频 ESM 重载内存增长 | 已记录增长和进程轮换边界，不再专项治理。 |
-| 同步文件查询、排队与 P99 | 尚无稳定的全面改善，停止优化与追加对照。 |
-| Windows 原生、其他文件系统及生产代表性负载 | 未完成实机或生产验收，不再安排专项验证。 |
+| 事项                                       | 归档说明                                                                 |
+| ------------------------------------------ | ------------------------------------------------------------------------ |
+| 文件与目录切换、加载器竞态                 | 已有修复和反例保留。多次文件查询无法保证原子快照，停止主动扩展竞态场景。 |
+| 高频 ESM 重载内存增长                      | 已记录增长和进程轮换边界，不再专项治理。                                 |
+| 同步文件查询、排队与 P99                   | 尚无稳定的全面改善，停止优化与追加对照。                                 |
+| Windows 原生、其他文件系统及生产代表性负载 | 未完成实机或生产验收，不再安排专项验证。                                 |
 
 ## 历史记录阅读说明
 
@@ -19,17 +19,17 @@
 
 ## 原始规划核对
 
-| 原始要求 | 当前证据 | 状态 |
-| --- | --- | --- |
-| 在框架内部拆出工具，不独立发包 | [router.ts](../src/router.ts) 与 [package.json](../package.json) 的 ./router 导出 | 已实现 |
-| 消息路由默认发现与主动注册复用实现 | [loadChild.ts](../src/application/runtime/load-modules/loadChild.ts) 在没有 register 时调用 createFileRouter。显式注册可以使用 discoverFiles、createFileRouterFromFiles | 已实现，保留默认 |
-| API 路由提供相同的选择能力 | [默认实例](../src/application/runtime/api-router.ts)、[HTTP 入口](../src/application/runtime/http/routers/router.ts) 和 createApiRouter。消息 register 不会自动关闭 API | 已实现，保留默认 |
-| 未来取消默认发现时可手动兼容 | [迁移清单](file-router-decision.md) 分别列出消息和 API 的修改位置、兼容入口和测试 | 已记录，切换需另行决策 |
-| 消息深链、重复 next、外部回调、重载与卸载 | file-router.test、file-router.stress、file-router-reload、app-hot-reload | 已补组合注册与跨实例交叉验证 |
-| API 文件变化、软链接、模块版本、目录鉴权 | api-router.test、api-router-reload、api-router.stress；已恢复逐目录从深到浅复核 | 已验证六组切换及自定义加载器退役场景 |
-| 流、后台任务、PromiseLike、异常、共享引用、GC | generation-lifetime、reload-event-memory、background.test | 已补流和后台任务并发、跨版本 GC 回归 |
-| 安装包中的路由工具可用 | [background-package.mjs](../tests/background-package.mjs) 真实 npm 包独立安装，分别通过 ESM、CommonJS 入口、共享导出、消息惰性发现、API 中间件与处理器、TS 和 CTS 声明 | 本轮补齐并通过，未发布 |
-| 低阻塞、长期运行、P99 | 独立进程探针和无探针对照见压测记录 | 已量化三种布局与 ESM 增长，排队和长期内存仍有边界 |
+| 原始要求                                      | 当前证据                                                                                                                                                                | 状态                                              |
+| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| 在框架内部拆出工具，不独立发包                | [router.ts](../src/router.ts) 与 [package.json](../package.json) 的 ./router 导出                                                                                       | 已实现                                            |
+| 消息路由默认发现与主动注册复用实现            | [loadChild.ts](../src/application/runtime/load-modules/loadChild.ts) 在没有 register 时调用 createFileRouter。显式注册可以使用 discoverFiles、createFileRouterFromFiles | 已实现，保留默认                                  |
+| API 路由提供相同的选择能力                    | [默认实例](../src/application/runtime/api-router.ts)、[HTTP 入口](../src/application/runtime/http/routers/router.ts) 和 createApiRouter。消息 register 不会自动关闭 API | 已实现，保留默认                                  |
+| 未来取消默认发现时可手动兼容                  | [迁移清单](file-router-decision.md) 分别列出消息和 API 的修改位置、兼容入口和测试                                                                                       | 已记录，切换需另行决策                            |
+| 消息深链、重复 next、外部回调、重载与卸载     | file-router.test、file-router.stress、file-router-reload、app-hot-reload                                                                                                | 已补组合注册与跨实例交叉验证                      |
+| API 文件变化、软链接、模块版本、目录鉴权      | api-router.test、api-router-reload、api-router.stress；已恢复逐目录从深到浅复核                                                                                         | 已验证六组切换及自定义加载器退役场景              |
+| 流、后台任务、PromiseLike、异常、共享引用、GC | generation-lifetime、reload-event-memory、background.test                                                                                                               | 已补流和后台任务并发、跨版本 GC 回归              |
+| 安装包中的路由工具可用                        | [background-package.mjs](../tests/background-package.mjs) 真实 npm 包独立安装，分别通过 ESM、CommonJS 入口、共享导出、消息惰性发现、API 中间件与处理器、TS 和 CTS 声明  | 本轮补齐并通过，未发布                            |
+| 低阻塞、长期运行、P99                         | 独立进程探针和无探针对照见压测记录                                                                                                                                      | 已量化三种布局与 ESM 增长，排队和长期内存仍有边界 |
 
 ## 历史执行记录
 

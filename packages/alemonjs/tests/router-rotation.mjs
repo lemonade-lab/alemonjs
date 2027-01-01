@@ -31,7 +31,10 @@ async function worker(name) {
     for (let i = 0; i < Number(process.env.ALEMON_APP_RELOAD_LIMIT); i++) {
       await app.run(() => reloadAppPackage(name));
     }
-    await assert.rejects(app.run(() => reloadAppPackage(name)), { code: 'ALEMON_APP_RELOAD_LIMIT' });
+    await assert.rejects(
+      app.run(() => reloadAppPackage(name)),
+      { code: 'ALEMON_APP_RELOAD_LIMIT' }
+    );
     const token = await consoleSession();
     const http = new Koa();
     const errors = [];
@@ -79,29 +82,33 @@ async function mixed(workers, count) {
   const samples = [];
   async function burst(n) {
     let cursor = 0;
-    await Promise.all(Array.from({ length: 128 }, async () => {
-      while (cursor < n) {
-        const i = cursor++;
-        const target = workers[(i + Math.floor(i / 10)) % workers.length];
-        const route = i % 10 < 7 ? 'status' : i % 10 < 9 ? 'deep/a/b/status' : 'gap/a/b/status';
-        const start = performance.now();
-        await new Promise((resolve, reject) => {
-          const req = get(target.base + route + (i % 20 === 0 ? '?slow=1' : ''), { agent, headers: target.headers }, response => {
-            let body = '';
-            response.setEncoding('utf8');
-            response.on('data', part => { body += part; });
-            response.on('error', reject);
-            response.on('end', () => {
-              if (response.statusCode === 200 && body === target.version) resolve();
-              else reject(Error('Incorrect version or failed guard: ' + response.statusCode));
+    await Promise.all(
+      Array.from({ length: 128 }, async () => {
+        while (cursor < n) {
+          const i = cursor++;
+          const target = workers[(i + Math.floor(i / 10)) % workers.length];
+          const route = i % 10 < 7 ? 'status' : i % 10 < 9 ? 'deep/a/b/status' : 'gap/a/b/status';
+          const start = performance.now();
+          await new Promise((resolve, reject) => {
+            const req = get(target.base + route + (i % 20 === 0 ? '?slow=1' : ''), { agent, headers: target.headers }, response => {
+              let body = '';
+              response.setEncoding('utf8');
+              response.on('data', part => {
+                body += part;
+              });
+              response.on('error', reject);
+              response.on('end', () => {
+                if (response.statusCode === 200 && body === target.version) resolve();
+                else reject(Error('Incorrect version or failed guard: ' + response.statusCode));
+              });
             });
+            req.on('error', reject);
+            req.setTimeout(15000, () => req.destroy(Error('Mixed traffic timeout')));
           });
-          req.on('error', reject);
-          req.setTimeout(15000, () => req.destroy(Error('Mixed traffic timeout')));
-        });
-        samples.push(performance.now() - start);
-      }
-    }));
+          samples.push(performance.now() - start);
+        }
+      })
+    );
   }
   try {
     await burst(512);
@@ -111,7 +118,7 @@ async function mixed(workers, count) {
     const elapsed = performance.now() - start;
     samples.sort((a, b) => a - b);
     assert.equal(samples.length, count);
-    console.log('MIXED', workers.length, count, Math.round(count * 1000 / elapsed), samples[Math.ceil(count * 0.99) - 1].toFixed(2));
+    console.log('MIXED', workers.length, count, Math.round((count * 1000) / elapsed), samples[Math.ceil(count * 0.99) - 1].toFixed(2));
   } finally {
     agent.destroy();
   }
@@ -177,7 +184,9 @@ async function frontDoor() {
   return {
     base,
     headers,
-    get version() { return active.version; },
+    get version() {
+      return active.version;
+    },
     async promote(worker) {
       assert.equal(await worker.request(), worker.version);
       active = worker;
@@ -213,17 +222,29 @@ async function verify() {
     dirs.push(dir);
     await mkdir(join(dir, 'route/api'), { recursive: true });
     await writeFile(join(dir, 'package.json'), JSON.stringify({ type: 'module', main: 'index.js' }));
-    await writeFile(join(dir, 'index.js'), `import {defineChildren} from '${import.meta.resolve('alemonjs')}';
-      export default defineChildren({onReady(){if ('${version}'==='broken') throw Error('rotation startup failed')}})`);
+    await writeFile(
+      join(dir, 'index.js'),
+      `import {defineChildren} from '${import.meta.resolve('alemonjs')}';
+      export default defineChildren({onReady(){if ('${version}'==='broken') throw Error('rotation startup failed')}})`
+    );
     for (const path of ['', 'deep', 'deep/a', 'deep/a/b', 'gap/a/b']) {
       const folder = join(dir, 'route/api', path);
       await mkdir(folder, { recursive: true });
-      await writeFile(join(folder, '_middleware.js'), `export default async (ctx,next)=>{
+      await writeFile(
+        join(folder, '_middleware.js'),
+        `export default async (ctx,next)=>{
         ctx.state.layers=(ctx.state.layers||'')+'${version}/';await next()
-      }`);
+      }`
+      );
     }
-    for (const [path, depth] of [['', 1], ['deep/a/b', 4], ['gap/a/b', 2]]) {
-      await writeFile(join(dir, 'route/api', path, 'status.js'), `import {PassThrough} from 'node:stream';
+    for (const [path, depth] of [
+      ['', 1],
+      ['deep/a/b', 4],
+      ['gap/a/b', 2]
+    ]) {
+      await writeFile(
+        join(dir, 'route/api', path, 'status.js'),
+        `import {PassThrough} from 'node:stream';
       export async function GET(ctx) {
         if(ctx.state.layers!=='${version}/'.repeat(${depth}))throw Error('guard mismatch')
         if(ctx.query.stream){
@@ -235,7 +256,8 @@ async function verify() {
         if(ctx.query.hold)await new Promise(resolve=>{globalThis.releaseRequest=resolve;process.send('held')})
         if(ctx.query.slow)await new Promise(resolve=>setTimeout(resolve,25))
         ctx.body='${version}'
-      }`);
+      }`
+      );
     }
     const child = fork(fileURLToPath(import.meta.url), [name], {
       timeout: 180000,
@@ -243,10 +265,13 @@ async function verify() {
     });
     const exit = once(child, 'exit').then(([code]) => code);
     children.push({ child, exit });
-    const message = () => Promise.race([
-      once(child, 'message', { signal: AbortSignal.timeout(30000) }).then(([value]) => value),
-      exit.then(code => { throw Error('worker exited before responding: ' + code); })
-    ]);
+    const message = () =>
+      Promise.race([
+        once(child, 'message', { signal: AbortSignal.timeout(30000) }).then(([value]) => value),
+        exit.then(code => {
+          throw Error('worker exited before responding: ' + code);
+        })
+      ]);
     const result = await message();
     if (version === 'broken') {
       assert.equal(result, 'startup failed');
@@ -278,10 +303,7 @@ async function verify() {
     assert.equal(unauthorized.status, 401);
     await unauthorized.text();
     assert.equal(await front.request(), old.version);
-    const [duringFailure] = await Promise.all([
-      Promise.all(Array.from({ length: 16 }, () => front.request())),
-      start('broken')
-    ]);
+    const [duringFailure] = await Promise.all([Promise.all(Array.from({ length: 16 }, () => front.request())), start('broken')]);
     assert.ok(duringFailure.every(value => value === old.version));
     assert.equal(await front.request(), old.version);
     for (let i = 1; i <= rounds; i++) {
@@ -307,10 +329,7 @@ async function verify() {
       assert.equal(await front.request(), old.version);
       // Issue traffic concurrently with the health probe. Once promotion
       // resolves, newly submitted requests must only reach the new version.
-      const [during] = await Promise.all([
-        Promise.all(Array.from({ length: 32 }, () => front.request())),
-        front.promote(next)
-      ]);
+      const [during] = await Promise.all([Promise.all(Array.from({ length: 32 }, () => front.request())), front.promote(next)]);
       assert.ok(during.every(value => value === old.version || value === next.version));
       const after = await Promise.all(Array.from({ length: 16 }, () => front.request()));
       assert.ok(after.every(value => value === next.version));

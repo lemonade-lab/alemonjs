@@ -1,6 +1,6 @@
 import { Slider } from '@/components/ui/slider';
 import { lazy, Suspense } from 'preact/compat';
-import { Collapsible } from '@/components/ui/collapsible';
+
 import { Alert } from '@/components/ui/alert';
 import { Chart, sampleGapMs } from '@/components/ui/chart';
 import { Progress } from '@/components/ui/progress';
@@ -9,9 +9,9 @@ import type { PluginMetrics } from './PluginTable';
 import { Loading } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
-import { useState, useEffect } from 'preact/hooks';
+import { useState } from 'preact/hooks';
 import { admin } from '../api/console';
-import { useConsole } from './shared';
+import { useConsole, Task, Sections } from './shared';
 import { useVisiblePoll } from './useVisiblePoll';
 // The overview shares this module but never uses the table or its form controls.
 const Connections = lazy(() => import('./Connections'));
@@ -44,18 +44,17 @@ export default function Performance({ compact = false, range, chooseRange }: { c
   const { token } = useConsole();
   const [data, set] = useState<Data>();
   const [error, fail] = useState('');
-  async function refresh() {
+  async function refresh(signal: AbortSignal) {
     try {
-      set(await admin<Data>(token, 'metrics', '', {}));
+      const next = await admin<Data>(token, 'metrics', '', {}, signal);
+      if (signal.aborted) return;
+      set(next);
       fail('');
     } catch (e) {
-      fail(String(e));
+      if (!signal.aborted) fail(String(e));
     }
   }
-  useEffect(() => {
-    void refresh();
-  }, []);
-  useVisiblePoll(true, 5000, refresh);
+  useVisiblePoll(true, 5000, refresh, true);
   if (!data) return error ? <Alert variant='warning'>{error}</Alert> : <Loading>正在读取性能数据…</Loading>;
   if (!data.samples.length) return <p role='status'>等待首个性能采样…</p>;
   const p = data.samples[data.samples.length - 1];
@@ -123,7 +122,7 @@ export default function Performance({ compact = false, range, chooseRange }: { c
       </>
     );
   return (
-    <>
+    <Sections names={['资源趋势', '平台连接', '处理器']}>
       <Card>
         <div className='row'>
           <h2>进程资源</h2>
@@ -144,11 +143,11 @@ export default function Performance({ compact = false, range, chooseRange }: { c
         {error && <Alert variant='warning'>{error}</Alert>}
         {samples.length === 1 && <p>正在积累采样</p>}
         {!!gaps.length && (
-          <Collapsible className='my-2 rounded-md bg-muted px-2' label={'采样中断 · ' + gaps.length + ' 处'}>
+          <Task title={'采样中断 · ' + gaps.length + ' 处'}>
             {gaps.map(gap => (
               <p>{gap}</p>
             ))}
-          </Collapsible>
+          </Task>
         )}
         <div className='row sampling'>
           <small>
@@ -168,23 +167,25 @@ export default function Performance({ compact = false, range, chooseRange }: { c
           </Button>
         </div>
         {charts}
-        <div className='opsGrid'>
-          <div>
-            <p>
-              堆内存 {mb(p.heap)} / {mb(p.capacity)}
-            </p>
-            <Progress label='堆内存占用率' value={(100 * p.heap) / p.capacity} />
+        <Task title='内存与延迟'>
+          <div className='opsGrid'>
+            <div>
+              <p>
+                堆内存 {mb(p.heap)} / {mb(p.capacity)}
+              </p>
+              <Progress label='堆内存占用率' value={(100 * p.heap) / p.capacity} />
+            </div>
+            <div>
+              <p>
+                系统可用内存 {mb(data.free)} / {mb(data.system)}
+              </p>
+              <Progress label='系统可用内存比例' value={(100 * data.free) / data.system} />
+            </div>
           </div>
-          <div>
-            <p>
-              系统可用内存 {mb(data.free)} / {mb(data.system)}
-            </p>
-            <Progress label='系统可用内存比例' value={(100 * data.free) / data.system} />
-          </div>
-        </div>
-        <p>
-          事件循环额外延迟 P99 {p.lag} ms{'\u3000'}单核满载为 100%，最多保留一小时。
-        </p>
+          <p>
+            事件循环额外延迟 P99 {p.lag} ms{'\u3000'}单核满载为 100%，最多保留一小时。
+          </p>
+        </Task>
       </Card>
       <Suspense fallback={<Loading>正在读取平台连接…</Loading>}>
         <Connections />
@@ -194,7 +195,7 @@ export default function Performance({ compact = false, range, chooseRange }: { c
         <p>
           处理 {data.received} 条{'\u3000'}成功回执 {data.sent} 次{'\u3000'}异常 {data.errors} 次
         </p>
-        <div className='row item'>
+        <div className='row'>
           <b>平均 {data.avg} ms</b>
           <b>P95 {data.p95} ms</b>
           <b>P99 {data.p99} ms</b>
@@ -203,6 +204,6 @@ export default function Performance({ compact = false, range, chooseRange }: { c
           <PluginTable plugins={data.plugins} />
         </Suspense>
       </Card>
-    </>
+    </Sections>
   );
 }

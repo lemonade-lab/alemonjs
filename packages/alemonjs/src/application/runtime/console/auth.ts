@@ -171,7 +171,10 @@ export function grantWorkbenchLogin(scope: string) {
   return ticket;
 }
 
-type LoginContext = { workbench?: boolean; ticket?: string; scope?: string; browser?: boolean; secret?: string };
+type LoginContext = { workbench?: boolean; autoLogin?: boolean; ticket?: string; scope?: string; browser?: boolean; secret?: string };
+function hasBrowserSession(context: LoginContext) {
+  return !!context.secret && !!byDigest(hash('Bearer ' + browserToken(context.secret)));
+}
 function issue(method: Method, context: LoginContext, member?: Member) {
   if (context.secret) {
     const old = hash('Bearer ' + browserToken(context.secret));
@@ -212,12 +215,21 @@ export async function authenticate(action: string, header: string, input: Record
   for (const id of sessions.keys()) if (!byDigest(id)) sessions.delete(id);
   check(input && typeof input === 'object' && !Array.isArray(input), '需要 JSON 对象');
   const file = join(home(), 'password.json');
-  if (action === 'auth-options') return { hasPassword: existsSync(file), ...(context.workbench ? { workbench: true } : {}) };
+  if (action === 'auth-options') {
+    const workbench = context.workbench && !hasBrowserSession(context);
+    return {
+      hasPassword: existsSync(file),
+      ...(workbench ? { workbench: true } : {}),
+      ...(workbench && context.autoLogin ? { autoLogin: true } : {})
+    };
+  }
   if (action === 'auth-login' && input.method === 'workbench') {
     const digest = hash(context.ticket || '');
     const grant = workbenchTickets.get(digest);
     workbenchTickets.delete(digest);
     check(context.browser && grant && grant.until > now && grant.scope === context.scope, '工作台授权已失效，请重新授权', 403);
+    // Another tab may have signed in as a member since auth-options.
+    check(!hasBrowserSession(context), '当前浏览器已有登录身份，请刷新页面', 409);
     return issue('workbench', context);
   }
   if (action === 'auth-roles') {

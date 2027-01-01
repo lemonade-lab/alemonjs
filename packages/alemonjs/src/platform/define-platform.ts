@@ -32,7 +32,9 @@ export const definePlatform = (options: Options) => {
       stopping = true;
       const drain = drainHttpServers();
 
-      if (drain !== undefined) { await drain; }
+      if (drain !== undefined) {
+        await drain;
+      }
       logger.info?.(`[${platformName}][${reason}] 收到信号，正在关闭...`);
       if (runtimeCleanup) {
         let timer: ReturnType<typeof setTimeout> | undefined;

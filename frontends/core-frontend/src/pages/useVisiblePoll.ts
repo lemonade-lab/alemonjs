@@ -1,37 +1,39 @@
-import { useEffect, useRef } from 'preact/hooks';
+import { useLayoutEffect, useRef } from 'preact/hooks';
 
 // Wait for each request to finish before scheduling the next. Hidden tabs do no polling.
-export function useVisiblePoll(enabled: boolean, delay: number, task: () => Promise<void>) {
+export function useVisiblePoll(enabled: boolean, delay: number, task: (signal: AbortSignal) => Promise<void>, immediate = false) {
   const latest = useRef(task);
   latest.current = task;
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!enabled) return;
-    let stopped = false;
+    const controller = new AbortController();
+    const { signal } = controller;
     let pending = false;
     let timer: ReturnType<typeof setTimeout>;
     function schedule() {
       clearTimeout(timer);
-      if (!stopped && !document.hidden) timer = setTimeout(run, delay);
+      if (!signal.aborted && !document.hidden) timer = setTimeout(run, delay);
     }
     async function run() {
       clearTimeout(timer);
-      if (pending || stopped || document.hidden) return;
+      if (pending || signal.aborted || document.hidden) return;
       pending = true;
       try {
-        await latest.current();
+        await latest.current(signal);
       } finally {
         pending = false;
         schedule();
       }
     }
-    schedule();
+    if (immediate) void run();
+    else schedule();
     document.addEventListener('visibilitychange', run);
     window.addEventListener('focus', run);
     return () => {
-      stopped = true;
+      controller.abort();
       clearTimeout(timer);
       document.removeEventListener('visibilitychange', run);
       window.removeEventListener('focus', run);
     };
-  }, [enabled, delay]);
+  }, [enabled, delay, immediate]);
 }

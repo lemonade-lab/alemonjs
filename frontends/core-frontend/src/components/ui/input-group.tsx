@@ -48,18 +48,17 @@ export function FilterBar({ children, active, reset }: { children: ComponentChil
   return (
     <div ref={bar} className='actions filter-bar' role='group' aria-label='列表筛选'>
       {children}
-      {active && (
-        <Button
-          variant='ghost'
-          onClick={() => {
-            reset();
-            bar.current?.querySelector<HTMLInputElement>('input[type=search]')?.focus();
-          }}
-        >
-          <X aria-hidden='true' />
-          重置筛选
-        </Button>
-      )}
+      <Button
+        disabled={!active}
+        variant='ghost'
+        onClick={() => {
+          reset();
+          bar.current?.querySelector<HTMLInputElement>('input[type=search]')?.focus();
+        }}
+      >
+        <X aria-hidden='true' />
+        重置筛选
+      </Button>
     </div>
   );
 }

@@ -277,6 +277,9 @@ test('conflict candidates, priority, alias, permissions and cooldown affect real
     app.on();
     t.after(() => app.un());
   }
+  const { commandConflicts } = await import('../lib/application/runtime/workbench-comparison.js');
+  const duplicate = () => commandConflicts().conflicts.find(c => c.trigger.endsWith('ping'));
+  assert.deepEqual(duplicate().candidates.map(c => c.app).sort(), ['alpha', 'beta']);
   const candidates = (await read('commands', { text: 'ping' })).filter(r => r.matched);
   assert.equal(candidates.length, 2);
   assert.ok(candidates.every(c => c.conflict));
@@ -285,6 +288,8 @@ test('conflict candidates, priority, alias, permissions and cooldown affect real
   await write('command', rule);
   await send('ping');
   assert.deepEqual(observed, ['beta']);
+  assert.equal(duplicate().candidates.find(c => c.app === 'beta').completed, 1);
+  assert.ok(duplicate().candidates.every(c => !c.replied));
   await send('hello');
   assert.deepEqual(observed, ['beta']);
   await send('hello', 'visitor');

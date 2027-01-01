@@ -12,8 +12,8 @@ import {
   attachPanelSession
 } from '../../console/auth.js';
 import { ConsoleError, hash } from '../../console/storage.js';
-import {healthStatus,probe} from '../../health.js';
-import {metrics} from '../../console/metrics.js';
+import { healthStatus, probe, safeMode } from '../../health.js';
+import { metrics } from '../../console/metrics.js';
 import { consoleApi } from '../../console/api.js';
 import { getAppGeneration, importApiFile, retainGeneration } from '../../load-modules/app-import.js';
 import { translate } from '../../../../common/i18n.js';
@@ -294,7 +294,9 @@ const getRuntimeAppRouters = (appName: string) => {
 // Koa pipes a returned body only after the middleware stack has unwound.
 // Manual responses (including SSE) can also outlive their handler.
 function releaseAfterResponse(ctx: KoaRouter.RouterContext, release?: () => void) {
-  if (!release) { return; }
+  if (!release) {
+    return;
+  }
   const res = ctx.res;
 
   if (!res || res.destroyed || res.writableFinished || res.closed || typeof res.once !== 'function') {
@@ -325,6 +327,7 @@ const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: stri
   const aliasBases = appName === 'main' ? ['/app'] : [`/apps/${appName}`];
 
   for (const koaRouter of routers) {
+    if (koaRouter.stack?.some(layer => layer.name === 'alemonjs.public-webhook')) continue;
     for (const basePath of aliasBases) {
       const rewrittenPath = matchBasePath(ctx.path, basePath);
 
@@ -408,7 +411,11 @@ const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: stri
 
         return true;
       } finally {
-        if (ownsResponse) { releaseAfterResponse(ctx, release); } else { release?.(); }
+        if (ownsResponse) {
+          releaseAfterResponse(ctx, release);
+        } else {
+          release?.();
+        }
       }
     }
   }
@@ -565,14 +572,43 @@ router.get('assets/{*path}', async ctx => {
   ctx.status = 404;
 });
 
-// Public handlers end here. Webhooks verify their own per-workflow credential.
-router.post('api/console/hooks/:hookId', consoleApi);
+// Only a dedicated, explicitly named POST router can authenticate its own webhook.
+// Never run a plugin's normal API router before the session guard.
+router.post('api/:namespace/hooks/:hookId', async ctx => {
+  ctx.set('Cache-Control', 'no-store');
+  ctx.set('X-Content-Type-Options', 'nosniff');
+  const { namespace } = ctx.params;
+  ctx.status = 403;
+  if (safeMode() || !/^~?[a-z0-9][a-z0-9_-]{0,63}$/.test(namespace)) return;
+  // The short URL belongs only to alemonjs-<name>. A bare package uses ~<name>.
+  // Never let another installed package inherit a disabled plugin's bearer tokens.
+  const name = namespace.startsWith('~') ? namespace.slice(1) : `alemonjs-${namespace}`;
+  const app = getRuntimeApp(name);
+  if (!app?.enabled || app.status !== 'ready' || !hasRuntimeAppCapability(name, 'httpApi')) return;
+  const path = `/api/${namespace}/hooks/:hookId`;
+  const candidates = getRuntimeAppRouters(name).filter(router => {
+    if (router.stack?.length !== 1) return false;
+    const [layer] = router.stack;
+    return layer.name === 'alemonjs.public-webhook' && layer.path === path && layer.methods.length === 1 && layer.methods[0] === 'POST';
+  });
+  if (candidates.length !== 1) return;
+  const [router] = candidates;
+  const release = retainGeneration(getAppGeneration(name));
+  try {
+    await router.routes()(ctx, async () => {});
+  } finally {
+    releaseAfterResponse(ctx, release);
+  }
+});
 
 const appSessions = new WeakMap<object, string>();
-for(const name of ['live','ready']){
- router.get('health/'+name,ctx=>{
-  const ok=probe(name==='ready');ctx.set('Cache-Control','no-store');ctx.status=ok?200:503;ctx.body={ok};
- });
+for (const name of ['live', 'ready']) {
+  router.get('health/' + name, ctx => {
+    const ok = probe(name === 'ready');
+    ctx.set('Cache-Control', 'no-store');
+    ctx.status = ok ? 200 : 503;
+    ctx.body = { ok };
+  });
 }
 const loginPaths = new Set(['/api/console/auth-options', '/api/console/auth-code', '/api/console/auth-login', '/api/console/auth-restore']);
 
@@ -610,8 +646,12 @@ router.all('{*guardPath}', async (ctx, next) => {
   await next();
 });
 
-router.get('health/status',ctx=>{ctx.body=healthStatus();});
-router.get('health/metrics',ctx=>{ctx.body=metrics();});
+router.get('health/status', ctx => {
+  ctx.body = healthStatus();
+});
+router.get('health/metrics', ctx => {
+  ctx.body = metrics();
+});
 router.get('api/system/state', consoleApi);
 router.post('api/system/:action', consoleApi);
 // Legacy system clients share the same allowlist.
@@ -727,15 +767,21 @@ function createAppLoader(record: RuntimeAppRecord, app: ReturnType<typeof getChi
     checkActive();
     // A Node resolve hook may map the same file to a different URL on every
     // request. Reuse is safe only when the application opts into stable URLs.
-    if (!moduleCache || !real || real !== path) { return importApiFile(path, generation, real); }
+    if (!moduleCache || !real || real !== path) {
+      return importApiFile(path, generation, real);
+    }
     modules ??= new Map();
     const cached = modules.get(real);
 
-    if (cached) { return Promise.resolve(cached); }
+    if (cached) {
+      return Promise.resolve(cached);
+    }
 
     return importApiFile(path, generation, real).then(namespace => {
       if (isModuleNamespaceObject(namespace) && !modules.has(real)) {
-        if (modules.size >= 128) { modules.delete(modules.keys().next().value); }
+        if (modules.size >= 128) {
+          modules.delete(modules.keys().next().value);
+        }
         modules.set(real, namespace);
       }
 

@@ -1,3 +1,5 @@
+import type { LucideIcon } from 'lucide-preact';
+import { Button } from '@/components/ui/button';
 import { createPortal } from 'preact/compat';
 import { Spinner } from '@/components/ui/spinner';
 import { DialogContent } from '@/components/ui/dialog';
@@ -23,7 +25,7 @@ export function SavingFields({ children }: { children: ComponentChildren }) {
   return (
     <>
       {busy && (
-        <div role='status' className='flex items-center gap-2 text-sm text-muted-foreground py-2'>
+        <div role='status' className='fixed bottom-4 right-4 z-50 flex items-center gap-2 rounded-md bg-card p-2 text-sm'>
           <Spinner />
           正在保存，请稍候…
         </div>
@@ -34,10 +36,24 @@ export function SavingFields({ children }: { children: ComponentChildren }) {
     </>
   );
 }
-export function Dialog({ title, close, children }: { title: string; close: () => void; children: ComponentChildren }) {
+export function Dialog({
+  title,
+  close,
+  children,
+  icon,
+  dismissOutside,
+  locked
+}: {
+  icon?: LucideIcon;
+  dismissOutside?: boolean;
+  locked?: boolean;
+  title: string;
+  close: () => void;
+  children: ComponentChildren;
+}) {
   const { feedback, busy } = useConsole();
   return (
-    <DialogContent title={title} close={close} locked={busy}>
+    <DialogContent icon={icon} dismissOutside={dismissOutside} title={title} close={close} locked={busy || locked}>
       <SavingFields>{children}</SavingFields>
       {feedback}
     </DialogContent>
@@ -61,4 +77,38 @@ export function EditorActions({ children }: { children: ComponentChildren }) {
     </fieldset>
   );
   return target ? createPortal(actions, target) : <div className='saveBar editor-footer'>{actions}</div>;
+}
+
+export function Task({ title, children, disabled }: { title: string; children: ComponentChildren; disabled?: boolean }) {
+  const [open, set] = useState(false);
+  return (
+    <>
+      <Button disabled={disabled} aria-haspopup='dialog' onClick={() => set(true)}>
+        {title}
+      </Button>
+      {open && (
+        <Dialog title={title} close={() => set(false)}>
+          <div className='task-body'>{children}</div>
+        </Dialog>
+      )}
+    </>
+  );
+}
+
+export function Sections({ names, children }: { names: string[]; children: ComponentChildren[] }) {
+  const [index, set] = useState(0);
+  return (
+    <>
+      <div className='sections' role='group' aria-label='切换内容'>
+        {names.map((name, i) => (
+          <Button key={name} variant={index === i ? 'selected' : 'ghost'} aria-pressed={index === i} onClick={() => set(i)}>
+            {name}
+          </Button>
+        ))}
+      </div>
+      <div key={index} className='section-view'>
+        {children[index]}
+      </div>
+    </>
+  );
 }

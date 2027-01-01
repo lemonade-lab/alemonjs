@@ -1,3 +1,4 @@
+import { socialContacts } from './social-contacts';
 import { guildCapabilities, guildMemberProfile, memberMuteState } from './guild-management';
 import { useMember } from './member';
 import { translate } from '../../common/i18n.js';
@@ -63,7 +64,16 @@ export const useGuild = (event?: ActionContext) => {
 
   const guild = {
     announcements: { list: (params: MessagingActionMap['guild.announcements.list'][0] = {}) => call('guild.announcements.list', params) },
-    botInfo: (params: MessagingActionMap['guild.bot.info'][0] = {}) => call('guild.bot.info', params),
+    botInfo: async (params: MessagingActionMap['guild.bot.info'][0] = {}) => {
+      const started = Date.now();
+      const result = await call('guild.bot.info', params);
+      const { Platform: platform, BotId: botId } = valueEvent;
+      const data = result.data as { allowsProactiveMessages?: boolean; AllowProactiveMessages?: boolean } | undefined;
+      const enabled = data?.allowsProactiveMessages ?? data?.AllowProactiveMessages;
+      if (platform === 'qq-bot' && botId && params.guildId && result.code === ResultCode.Ok && typeof enabled === 'boolean')
+        socialContacts.recordPermission({ platform, botId }, params.guildId, enabled, started);
+      return result;
+    },
     /** Read-only role and explicit grants. A route being registered is not a permission grant. */
     async botAccess() {
       const { Platform, BotId, GuildId } = valueEvent;
@@ -160,6 +170,7 @@ export const useGuild = (event?: ActionContext) => {
         return createResult(ResultCode.FailParams, translate('result.missing.guildid'), null);
       }
       try {
+        const started = Date.now();
         const results = await sendAction({
           action: 'guild.leave',
           payload: {
@@ -172,6 +183,8 @@ export const useGuild = (event?: ActionContext) => {
         });
         const result = results.find(item => item.code === ResultCode.Ok);
 
+        if (result && result.data !== false && valueEvent.Platform && valueEvent.BotId)
+          socialContacts.recordRemoval({ platform: valueEvent.Platform, botId: valueEvent.BotId }, { scope: 'group', id: gid }, started);
         return result || results[0] || createResult(ResultCode.Warn, translate('result.leave.not.supported.or.failed'), null);
       } catch {
         return createResult(ResultCode.Fail, translate('result.failed.to.leave.guild'), null);

@@ -1806,21 +1806,30 @@ export const register = (
         consume([res]);
       } else if (data.action === 'social.directory') {
         const { kind, after = '' } = data.payload.params ?? {};
-        if (kind !== 'groups' || typeof after !== 'string' || after.length > 256 || data.payload.target || !requestedBot ||
-            event.Platform !== 'qq-bot' || event.BotId !== botId) {
+        if (
+          kind !== 'groups' ||
+          typeof after !== 'string' ||
+          after.length > 256 ||
+          data.payload.target ||
+          !requestedBot ||
+          event.Platform !== 'qq-bot' ||
+          event.BotId !== botId
+        ) {
           return consume([createResult(ResultCode.FailParams, 'Invalid QQ guild directory scope', null)]);
         }
         const limit = 100;
-        const result = await client.usersMeGuilds({ before: '', after, limit }).then(rows => {
-          if (!Array.isArray(rows)) throw Error('Invalid QQ guild directory');
-          const items = rows.map(row => {
-            if (!row || (typeof row.id !== 'string' && !Number.isSafeInteger(row.id)) || !String(row.id).trim())
-              throw Error('Invalid QQ guild id');
-            return { id: String(row.id), name: String(row.name || row.id), note: String(row.member_count ?? '') };
-          });
-          const next = items.length === limit ? items[items.length - 1].id : undefined;
-          return createResult(ResultCode.Ok, data.action, { items, next, partial: true });
-        }).catch(err => createResult(ResultCode.Fail, data.action, qqFailure(err)));
+        const result = await client
+          .usersMeGuilds({ before: '', after, limit })
+          .then(rows => {
+            if (!Array.isArray(rows)) throw Error('Invalid QQ guild directory');
+            const items = rows.map(row => {
+              if (!row || (typeof row.id !== 'string' && !Number.isSafeInteger(row.id)) || !String(row.id).trim()) throw Error('Invalid QQ guild id');
+              return { id: String(row.id), name: String(row.name || row.id), note: String(row.member_count ?? '') };
+            });
+            const next = items.length === limit ? items[items.length - 1].id : undefined;
+            return createResult(ResultCode.Ok, data.action, { items, next, partial: true });
+          })
+          .catch(err => createResult(ResultCode.Fail, data.action, qqFailure(err)));
         consume([result]);
       } else if (data.action === 'guild.list') {
         const res = await client

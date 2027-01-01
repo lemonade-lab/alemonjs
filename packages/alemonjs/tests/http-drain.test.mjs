@@ -53,7 +53,12 @@ if (process.argv[2] === 'serve') {
         const [ready] = await once(child, 'message');
         assert.equal((typeof ready === 'string' ? JSON.parse(ready) : ready).type, 'ready');
       }
-      const [port] = await Promise.race([once(child, 'message'), exit.then(() => { throw Error('child exited before listen'); })]);
+      const [port] = await Promise.race([
+        once(child, 'message'),
+        exit.then(() => {
+          throw Error('child exited before listen');
+        })
+      ]);
       const request = get('http://127.0.0.1:' + port + '/', { agent: false });
       const [response] = await once(request, 'response');
       const [first] = await once(response, 'data');

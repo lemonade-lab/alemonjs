@@ -1,4 +1,5 @@
 import process from 'node:process';
+import module from 'node:module';
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { once } from 'node:events';
@@ -32,9 +33,9 @@ test('runtime control serializes opens, switches safely and cleans up', { skip: 
   const dir = join(home, '.alemonjs', 'run', key);
   const file = join(dir, readdirSync(dir)[0]);
   assert.equal(statSync(file).mode & 0o777, 0o600);
-  const call = async (action, port = 0) => {
+  const call = async (action, port = 0, fields = {}) => {
     const socket = connect(file);
-    socket.write(JSON.stringify({ action, port }) + '\n');
+    socket.write(JSON.stringify({ action, port, ...fields }) + '\n');
     let data = '';
     for await (const chunk of socket) data += chunk;
     return JSON.parse(data);
@@ -45,6 +46,77 @@ test('runtime control serializes opens, switches safely and cleans up', { skip: 
   assert.ok(status.capabilities.includes('server.start'));
   assert.equal(status.parent, process.ppid);
   assert.ok(status.capabilities.includes('workbench.inspect'));
+  assert.ok(status.capabilities.includes('workbench.diagnose'));
+  const diagnose = fields => call('workbench.diagnose', 0, { instance: status.instance, ...fields });
+  assert.equal((await diagnose({ instance: 'other' })).success, false);
+  assert.equal((await diagnose({ package: '../unsafe' })).success, false);
+  const { beginTrace, traceStep, endTrace } = await import('../lib/application/runtime/console/traces.js');
+  const probeEvent = { Platform: 'test', BotId: 'sensitive-account', MessageText: 'sensitive-message' };
+  beginTrace(probeEvent);
+  traceStep(probeEvent, '权限拒绝', 'demo');
+  endTrace(probeEvent, 'consumed');
+  const recent = await diagnose({ traceId: '' });
+  assert.equal(recent.messages[0].result, '权限拒绝');
+  assert.doesNotMatch(JSON.stringify(recent), /sensitive/);
+  assert.deepEqual((await diagnose({ traceId: recent.messages[0].id })).messages, recent.messages);
+  assert.deepEqual((await diagnose({ traceId: 'missing' })).messages, []);
+  assert.ok(status.capabilities.includes('workbench.errors'));
+  const incidents = fields => call('workbench.errors', 0, { instance: status.instance, ...fields });
+  assert.equal((await incidents({ instance: 'stale' })).success, false);
+  assert.equal((await incidents({ package: '../unsafe' })).success, false);
+  const { recordPluginError } = await import('../lib/application/runtime/plugin-errors.js');
+  for (let i = 0; i < 2; i++) recordPluginError('demo', 'response', new TypeError('sensitive-error'), probeEvent);
+  const incidentReport = await incidents({ package: 'demo' });
+  assert.equal(incidentReport.errors.groups.length, 1);
+  const [group] = incidentReport.errors.groups;
+  assert.equal(group.category, 'TypeError');
+  assert.equal(group.occurrences.length, 2);
+  assert.ok(group.occurrences.every(item => item.time > 0 && item.traceId === recent.messages[0].id));
+  assert.doesNotMatch(JSON.stringify(incidentReport), /sensitive/);
+  assert.deepEqual((await incidents({ package: 'other' })).errors.groups, []);
+  assert.equal(status.capabilities.includes('plugin.reload'), typeof module.registerHooks === 'function');
+  const reload = (name, instance = status.instance) => call('plugin.reload', 0, { package: name, instance });
+  for (const name of ['main', '../other', 'unknown']) assert.equal((await reload(name)).success, false);
+  if (status.capabilities.includes('plugin.reload')) {
+    assert.match((await reload('example', 'stale')).error, /实例已变更/);
+  }
+  assert.equal((await call('server.status')).running, false);
+  assert.ok(status.capabilities.includes('workbench.compare'));
+  const compare = (scope, instance = status.instance) => call('workbench.compare', 0, { scope, instance });
+  assert.equal((await compare('config', 'stale')).success, false);
+  assert.equal((await compare('unknown')).success, false);
+  assert.deepEqual((await compare('conflicts')).conflicts, []);
+  const sample = await compare('environment');
+  assert.equal(sample.environment.cwd, process.cwd());
+  assert.doesNotMatch(JSON.stringify(sample.environment.settings), /private-setting/);
+  assert.ok(status.capabilities.includes('workbench.check'));
+  const check = (scope, extra = {}) => call('workbench.check', 0, { scope, instance: status.instance, ...extra });
+  assert.equal((await check('container', { instance: 'stale' })).success, false);
+  assert.equal((await check('image', { target: { confirm: false } })).success, false);
+  assert.equal((await check('other')).success, false);
+  assert.equal((await check('container')).container.reachable, null);
+  const { scheduleInterval, scheduleCancelByApp } = await import('../lib/application/runtime/schedule-store.js');
+  try {
+    scheduleInterval(() => {}, 90000, 'check-plugin');
+    scheduleInterval(() => {}, 90000, 'check-plugin');
+    const duplicate = await check('duplicates');
+    assert.ok(duplicate.duplicates.findings.some(item => item.plugin === 'check-plugin' && item.kind === 'schedule' && item.count === 2));
+  } finally {
+    scheduleCancelByApp('check-plugin');
+  }
+  assert.ok(status.capabilities.includes('workbench.resources'));
+  const resource = extra => call('workbench.resources', 0, { instance: status.instance, ...extra });
+  assert.equal((await resource({ instance: 'stale' })).success, false);
+  assert.deepEqual((await resource({ requires: { node: '>=999.0.0' } })).incompatible, ['node']);
+  assert.deepEqual((await resource({ requires: { node: '>=18' } })).incompatible, []);
+  const { countHandler } = await import('../lib/application/runtime/console/metrics.js');
+  countHandler('sample-plugin', 12, true);
+  const { resources } = await resource({ package: 'sample-plugin' });
+  assert.equal(resources.plugins.length, 1);
+  assert.equal(resources.plugins[0].errors, 1);
+  assert.equal(resources.plugins[0].ms, 12);
+  assert.ok(resources.process[0].rss > 0);
+  assert.ok(resources.alemonjs);
   const inspected = await call('workbench.inspect');
   assert.equal(inspected.instance, status.instance);
   assert.deepEqual(inspected.inspection.plugins, []);
@@ -54,6 +126,13 @@ test('runtime control serializes opens, switches safely and cleans up', { skip: 
   registerRuntimeApp({ name: 'example', kind: 'plugin', enabled: true, status: 'failed', error: 'private-error', rootDir: home });
   writeFileSync(configPath, 'input: false\nsecret: private-setting\n');
   getConfig().reload();
+  if (status.capabilities.includes('plugin.reload')) {
+    assert.match((await reload('example')).error, /未启用/);
+  }
+  const comparison = await compare('config');
+  assert.equal(comparison.configDiff.state, 'changed');
+  assert.ok(comparison.configDiff.changes.some(c => c.key === 'input' && c.action === 'restart'));
+  assert.doesNotMatch(JSON.stringify(comparison), /private-setting/);
   const changed = await call('workbench.inspect');
   assert.deepEqual(changed.inspection, {
     configState: 'read',
@@ -94,4 +173,19 @@ test('runtime control serializes opens, switches safely and cleans up', { skip: 
   assert.equal((await call('server.start', port)).port, port);
   dispose();
   assert.deepEqual(readdirSync(dir), []);
+});
+
+test('plugin incidents discard old entries and never stringify thrown objects', async t => {
+  const { recordPluginError, pluginErrors } = await import('../lib/application/runtime/plugin-errors.js');
+  const now = Date.now();
+  t.mock.method(Date, 'now', () => now - 86400001);
+  recordPluginError('expired', 'response', new Error());
+  t.mock.restoreAll();
+  assert.deepEqual(pluginErrors('expired').groups, []);
+  const hostile = new Proxy({}, { getOwnPropertyDescriptor() { throw Error('private'); } });
+  for (let i = 0; i < 257; i++) recordPluginError('bounded', 'response', hostile);
+  const result = pluginErrors('bounded');
+  assert.equal(result.truncated, true);
+  assert.equal(result.groups[0].occurrences.length, 256);
+  assert.equal(result.groups[0].category, 'Error');
 });

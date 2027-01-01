@@ -25,7 +25,12 @@ test('CBP HTTP checks live panel sessions over IPC and fails closed on disconnec
   assert.equal(await status('/'), 200);
   assert.equal(await status('/api/online'), 401);
   assert.equal(await status('/unregistered'), 401);
-  const child = spawn(process.execPath, ['--input-type=module', '-e', `
+  const child = spawn(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
     import { consoleSession } from './tests/console-session.mjs';
     import { answerConsoleCheck, authenticate } from './lib/application/runtime/console/auth.js';
     const token = await consoleSession();
@@ -37,7 +42,10 @@ test('CBP HTTP checks live panel sessions over IPC and fails closed on disconnec
       }
     });
     process.send(token);
-  `], { cwd: new URL('../', import.meta.url), stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  `
+    ],
+    { cwd: new URL('../', import.meta.url), stdio: ['ignore', 'ignore', 'inherit', 'ipc'] }
+  );
   t.after(() => {
     if (child.exitCode === null && !child.killed) child.kill();
   });

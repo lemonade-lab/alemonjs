@@ -13,15 +13,25 @@ const create = 'function createApiRouter(input, options = {}) {';
 const pin = 'const namespace = await read(file);';
 const original = readFileSync(target, 'utf8');
 for (const anchor of [create, pin]) assert.equal(original.split(anchor).length, 2, 'Unexpected router build: ' + anchor);
-const source = original.replace(create, create + `
+const source = original
+  .replace(
+    create,
+    create +
+      `
   const pending = [];
   function flush() {
     for (const resume of pending.splice(0, ${size})) resume();
     if (pending.length) setImmediate(flush);
-  }`).replace(pin, pin + `
+  }`
+  )
+  .replace(
+    pin,
+    pin +
+      `
   if (${size}) await new Promise(resolve => {
     if (pending.push(resolve) === 1) setImmediate(flush);
-  });`);
+  });`
+  );
 let hits = 0;
 registerHooks({
   load(url, context, next) {

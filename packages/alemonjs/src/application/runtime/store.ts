@@ -1,3 +1,4 @@
+import { recordPluginError } from './plugin-errors.js';
 import { drainHttpServers } from '../../common/http-drain.js';
 import { FileRegistration, FileTreeView, FileView, findDirectoryMiddleware, type FileSource } from '../file-router/storage.js';
 import { runtimeScope, scopedResource, scopedMap } from '../../common/runtime-scope.js';
@@ -84,7 +85,8 @@ export const setConfiguredAppOrder = (names: readonly string[]) => {
 
 const configuredAppRank = (name: string) => (name === 'main' ? -1 : configuredAppOrder.get(name) ?? Number.MAX_SAFE_INTEGER);
 
-const orderedChildrenNames = () => Object.keys(getRuntimeCore().storeChildrenApp).sort(
+const orderedChildrenNames = () =>
+  Object.keys(getRuntimeCore().storeChildrenApp).sort(
     (left, right) => configuredAppRank(left) - configuredAppRank(right) || (appOrder.get(left) ?? -1) - (appOrder.get(right) ?? -1)
   );
 
@@ -188,12 +190,12 @@ const normalizeRuntimeAppError = (error?: unknown): RuntimeAppError | undefined 
 
 const sameRuntimeAppCapabilities = (left: RuntimeAppCapability, right: RuntimeAppCapability) => {
   return (
-    left.event === right.event
-    && left.httpApi === right.httpApi
-    && left.web === right.web
-    && left.panelTitle === right.panelTitle
-    && left.schedule === right.schedule
-    && left.expose === right.expose
+    left.event === right.event &&
+    left.httpApi === right.httpApi &&
+    left.web === right.web &&
+    left.panelTitle === right.panelTitle &&
+    left.schedule === right.schedule &&
+    left.expose === right.expose
   );
 };
 
@@ -277,6 +279,7 @@ export const updateRuntimeAppStatus = (name: string, status: RuntimeAppStatus, e
     return current;
   }
 
+  if (status === 'failed') { recordPluginError(name, 'load', error); }
   current.status = status;
   current.updatedAt = Date.now();
   current.error = normalizedError;
@@ -425,7 +428,7 @@ export const bumpStoreVersion = () => {
 };
 
 export const fileSource: FileSource = {
-  version: () => runtimeScope.getStore() ? undefined : _storeVersion,
+  version: () => (runtimeScope.getStore() ? undefined : _storeVersion),
   apps: () => {
     const apps = getRuntimeCore().storeChildrenApp;
 
@@ -761,7 +764,9 @@ const shutdown = async (reason: string) => {
   stopping = true;
   const drain = drainHttpServers();
 
-  if (drain !== undefined) { await drain; }
+  if (drain !== undefined) {
+    await drain;
+  }
   logger.info?.(`[alemonjs][${reason}] 收到信号，正在关闭...`);
   await shutdownLogger();
   // Preserve an explicit startup failure when a replacement worker disconnects.

@@ -11,29 +11,27 @@ import { WebSocketServer } from 'ws';
 
 const role = process.argv[2];
 if (role === 'core') {
-  const { registerPanelRuntime, composeBubbles } = await import('alemonjs/panel');
+  const { composeBubbles } = await import('alemonjs/panel');
   const { useMessage } = await import('alemonjs');
   let rule;
-  registerPanelRuntime({
-    beforeResponse() {},
-    webhookDigest() {},
-    webhook() {
-      return false;
-    },
-    beforeDispatch(event, name) {
-      if (!rule?.enabled || rule.event !== name) return;
-      const { forward, blocks } = rule;
-      return {
-        forward,
-        async run() {
+  const { ChildrenApp, Router, defineMiddleware } = await import('alemonjs');
+  const replies = new ChildrenApp('replies');
+  replies.register({
+    middlewareRouter: defineMiddleware([
+      {
+        selects: ['member.add'],
+        handler: async () => async (event, next) => {
+          if (!rule?.enabled || rule.event !== event.name) return next();
+          const { forward, blocks } = rule;
           const messages = await composeBubbles(blocks, { 'user.id': event.UserId }, { platform: event.Platform, userId: event.UserId });
           for (const { format } of messages) await useMessage(event)[0].send({ format });
+          if (forward) return next();
         }
-      };
-    }
+      }
+    ])
   });
+  replies.on();
   const { cbpClient } = await import('../lib/application/runtime/cbp/connects/client.js');
-  const { ChildrenApp, Router } = await import('alemonjs');
   for (const name of ['first', 'second']) {
     const app = new ChildrenApp(name);
     const routes = Router.create({ events: ['member.add'] });

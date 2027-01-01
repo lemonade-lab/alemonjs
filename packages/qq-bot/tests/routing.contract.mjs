@@ -95,8 +95,12 @@ try {
   const calls = [];
   const disconnect = b.disconnect.bind(b);
   const connect = b.connect.bind(b);
-  b.disconnect = async () => { calls.push('disconnect-b'); };
-  b.connect = async () => { calls.push('connect-b'); };
+  b.disconnect = async () => {
+    calls.push('disconnect-b');
+  };
+  b.connect = async () => {
+    calls.push('connect-b');
+  };
   const payload = { Platform: 'qq-bot', BotId: 'b', instance: status[0].data.bots[0].reconnectInstance };
   assert.notEqual((await dispatch({ action: 'connection.reconnect', payload: { ...payload, instance: 'wrong' } }))[0].code, 2000);
   assert.equal((await dispatch({ action: 'connection.reconnect', payload }))[0].code, 2000);

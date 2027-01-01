@@ -3,7 +3,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Theme } from './Theme';
 import { useEffect, useState } from 'preact/hooks';
-import { admin, type State } from '@/api/console';
+import { admin, AdminError, type State } from '@/api/console';
 import './access.scss';
 
 export type Session = { token: string; method: 'workbench' | 'code' | 'password' | 'member'; remainingMs: number };
@@ -14,6 +14,14 @@ export async function memberState(token: string): Promise<State> {
 }
 function loadSession(session: Session) {
   return session.method === 'member' ? memberState(session.token) : admin(session.token);
+}
+async function loadNewSession(session: Session) {
+  try {
+    return await loadSession(session);
+  } catch (e) {
+    await admin(session.token, 'auth-logout', '', {}).catch(() => {});
+    throw e;
+  }
 }
 export function Login({ restore, message, enter }: { restore: boolean; message: string; enter: (session: Session, state: State) => void }) {
   const [reveal, showPassword] = useState(false);
@@ -31,23 +39,42 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
   useEffect(() => {
     let active = true;
     fail('');
-    const options = () => admin<{ hasPassword: boolean; workbench?: boolean }>('', 'auth-options', '', {});
-    const initial = restore ? admin<Session>('', 'auth-restore', '', {}).catch(options) : options();
-    initial
-      .then(async result => {
-        if ('token' in result) {
-          const data = await loadSession(result);
-          if (active) enter(result, data);
+    async function connect() {
+      let auto = false;
+      if (restore) {
+        const session = await admin<Session>('', 'auth-restore', '', {}).catch(error => {
+          // Never turn a transient restore failure into an identity change.
+          auto = error instanceof AdminError && error.status === 401;
+          return undefined;
+        });
+        if (!active) return;
+        if (session) {
+          const data = await loadSession(session);
+          if (active) enter(session, data);
           return;
         }
-        if (!active) return;
-        switchMode(!result.hasPassword);
-        configured(result.hasPassword);
-        allowWorkbench(!!result.workbench);
-      })
-      .catch(() => {
-        if (active) fail('连接失败，请重试');
-      });
+      }
+      const options = await admin<{ hasPassword: boolean; workbench?: boolean; autoLogin?: boolean }>('', 'auth-options', '', {});
+      if (!active) return;
+      if (auto && options.workbench && options.autoLogin) {
+        try {
+          const session = await admin<Session>('', 'auth-login', '', { method: 'workbench' });
+          if (!active) return;
+          const data = await loadNewSession(session);
+          if (active) enter(session, data);
+          return;
+        } catch {
+          // Keep all manual methods available if the workbench cannot issue a ticket.
+          if (!active) return;
+        }
+      }
+      switchMode(!options.hasPassword);
+      configured(options.hasPassword);
+      allowWorkbench(!!options.workbench);
+    }
+    void connect().catch(() => {
+      if (active) fail('连接失败，请重试');
+    });
     return () => {
       active = false;
     };
@@ -80,18 +107,14 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
           ? { method: 'code', id, value }
           : { method: 'password', value }
       );
-      try {
-        enter(result, await loadSession(result));
-      } catch (e) {
-        void admin(result.token, 'auth-logout', '', {}).catch(() => {});
-        throw e;
-      }
+      enter(result, await loadNewSession(result));
     } catch (e) {
       fail(e instanceof Error ? e.message : '登录失败');
     } finally {
       pending(false);
     }
   }
+  if (hasPassword === undefined && !error) return <div role='status' aria-label='正在连接' />;
   return (
     <div className='access-page'>
       <Theme />

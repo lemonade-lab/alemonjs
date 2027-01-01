@@ -40,7 +40,7 @@ export function installProbe(pkg) {
           } else if (key === 'native') group = 'realpath';
           else if (missing) group = 'otherMiss';
           else group = args[1]?.bigint ? 'revision' : 'otherHit';
-          const stats = sample.groups[group] ??= { calls: 0, ms: 0 };
+          const stats = (sample.groups[group] ??= { calls: 0, ms: 0 });
           stats.calls++;
           stats.ms += ms;
         }
@@ -57,7 +57,19 @@ export function installProbe(pkg) {
   syncBuiltinESMExports();
   return {
     start() {
-      sample = { groups: breakdown ? {} : undefined, absent: 0, absentMs: 0, calls: 0, realpaths: 0, fs: 0, longest: 0, before: [], inside: [], finish: [], bursts: [] };
+      sample = {
+        groups: breakdown ? {} : undefined,
+        absent: 0,
+        absentMs: 0,
+        calls: 0,
+        realpaths: 0,
+        fs: 0,
+        longest: 0,
+        before: [],
+        inside: [],
+        finish: [],
+        bursts: []
+      };
     },
     request(ctx, start) {
       const window = sample;
@@ -82,11 +94,13 @@ export function installProbe(pkg) {
     stop(n, pct, round, successes = n) {
       const { groups, absent, absentMs, calls, realpaths, fs, longest, before, inside, finish, bursts } = sample;
       sample = undefined;
-      const p99 = values => !values.length ? null :
-        pct(
-          values.sort((a, b) => a - b),
-          0.99
-        );
+      const p99 = values =>
+        !values.length
+          ? null
+          : pct(
+              values.sort((a, b) => a - b),
+              0.99
+            );
       // Rejected requests can finish before a guard or handler is entered.
       if (finish.length !== n || inside.length !== successes || before.length < successes || before.length > n) {
         throw Error('Incomplete phase timing');
@@ -96,7 +110,7 @@ export function installProbe(pkg) {
         let total = 0;
         for (const [name, value] of Object.entries(groups)) {
           total += value.calls;
-          costs[name] = { calls: round(value.calls / n), us: round(value.ms * 1000 / n) };
+          costs[name] = { calls: round(value.calls / n), us: round((value.ms * 1000) / n) };
         }
         if (total !== calls) throw Error('Incomplete file query breakdown');
       }

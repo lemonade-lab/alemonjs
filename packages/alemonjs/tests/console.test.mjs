@@ -105,7 +105,7 @@ test('installed plugin management, web panel, reload and disable', { skip: !proc
   await request('plugin', { name, operation: 'options', options: {}, business: { unknown: 42 } }, 400);
   const operate = op => request('plugin', { name, operation: op });
   const app = state => state.runtime.find(a => a.name === name);
-  const {variableList} = await import('alemonjs/panel');
+  const { variableList } = await import('alemonjs/panel');
   const variable = () => variableList().filter(v => v.key === 'plugin:' + name + ':hello');
   const enabled = await operate('enable');
   assert.equal(app(enabled).status, 'ready');
@@ -176,7 +176,10 @@ test(
       writeFileSync(join(repo, 'package.json'), JSON.stringify({ name, version, type: 'module', main: 'index.js', peerDependencies: { alemonjs: '>=2' } }));
       const framework = new URL('../lib/index.js', import.meta.url).href;
       writeFileSync(join(repo, 'version.js'), 'export const version = ' + JSON.stringify(version));
-      writeFileSync(join(repo, 'index.js'), valid ? `
+      writeFileSync(
+        join(repo, 'index.js'),
+        valid
+          ? `
         import { Router } from ${JSON.stringify(framework)};
         import { version } from './version.js';
         export default {_name:'app',callback:{onHealthCheck(){return version !== '2.1.0'}, register(){
@@ -184,7 +187,9 @@ test(
           router.use('market-version', () => () => { globalThis.marketReplies.push(version); });
           return { responseRouter:router.define };
         }}};
-      ` : "throw Error('broken fixture')");
+      `
+          : "throw Error('broken fixture')"
+      );
       git('add', '.');
       git('-c', 'user.name=Test', '-c', 'user.email=test@example.org', 'commit', '-qm', version);
       return git('rev-parse', 'HEAD');
@@ -193,18 +198,18 @@ test(
     const events = createTestEvents();
     let probe = 0;
     globalThis.marketReplies = [];
-    t.after(() => Reflect.deleteProperty(globalThis,'marketReplies'));
+    t.after(() => Reflect.deleteProperty(globalThis, 'marketReplies'));
     async function verifyReply(expected) {
       globalThis.marketReplies.length = 0;
-      onProcessor('message.create',events.groupMessage({text:'market-version',userId:'market-'+(++probe)}));
-      for (let n=0;n<50 && !globalThis.marketReplies.length;n++) await wait(5);
-      assert.deepEqual(globalThis.marketReplies,[expected]);
+      onProcessor('message.create', events.groupMessage({ text: 'market-version', userId: 'market-' + ++probe }));
+      for (let n = 0; n < 50 && !globalThis.marketReplies.length; n++) await wait(5);
+      assert.deepEqual(globalThis.marketReplies, [expected]);
     }
     function verifyRestart(expected) {
-      const url = new URL('../lib/index.js',import.meta.url).href;
+      const url = new URL('../lib/index.js', import.meta.url).href;
       const script = `
         import { loadAppPackage, onProcessor, getConfig, shutdownLogger } from ${JSON.stringify(url)};
-        import { createTestEvents } from ${JSON.stringify(new URL('../lib/testing/index.js',import.meta.url).href)};
+        import { createTestEvents } from ${JSON.stringify(new URL('../lib/testing/index.js', import.meta.url).href)};
         globalThis.marketReplies=[];
         await loadAppPackage('${name}');
         onProcessor('message.create',createTestEvents().groupMessage({text:'market-version'}));
@@ -213,7 +218,7 @@ test(
         await shutdownLogger();
         process.exit(JSON.stringify(marketReplies)===JSON.stringify(['${expected}'])?0:1);
       `;
-      execFileSync(process.execPath,['--input-type=module','-e',script],{cwd:dir,timeout:10000,stdio:'pipe'});
+      execFileSync(process.execPath, ['--input-type=module', '-e', script], { cwd: dir, timeout: 10000, stdio: 'pipe' });
     }
     const first = release('1.0.0');
     assert.equal((await request('catalog', {}))[0].name, name);
@@ -302,7 +307,10 @@ test('admin logs bound retention, redact secrets and resume from the client curs
   recordLog('warn', ['resume']);
   const resumed = await request('logs', { stream: batch.stream, after: batch.seq });
   assert.equal(resumed.gap, false);
-  assert.deepEqual(resumed.items.map(r => r.text), ['resume']);
+  assert.deepEqual(
+    resumed.items.map(r => r.text),
+    ['resume']
+  );
 });
 
 test('trace summaries isolate concurrent events and omit bodies', async () => {
@@ -316,16 +324,18 @@ test('trace summaries isolate concurrent events and omit bodies', async () => {
     ['consumed', '发送失败回执', { _lastSendError: 'private-body' }, '发送失败'],
     ['consumed', '发送成功回执', { _sendSucceeded: true }, '发送成功']
   ];
-  await Promise.all(cases.map(async ([reason, step, flags], i) => {
-    const event = { Platform: 'test', BotId: String(i), MessageText: 'private-body', ...flags };
-    beginTrace(event);
-    await wait(6 - i);
-    if (step) traceStep(event, step, 'app' + i);
-    endTrace(event, reason);
-  }));
+  await Promise.all(
+    cases.map(async ([reason, step, flags], i) => {
+      const event = { Platform: 'test', BotId: String(i), MessageText: 'private-body', ...flags };
+      beginTrace(event);
+      await wait(6 - i);
+      if (step) traceStep(event, step, 'app' + i);
+      endTrace(event, reason);
+    })
+  );
   const rows = await request('message-traces', {});
   assert.doesNotMatch(JSON.stringify(rows), /private-body/);
-  cases.forEach(([, step,, result], i) => {
+  cases.forEach(([, step, , result], i) => {
     const row = rows.find(r => r.account === 'test/' + i);
     assert.equal(row.result, result);
     if (step) assert.equal(row.steps[1].plugin, 'app' + i);
@@ -336,9 +346,16 @@ test('reconnect requires admin, declared capability and explicit account', async
   await request('reconnect', {}, 401, 'invalid');
   const sent = [];
   setDirectSend(({ id, payload }) => {
-    const data = payload.action === 'connection.status'
-      ? { Platform: 'test', bots: [{ BotId: 'a', state: 'offline', reconnectInstance: 'test-instance' }, { BotId: 'b', state: 'ready' }] }
-      : payload.input;
+    const data =
+      payload.action === 'connection.status'
+        ? {
+            Platform: 'test',
+            bots: [
+              { BotId: 'a', state: 'offline', reconnectInstance: 'test-instance' },
+              { BotId: 'b', state: 'ready' }
+            ]
+          }
+        : payload.input;
     if (payload.action === 'connection.reconnect') sent.push(data);
     queueMicrotask(() => {
       clearTimeout(actionRequestTimeouts.get(id));
@@ -366,7 +383,10 @@ test('isolated sample execution requires admin and never calls the live transpor
     return;
   }
   let sends = 0;
-  setDirectSend(() => { sends++; return false; });
+  setDirectSend(() => {
+    sends++;
+    return false;
+  });
   const old = process.env.ALEMON_TEST_HANDLER;
   delete process.env.ALEMON_TEST_HANDLER;
   try {
@@ -375,18 +395,21 @@ test('isolated sample execution requires admin and never calls the live transpor
       assert.deepEqual(result.messages, [kind === 'mention' ? '@ sample' : 'sample']);
       assert.equal(result.event.name, kind === 'private' ? 'private.message.create' : 'message.create');
     }
-    const handler = join(dir,'probe.mjs');
-    writeFileSync(handler, `
+    const handler = join(dir, 'probe.mjs');
+    writeFileSync(
+      handler,
+      `
       import {readFileSync,writeFileSync} from 'node:fs';
       export default async () => {
         if (process.env.ALEMON_TEST_HANDLER) throw Error('inherited');
-        for (const action of [() => readFileSync(${JSON.stringify(file)}), () => writeFileSync(${JSON.stringify(join(dir,'escape'))},'x')]) {
+        for (const action of [() => readFileSync(${JSON.stringify(file)}), () => writeFileSync(${JSON.stringify(join(dir, 'escape'))},'x')]) {
           try { action(); throw Error('escaped'); } catch (e) { if (e.code !== 'EPERM' && e.code !== 'EACCES') throw e; }
         }
       }
-    `);
+    `
+    );
     process.env.ALEMON_TEST_HANDLER = handler;
-    assert.deepEqual((await request('offline-test', { kind:'group', text:'probe' })).messages, []);
+    assert.deepEqual((await request('offline-test', { kind: 'group', text: 'probe' })).messages, []);
     assert.equal(sends, 0);
   } finally {
     if (old === undefined) delete process.env.ALEMON_TEST_HANDLER;
@@ -402,31 +425,42 @@ test('actual processor dispatch classifies commands without exposing the message
   const name = 'trace-integration';
   const app = new ChildrenApp(name);
   const routes = Router.create({ events: ['message.create'] });
-  const results = ['未匹配','权限拒绝','处理异常','已处理，未发送','发送失败','发送成功'];
-  for (const n of [1,2,3,4,5]) {
+  const results = ['未匹配', '权限拒绝', '处理异常', '已处理，未发送', '发送失败', '发送成功'];
+  for (const n of [1, 2, 3, 4, 5]) {
     routes.use('private-probe-' + n, () => event => {
       if (n === 2) throw Error('fixture');
-      if (n >= 4) recordEventSendResults([{code:n === 4 ? 4000 : 2000, message:'fixture'}],event);
+      if (n >= 4) recordEventSendResults([{ code: n === 4 ? 4000 : 2000, message: 'fixture' }], event);
     });
   }
-  app.register({responseRouter:routes.define});
+  app.register({ responseRouter: routes.define });
   app.on();
   t.after(() => app.un());
-  const policy = { enabled:false,scope:'all',master:false,mention:false,users:[],deniedUsers:[],platforms:[],bots:[],channels:[],deniedChannels:[] };
-  setPolicy(commandId(name,'dsl','private-probe-1'),policy);
+  const policy = {
+    enabled: false,
+    scope: 'all',
+    master: false,
+    mention: false,
+    users: [],
+    deniedUsers: [],
+    platforms: [],
+    bots: [],
+    channels: [],
+    deniedChannels: []
+  };
+  setPolicy(commandId(name, 'dsl', 'private-probe-1'), policy);
   const events = createTestEvents();
-  for (let i=0;i<6;i++) {
-    const event = events.groupMessage({text:'private-probe-'+i,botId:'dispatch-'+i,userId:'visitor-'+i});
-    onProcessor('message.create',event);
+  for (let i = 0; i < 6; i++) {
+    const event = events.groupMessage({ text: 'private-probe-' + i, botId: 'dispatch-' + i, userId: 'visitor-' + i });
+    onProcessor('message.create', event);
   }
   let traces = [];
-  for(let i=0;i<50;i++){
-    traces=(await request('message-traces',{})).filter(r=>r.account.includes('dispatch-')).sort((a,b)=>a.account.localeCompare(b.account));
-    if(traces.length===6) break;
+  for (let i = 0; i < 50; i++) {
+    traces = (await request('message-traces', {})).filter(r => r.account.includes('dispatch-')).sort((a, b) => a.account.localeCompare(b.account));
+    if (traces.length === 6) break;
     await wait(10);
   }
-  assert.doesNotMatch(JSON.stringify(traces),/private-probe/);
-  assert.doesNotMatch(JSON.stringify(await request('logs',{})),/private-probe/);
+  assert.doesNotMatch(JSON.stringify(traces), /private-probe/);
+  assert.doesNotMatch(JSON.stringify(await request('logs', {})), /private-probe/);
 });
 
 test('a paused log reader cannot stall processing or expand the log ring', async () => {
@@ -441,14 +475,14 @@ test('a paused log reader cannot stall processing or expand the log ring', async
   stream.pause();
   try {
     assert.equal(stream.statusCode, 200);
-    onProcessor('message.create', createTestEvents().groupMessage({botId:'during-read',userId:'slow-reader'}));
+    onProcessor('message.create', createTestEvents().groupMessage({ botId: 'during-read', userId: 'slow-reader' }));
     for (let n = 0; n < 50; n++) {
-      const rows = await request('message-traces',{});
+      const rows = await request('message-traces', {});
       if (rows.some(r => r.account === 'test/during-read')) break;
       await wait(10);
     }
-    assert.ok((await request('message-traces',{})).some(r => r.account === 'test/during-read'));
-    assert.equal((await request('logs',{})).items.length,500);
+    assert.ok((await request('message-traces', {})).some(r => r.account === 'test/during-read'));
+    assert.equal((await request('logs', {})).items.length, 500);
   } finally {
     stream.destroy();
     slow.destroy();

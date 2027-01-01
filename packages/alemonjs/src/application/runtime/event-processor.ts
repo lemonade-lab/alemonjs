@@ -4,7 +4,6 @@ import { onCurrentEventFinished } from './hook-event-context.js';
 import { beginTrace, traceStep } from './console/traces.js';
 import { runMediaEvent } from '../../common/media-event.js';
 import { observeConnection } from './console/connections.js';
-import { intercept } from './panel-runtime.js';
 import { trackRuntimeTask, runtimeScope, runtimeNow, scopedMap } from '../../common/runtime-scope.js';
 import { conversationIdentity } from '../conversation.js';
 import { captureMessageContext, checkMessageRateLimit, startMessageTyping } from './message-processing.js';
@@ -348,17 +347,6 @@ function processAdmitted<T extends EventKeys>(name: T, event: Events[T], data: a
 
           traceStep(event, '通过事件过滤与限流');
           observeConnection(event);
-          const response = !runtimeScope.getStore() && intercept('beforeDispatch', event, name);
-
-          if (response && !response.forward) {
-            blockedBeforeDispatch.add(event);
-            await capture;
-            await response.run();
-            finishCurrentTrace('consumed');
-
-            return;
-          }
-
           if (messageKey && capture !== undefined && name === 'message.create' && !event.IsAtMe) {
             const apps = new Set(
               listChildrenApps()
@@ -378,9 +366,6 @@ function processAdmitted<T extends EventKeys>(name: T, event: Events[T], data: a
             }
           }
           await capture;
-          if (response) {
-            await response.run();
-          }
           await dispatchEventStart({ event, name });
           if (isMessage) {
             startMessageTyping(event, value?.processor ?? {});

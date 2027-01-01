@@ -96,7 +96,7 @@ export function pluginAdmission(event: any, app: string) {
   if (t.concurrent && (!t.app || t.app === app) && (active.get(app) || 0) >= t.concurrent) return '插件并发已满';
   return '';
 }
-export const hasActiveHandlers=(name:string)=>!!active.get(name);
+export const hasActiveHandlers = (name: string) => !!active.get(name);
 export function enterHandler(name: string) {
   if (!name || runtimeScope.getStore()) return;
   active.set(name, (active.get(name) || 0) + 1);

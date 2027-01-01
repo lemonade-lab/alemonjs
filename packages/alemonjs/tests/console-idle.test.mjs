@@ -37,38 +37,7 @@ test('load the renderer for canvas blocks and inspect dimensions only for bitmap
   assert(loaded.has('image-size'));
 });
 
-test('in-flight webhooks and selected replies cannot cross a runtime handover', async () => {
-  const { registerPanelRuntime } = await import('alemonjs/panel');
-  const { openWebhook, intercept } = await import('../lib/application/runtime/panel-runtime.js');
-  let sends = 0;
-  const handlers = {
-    beforeDispatch: () => ({
-      run: async () => {
-        sends++;
-      }
-    }),
-    beforeResponse() {},
-    webhookDigest: () => Buffer.alloc(64),
-    webhook() {
-      sends++;
-      return true;
-    }
-  };
-  const release = registerPanelRuntime(handlers);
-  const request = openWebhook('a');
-  const selected = intercept('beforeDispatch', {}, 'member.add');
-  assert.equal(request.digest().length, 64);
-  release();
-  const stop = registerPanelRuntime(handlers);
-  try {
-    release();
-    assert.equal(request.digest(), undefined);
-    assert.equal(request.receive({}), false);
-    await selected.run();
-    assert.equal(sends, 0);
-    assert.equal(openWebhook('a').receive({}), true);
-    assert.equal(sends, 1);
-  } finally {
-    stop();
-  }
+test('panel exposes no singleton rule interception API', async () => {
+  const panel = await import('alemonjs/panel');
+  assert.equal('registerPanelRuntime' in panel, false);
 });

@@ -1,7 +1,7 @@
 import './editor.scss';
 import './administration.scss';
 import { sections, useNavigation } from './navigation';
-import { Boxes, Package } from 'lucide-preact';
+import { PanelsTopLeft, Package } from 'lucide-preact';
 import { Item, ItemContent, ItemActions } from '@/components/ui/item';
 import { Field, FieldGroup } from '@/components/ui/field';
 import { useDraft } from './drafts';
@@ -19,7 +19,7 @@ import { lazy } from 'preact/compat';
 import { useRef, useState, useLayoutEffect } from 'preact/hooks';
 import type { Plugin, Value } from '@/api/console';
 import type { RuntimeApp } from '@/api/runtime';
-import { useConsole, EditorActions } from './shared';
+import { useConsole, EditorActions, Task, Sections } from './shared';
 
 const ConfigTransfer = lazy(() => import('./ConfigTransfer'));
 function updateDraft(values: Record<string, Value>, key: string, value: Value, reset: boolean) {
@@ -68,13 +68,32 @@ export function Settings({ scope, select }: { scope: string; select: (name: stri
     );
   return (
     <Card>
-      <h2>{['基础服务', '处理参数', '事件接收'][tab]}</h2>
+      <div className='row'>
+        <h2>
+          {['基础服务', '处理参数', '事件接收'][tab]} <small role='status'>{fields.length} 项</small>
+        </h2>{' '}
+        {tab === 0 && (
+          <Task title='其他设置'>
+            <section className='related-pages data-list'>
+              {[
+                ['消息处理', 25],
+                ['事件开关', 26],
+                ['配置文件管理', 21]
+              ].map(([label, id]) => (
+                <Button variant='ghost' key={id} onClick={() => open(+id)}>
+                  {label}
+                  <span>›</span>
+                </Button>
+              ))}
+            </section>
+          </Task>
+        )}
+      </div>
       <div className='row mt-4'>
         <SearchInput placeholder='搜索全部配置' value={query} onValueChange={search} />
         <Button ref={modifiedButton} size='sm' aria-pressed={modified} variant='outline' className='modified-filter' onClick={() => onlyModified(!modified)}>
           仅看本次修改 · {count}
         </Button>
-        {(term || modified) && <small role='status'>匹配 {fields.length} 项</small>}
       </div>
       {!fields.length && (
         <Empty>
@@ -93,23 +112,22 @@ export function Settings({ scope, select }: { scope: string; select: (name: stri
           )}
         </Empty>
       )}
-      {fields.map(f => {
-        const value = f.path in changes ? changes[f.path] : state.values[f.path];
-        const update = (v: Value) => set(prev => updateDraft(prev, f.path, v, v === state.values[f.path]));
-        return (
-          <div key={f.path} className='row item'>
-            <div>
-              <label className='font-semibold cursor-pointer' htmlFor={'setting-' + f.path}>
-                {f.title}
-              </label>{' '}
-              {f.path in changes && <Badge variant='secondary'>已修改</Badge>} <small>{f.restart ? '重启生效' : '即时生效'}</small>
-              <p id={'hint-' + f.path}>{f.hint}</p>
-              {f.path in changes && (
+      <div className='data-list'>
+        {fields.map(f => {
+          const value = f.path in changes ? changes[f.path] : state.values[f.path];
+          const update = (v: Value) => set(prev => updateDraft(prev, f.path, v, v === state.values[f.path]));
+          return (
+            <div key={f.path} className='row item'>
+              <div>
+                <label className='font-semibold cursor-pointer' htmlFor={'setting-' + f.path}>
+                  {f.title}
+                </label>{' '}
                 <Button
+                  disabled={!(f.path in changes)}
                   size='sm'
                   variant='ghost'
-                  aria-label={'恢复' + f.title}
-                  data-restore
+                  aria-label={f.path in changes ? '恢复' + f.title : undefined}
+                  data-restore={f.path in changes || undefined}
                   onClick={e => {
                     const buttons = Array.from(e.currentTarget.closest('main')?.querySelectorAll<HTMLButtonElement>('[data-restore]') ?? []);
                     const index = buttons.indexOf(e.currentTarget);
@@ -117,73 +135,58 @@ export function Settings({ scope, select }: { scope: string; select: (name: stri
                     update(state.values[f.path]);
                   }}
                 >
-                  恢复原值
+                  {f.path in changes ? '恢复原值' : f.restart ? '重启生效' : '即时生效'}
                 </Button>
-              )}
-            </div>
-            {typeof f.initial === 'number' ? (
-              <Input
-                id={'setting-' + f.path}
-                aria-label={f.title}
-                aria-describedby={'hint-' + f.path}
-                type='number'
-                value={String(value ?? '')}
-                placeholder={String(f.initial || '默认')}
-                onInput={e => update(e.currentTarget.value === '' ? null : Number(e.currentTarget.value))}
-              />
-            ) : typeof f.initial === 'boolean' && !f.options ? (
-              <div className='setting-switch'>
-                <Button variant='ghost' size='sm' disabled={value == null} aria-label={'使用默认值 ' + f.title} onClick={() => update(null)}>
-                  {value == null ? '已用默认值' : '使用默认值'}
-                </Button>
-                <input
-                  type='checkbox'
-                  role='switch'
+                <p id={'hint-' + f.path}>{f.hint}</p>
+              </div>
+              {typeof f.initial === 'number' ? (
+                <Input
+                  id={'setting-' + f.path}
                   aria-label={f.title}
                   aria-describedby={'hint-' + f.path}
-                  id={'setting-' + f.path}
-                  checked={Boolean(value ?? f.initial)}
-                  onChange={e => update(e.currentTarget.checked)}
+                  type='number'
+                  value={String(value ?? '')}
+                  placeholder={String(f.initial || '默认')}
+                  onInput={e => update(e.currentTarget.value === '' ? null : Number(e.currentTarget.value))}
                 />
-              </div>
-            ) : (
-              <NativeSelect
-                id={'setting-' + f.path}
-                aria-label={f.title}
-                aria-describedby={'hint-' + f.path}
-                value={String(value ?? '')}
-                onChange={e => update(e.currentTarget.value === '' ? null : f.options ? e.currentTarget.value : e.currentTarget.value === 'true')}
-              >
-                <option value=''>默认（{typeof f.initial === 'boolean' ? (f.initial ? '开' : '关') : f.initial}）</option>
-                {f.options ? (
-                  f.options.map(o => <option key={o}>{o}</option>)
-                ) : (
-                  <>
-                    <option value='true'>开启</option>
-                    <option value='false'>关闭</option>
-                  </>
-                )}
-              </NativeSelect>
-            )}
-          </div>
-        );
-      })}
-
-      {tab === 0 && !term && !modified && (
-        <section className='related-pages'>
-          <h2>其他设置</h2>
-          {[
-            ['消息处理', 25],
-            ['事件开关', 26],
-            ['配置文件管理', 21]
-          ].map(([label, id]) => (
-            <Button variant='ghost' key={id} onClick={() => open(+id)}>
-              {label}
-              <span>›</span>
-            </Button>
-          ))}
-        </section>
-      )}
+              ) : typeof f.initial === 'boolean' && !f.options ? (
+                <div className='setting-switch'>
+                  <Button variant='ghost' size='sm' disabled={value == null} aria-label={'使用默认值 ' + f.title} onClick={() => update(null)}>
+                    {value == null ? '已用默认值' : '使用默认值'}
+                  </Button>
+                  <input
+                    type='checkbox'
+                    role='switch'
+                    aria-label={f.title}
+                    aria-describedby={'hint-' + f.path}
+                    id={'setting-' + f.path}
+                    checked={Boolean(value ?? f.initial)}
+                    onChange={e => update(e.currentTarget.checked)}
+                  />
+                </div>
+              ) : (
+                <NativeSelect
+                  id={'setting-' + f.path}
+                  aria-label={f.title}
+                  aria-describedby={'hint-' + f.path}
+                  value={String(value ?? '')}
+                  onChange={e => update(e.currentTarget.value === '' ? null : f.options ? e.currentTarget.value : e.currentTarget.value === 'true')}
+                >
+                  <option value=''>默认（{typeof f.initial === 'boolean' ? (f.initial ? '开' : '关') : f.initial}）</option>
+                  {f.options ? (
+                    f.options.map(o => <option key={o}>{o}</option>)
+                  ) : (
+                    <>
+                      <option value='true'>开启</option>
+                      <option value='false'>关闭</option>
+                    </>
+                  )}
+                </NativeSelect>
+              )}
+            </div>
+          );
+        })}
+      </div>
       <p className='setting-note'>只写入修改项，启动参数优先于文件配置。空白表示沿用默认值。</p>
       <div className='actions footer saveBar'>
         <Button
@@ -219,62 +222,69 @@ function Options({ plugin }: { plugin: Plugin }) {
         <Badge>{plugin.enabled ? '启动时启用' : '启动时停用'}</Badge>
       </div>
       <div className='stack'>
-        <FieldGroup>
-          <Field label='加载顺序' description='数值越小，越早加载' required error={!order ? '请输入加载顺序' : undefined}>
-            {control => <Input {...control} type='number' value={order} onInput={e => setOrder(e.currentTarget.value)} />}
-          </Field>
-          <Field label='路由指令前缀'>
-            {control => <Input {...control} placeholder='沿用插件规则' value={prefix} onInput={e => setPrefix(e.currentTarget.value)} />}
-          </Field>
-          <Field label='群聊提及策略'>
-            {control => (
-              <NativeSelect {...control} value={mention} onChange={e => setMention(e.currentTarget.value)}>
-                <option value=''>继承</option>
-                <option value='true'>需要 @</option>
-                <option value='false'>无需 @</option>
-              </NativeSelect>
-            )}
-          </Field>
-        </FieldGroup>
-        {plugin.fields.length > 0 && (
-          <>
-            <h2>插件业务配置</h2>
-            <p>仅保存改动的字段。密钥留空保持原值。若插件未监听配置，请保存后重载。</p>
-          </>
-        )}
-        {plugin.fields.map(f => {
-          const v = business[f.key] ?? f.value;
-          const update = (value: Value) => {
-            const reset = value === null || (f.secret ? value === '' : f.value === value);
-            change(prev => updateDraft(prev, f.key, value, reset));
-          };
-          return (
-            <Field key={f.key} label={f.title} required={f.required && !f.secret} description={f.secret ? '留空保持原密钥' : undefined}>
-              {control =>
-                f.type === 'boolean' ? (
-                  <NativeSelect
-                    {...control}
-                    value={String(v ?? '')}
-                    onChange={e => update(e.currentTarget.value === '' ? null : e.currentTarget.value === 'true')}
-                  >
-                    <option value=''>沿用原值</option>
-                    <option value='true'>开启</option>
-                    <option value='false'>关闭</option>
-                  </NativeSelect>
-                ) : (
-                  <Input
-                    {...control}
-                    autoComplete='off'
-                    type={f.secret ? 'password' : f.type === 'number' ? 'number' : 'text'}
-                    placeholder={f.key}
-                    value={String(v ?? '')}
-                    onInput={e => update(f.type === 'number' ? (e.currentTarget.value === '' ? null : Number(e.currentTarget.value)) : e.currentTarget.value)}
-                  />
-                )
-              }
+        <Sections names={['启动设置', '业务字段']}>
+          <FieldGroup>
+            <Field label='加载顺序' description='数值越小，越早加载' required error={!order ? '请输入加载顺序' : undefined}>
+              {control => <Input {...control} type='number' value={order} onInput={e => setOrder(e.currentTarget.value)} />}
             </Field>
-          );
-        })}
+            <Field label='路由指令前缀'>
+              {control => <Input {...control} placeholder='沿用插件规则' value={prefix} onInput={e => setPrefix(e.currentTarget.value)} />}
+            </Field>
+            <Field label='群聊提及策略'>
+              {control => (
+                <NativeSelect {...control} value={mention} onChange={e => setMention(e.currentTarget.value)}>
+                  <option value=''>继承</option>
+                  <option value='true'>需要 @</option>
+                  <option value='false'>无需 @</option>
+                </NativeSelect>
+              )}
+            </Field>
+          </FieldGroup>
+          <div className='data-list'>
+            {!plugin.fields.length && <p>该插件未提供业务字段</p>}
+            {plugin.fields.length > 0 && (
+              <>
+                <h2>插件业务配置</h2>
+                <p>仅保存改动的字段。密钥留空保持原值。若插件未监听配置，请保存后重载。</p>
+              </>
+            )}
+            {plugin.fields.map(f => {
+              const v = business[f.key] ?? f.value;
+              const update = (value: Value) => {
+                const reset = value === null || (f.secret ? value === '' : f.value === value);
+                change(prev => updateDraft(prev, f.key, value, reset));
+              };
+              return (
+                <Field key={f.key} label={f.title} required={f.required && !f.secret} description={f.secret ? '留空保持原密钥' : undefined}>
+                  {control =>
+                    f.type === 'boolean' ? (
+                      <NativeSelect
+                        {...control}
+                        value={String(v ?? '')}
+                        onChange={e => update(e.currentTarget.value === '' ? null : e.currentTarget.value === 'true')}
+                      >
+                        <option value=''>沿用原值</option>
+                        <option value='true'>开启</option>
+                        <option value='false'>关闭</option>
+                      </NativeSelect>
+                    ) : (
+                      <Input
+                        {...control}
+                        autoComplete='off'
+                        type={f.secret ? 'password' : f.type === 'number' ? 'number' : 'text'}
+                        placeholder={f.key}
+                        value={String(v ?? '')}
+                        onInput={e =>
+                          update(f.type === 'number' ? (e.currentTarget.value === '' ? null : Number(e.currentTarget.value)) : e.currentTarget.value)
+                        }
+                      />
+                    )
+                  }
+                </Field>
+              );
+            })}
+          </div>
+        </Sections>
         <EditorActions>
           <Button disabled={busy} onClick={guard(() => saved(1))}>
             取消
@@ -350,7 +360,7 @@ export function Apps({
         {plugin ? (
           <Options key={plugin.name} plugin={plugin} />
         ) : (
-          <section className='related-pages'>
+          <section className='related-pages data-list'>
             {detail && <p>插件已移除，请重新选择</p>}
             {!state.apps.length && <Empty>暂无已配置的插件</Empty>}
             {state.apps.map(app => (
@@ -392,108 +402,99 @@ export function Apps({
               value={filter}
               onChange={e => (e.currentTarget.value === 'failed' ? open(18) : setFilter(e.currentTarget.value))}
             >
-              <option value=''>全部状态</option>
+              <option value=''>全部状态 · {names.length}</option>
               {Object.entries({ ...labels, off: '未加载' }).map(([value, label]) => (
                 <option key={value} value={value}>
-                  {label}
+                  {label} · {names.filter(n => (running.get(n)?.status ?? 'off') === value).length}
                 </option>
               ))}
             </NativeSelect>
           </FilterBar>
         )}
       </div>
-      {page === 18 ? (
-        <p>请检查错误信息和应用配置。修复后可在更多操作中重载插件。</p>
-      ) : (
-        <div className='app-filters' role='group' aria-label='按应用状态筛选'>
-          {['', 'ready', 'failed', 'loading', 'disposed', 'off'].map(key => (
-            <button key={key} type='button' aria-pressed={filter === key} onClick={() => (key === 'failed' ? open(18) : setFilter(key))}>
-              {key ? labels[key as keyof typeof labels] ?? '未加载' : '全部'} · {names.filter(n => !key || (running.get(n)?.status ?? 'off') === key).length}
-            </button>
-          ))}
-        </div>
-      )}
-      {page !== 18 && <p>仅配置中的插件支持启停和重载。停用会同时修改下次启动配置。</p>}
+      <p>{page === 18 ? '修复后可在更多操作中重载插件。' : '仅配置中的插件支持启停和重载。停用也会修改下次启动配置。'}</p>
       {!matches.length && <Empty>{page === 18 && !query ? '未发现加载失败的应用' : names.length ? '没有符合筛选条件的应用' : '暂无应用'}</Empty>}
-      {matches.map(name => {
-        const app = running.get(name);
-        const plugin = app?.kind === 'main' ? undefined : state.apps.find(a => a.name === name);
-        const enter = openPanel(name);
-        const run = (operation: string) => save('plugin', { name, operation });
-        const path = app?.kind === 'main' ? 'app/' : 'apps/' + encodeURIComponent(name) + '/';
-        const base = new URL(document.baseURI);
-        if (!base.pathname.endsWith('/')) base.pathname += '/';
-        return (
-          <Item key={name}>
-            <span aria-hidden='true' className='app-symbol'>
-              {app?.kind === 'main' ? <Boxes /> : <Package />}
-            </span>
-            <ItemContent>
-              <b>{name}</b>{' '}
-              <Badge
-                variant={app?.status === 'ready' ? 'success' : app?.status === 'failed' ? 'destructive' : 'secondary'}
-                className='ml-1 gap-1.5 whitespace-nowrap'
-              >
-                <span aria-hidden='true' className={'size-1.5 rounded-full bg-current ' + (app?.status === 'loading' ? 'motion-safe:animate-pulse' : '')} />
-                {app ? labels[app.status] : '未加载'}
-              </Badge>
-              <p>{plugin ? '启动时' + (plugin.enabled ? '启用' : '停用') + ' · 顺序 ' + plugin.order : app?.kind === 'main' ? '主应用' : '插件应用'}</p>
-              {app?.error && <pre className='failure-info'>{app.error.message}</pre>}
-            </ItemContent>
-            <ItemActions>
-              {enter && (
-                <Button variant='default' onClick={enter}>
-                  进入面板
-                </Button>
-              )}
-              {app?.error && (
-                <Button variant='ghost' onClick={() => logs(name)}>
-                  查看日志
-                </Button>
-              )}
-              {app?.status === 'ready' && app.capabilities.web && (
-                <a
-                  className={buttonVariants({ variant: enter ? 'outline' : 'default', className: 'no-underline' })}
-                  href={new URL(path, base).href}
-                  target='_blank'
-                  rel='noopener noreferrer'
+      <div className='data-list'>
+        {matches.map(name => {
+          const app = running.get(name);
+          const plugin = app?.kind === 'main' ? undefined : state.apps.find(a => a.name === name);
+          const enter = openPanel(name);
+          const run = (operation: string) => save('plugin', { name, operation });
+          const path = app?.kind === 'main' ? 'app/' : 'apps/' + encodeURIComponent(name) + '/';
+          const base = new URL(document.baseURI);
+          if (!base.pathname.endsWith('/')) base.pathname += '/';
+          return (
+            <Item key={name}>
+              <span aria-hidden='true' className='app-symbol'>
+                {app?.kind === 'main' ? <PanelsTopLeft /> : <Package />}
+              </span>
+              <ItemContent>
+                <b>{name}</b>{' '}
+                <Badge
+                  variant={app?.status === 'ready' ? 'success' : app?.status === 'failed' ? 'destructive' : 'secondary'}
+                  className='ml-1 gap-1.5 whitespace-nowrap'
                 >
-                  打开面板 ↗
-                </a>
-              )}
-              {plugin && (
-                <>
-                  <Button variant='ghost' onClick={() => open(19, plugin.name)}>
-                    配置
+                  <span aria-hidden='true' className={'size-1.5 rounded-full bg-current ' + (app?.status === 'loading' ? 'motion-safe:animate-pulse' : '')} />
+                  {app ? labels[app.status] : '未加载'}
+                </Badge>
+                <p>{plugin ? '启动时' + (plugin.enabled ? '启用' : '停用') + ' · 顺序 ' + plugin.order : app?.kind === 'main' ? '主应用' : '插件应用'}</p>
+                {app?.error && <pre className='failure-info'>{app.error.message}</pre>}
+              </ItemContent>
+              <ItemActions>
+                {enter && (
+                  <Button variant='default' onClick={enter}>
+                    进入面板
                   </Button>
-                  {(!plugin.enabled || app?.status !== 'ready') && (
-                    <Button disabled={busy} onClick={() => run('enable')}>
-                      启用
+                )}
+                {app?.error && (
+                  <Button variant='ghost' onClick={() => logs(name)}>
+                    查看日志
+                  </Button>
+                )}
+                {app?.status === 'ready' && app.capabilities.web && (
+                  <a
+                    className={buttonVariants({ variant: enter ? 'outline' : 'default', className: 'no-underline' })}
+                    href={new URL(path, base).href}
+                    target='_blank'
+                    rel='noopener noreferrer'
+                  >
+                    打开面板 ↗
+                  </a>
+                )}
+                {plugin && (
+                  <>
+                    <Button variant='ghost' onClick={() => open(19, plugin.name)}>
+                      配置
                     </Button>
-                  )}
-                  {(plugin.enabled || app?.status === 'ready') && (
-                    <DropdownMenu
-                      label={name + ' 更多操作'}
-                      disabled={busy}
-                      items={[
-                        ...(plugin.enabled ? [{ label: '重载', onSelect: () => run('reload') }] : []),
-                        {
-                          label: '停用',
-                          danger: true,
-                          onSelect: async () => {
-                            if (await ask({ title: '停用应用', description: '停用 ' + name + ' 并修改启动配置？', action: '停用', destructive: true }))
-                              await run('disable');
+                    {(!plugin.enabled || app?.status !== 'ready') && (
+                      <Button disabled={busy} onClick={() => run('enable')}>
+                        启用
+                      </Button>
+                    )}
+                    {(plugin.enabled || app?.status === 'ready') && (
+                      <DropdownMenu
+                        label={name + ' 更多操作'}
+                        disabled={busy}
+                        items={[
+                          ...(plugin.enabled ? [{ label: '重载', onSelect: () => run('reload') }] : []),
+                          {
+                            label: '停用',
+                            danger: true,
+                            onSelect: async () => {
+                              if (await ask({ title: '停用应用', description: '停用 ' + name + ' 并修改启动配置？', action: '停用', destructive: true }))
+                                await run('disable');
+                            }
                           }
-                        }
-                      ]}
-                    />
-                  )}
-                </>
-              )}
-            </ItemActions>
-          </Item>
-        );
-      })}
+                        ]}
+                      />
+                    )}
+                  </>
+                )}
+              </ItemActions>
+            </Item>
+          );
+        })}
+      </div>
     </Card>
   );
 }

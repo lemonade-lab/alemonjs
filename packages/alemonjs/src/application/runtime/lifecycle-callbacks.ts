@@ -1,5 +1,6 @@
+import { recordPluginError } from './plugin-errors.js';
 import { finishCommand } from './console/command-controls.js';
-import { traceStep } from './console/traces.js';
+import { traceCommand, traceStep } from './console/traces.js';
 import { trackRuntimeTask } from '../../common/runtime-scope.js';
 import type { CommandFinishedContext } from '../../types/index.js';
 import { disposeMediaEvents } from '../../common/media-event.js';
@@ -33,13 +34,16 @@ export const dispatchEventStart = async (context: EventStartContext) => {
     try {
       await withAppContext(app.name, () => app.cycle?.onEventStart?.(context));
     } catch (error) {
+      recordPluginError(app.name, 'lifecycle', error, context.event);
       swallowLifecycleError(error);
     }
   }
 };
 
 export const dispatchEventFinished = async (context: EventFinishedContext) => {
-  if (blockedBeforeDispatch.has(context.event)) { return; }
+  if (blockedBeforeDispatch.has(context.event)) {
+    return;
+  }
 
   const apps = getChildrenApps();
 
@@ -50,6 +54,7 @@ export const dispatchEventFinished = async (context: EventFinishedContext) => {
     try {
       await withAppContext(app.name, () => app.cycle?.onEventFinished?.(context));
     } catch (error) {
+      recordPluginError(app.name, 'lifecycle', error, context.event);
       swallowLifecycleError(error);
     }
   }
@@ -57,6 +62,8 @@ export const dispatchEventFinished = async (context: EventFinishedContext) => {
 
 export const dispatchHttpError = async (context: HttpErrorContext): Promise<boolean> => {
   const app = getChildrenApp(context.appName);
+
+  recordPluginError(context.appName, context.kind, context.error);
   const handler = app?.cycle?.onHttpError;
 
   if (!handler) {
@@ -68,6 +75,7 @@ export const dispatchHttpError = async (context: HttpErrorContext): Promise<bool
 
     return result === 'handled';
   } catch (error) {
+    recordPluginError(context.appName, 'lifecycle', error);
     swallowLifecycleError(error);
 
     return false;
@@ -88,6 +96,7 @@ export const dispatchRuntimeStatusChange = async (context: RuntimeStatusChangeCo
   try {
     await runLifecycle(context.appName, () => handler(context));
   } catch (error) {
+    recordPluginError(context.appName, 'lifecycle', error);
     swallowLifecycleError(error);
   }
 };
@@ -110,6 +119,7 @@ export const dispatchAppDispose = async (appName: string, error?: unknown, cycle
     try {
       await runLifecycle(appName, () => handler?.call(cycle, error));
     } catch (disposeError) {
+      recordPluginError(appName, 'lifecycle', disposeError);
       swallowLifecycleError(disposeError);
     }
   }
@@ -126,17 +136,38 @@ export const dispatchDisposeAllApps = async (error?: unknown) => {
 // DSL commands also accept partial events. Only look up their object identity.
 const blockedCommands: Pick<WeakSet<object>, 'has'> = blockedBeforeDispatch;
 
-export function reportCommand(event: Record<string, any>, name: unknown, app: string, kind: CommandFinishedContext['kind'], command: string, outcome: CommandFinishedContext['outcome']) {
-  finishCommand(event, JSON.stringify([app,kind,command]),outcome);
+export function reportCommand(
+  event: Record<string, any>,
+  name: unknown,
+  app: string,
+  kind: CommandFinishedContext['kind'],
+  command: string,
+  outcome: CommandFinishedContext['outcome']
+) {
+  const id = JSON.stringify([app, kind, command]);
+  finishCommand(event, id, outcome);
+  if (outcome === 'completed') { traceCommand(event, id); }
   traceStep(event, outcome === 'denied' ? '权限拒绝' : outcome === 'failed' ? '指令异常' : '指令完成', app);
   if ((name !== 'message.create' && name !== 'private.message.create') || !event.Platform || !event.BotId || event.IsBot || blockedCommands.has(event)) return;
   const record: CommandFinishedContext = {
-    platform: String(event.Platform), botId: String(event.BotId), scope: name === 'private.message.create' ? 'private' : 'group',
-    app, kind, command, outcome
+    platform: String(event.Platform),
+    botId: String(event.BotId),
+    scope: name === 'private.message.create' ? 'private' : 'group',
+    app,
+    kind,
+    command,
+    outcome
   };
   for (const observer of getChildrenApps()) {
     const callback = observer.cycle?.onCommandFinished;
     if (!callback || !isRuntimeAppEventReady(observer.name) || skipConfiguredEvent(name, event as any, observer.name)) continue;
-    void trackRuntimeTask(Promise.resolve().then(() => withAppContext(observer.name, () => callback({ ...record }))).catch(swallowLifecycleError));
+    void trackRuntimeTask(
+      Promise.resolve()
+        .then(() => withAppContext(observer.name, () => callback({ ...record })))
+        .catch(error => {
+          recordPluginError(observer.name, 'lifecycle', error, event);
+          swallowLifecycleError(error);
+        })
+    );
   }
 }

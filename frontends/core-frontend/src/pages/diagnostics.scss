@@ -95,7 +95,7 @@
   border: 1px solid var(--edge);
   padding: 20px;
   background: var(--page);
-  min-height: 160px;
+  height: clamp(120px, 26dvh, 300px);
 }
 .shell main .debug-chat > div {
   padding: 10px 15px;
@@ -106,7 +106,7 @@
   width: fit-content;
   margin-left: auto;
 }
-.shell main .debug-chat > div + div {
+.shell main .debug-chat > div:not(:first-of-type) {
   margin: 18px auto 0 0;
   background: var(--card);
   color: inherit;

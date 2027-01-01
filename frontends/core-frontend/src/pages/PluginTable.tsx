@@ -1,3 +1,4 @@
+import { Task } from './shared';
 import './administration.scss';
 import { useState } from 'preact/hooks';
 import { SearchInput } from '@/components/ui/input-group';
@@ -18,6 +19,7 @@ export default function PluginTable({ plugins }: { plugins: PluginMetrics[] }) {
         <Empty>本分钟暂无处理器调用</Empty>
       ) : (
         <DataTable
+          columnDialog={Task}
           label='插件处理器'
           rows={plugins.filter(x => x.name.toLowerCase().includes(query.trim().toLowerCase()))}
           filterKey={query}

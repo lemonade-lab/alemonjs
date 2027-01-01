@@ -4,7 +4,7 @@ import { getCommandPolicy } from '../../command-policy.js';
 import { ResponseRouter } from '../store.js';
 import { skipConfiguredEvent } from '../event-access.js';
 type Event = Events[EventKeys];
-type Entry = { id: string; app: string; trigger: string; kind: string; description?: string };
+type Entry = { events?: string[]; platforms?: string[]; id: string; app: string; trigger: string; kind: string; description?: string };
 type Meta = {
   event: string;
   path: string;
@@ -15,7 +15,7 @@ type Meta = {
 const router = new ResponseRouter();
 const messages = ['message.create', 'private.message.create'];
 
-export function catalog(event?: Event, select?: EventKeys) {
+export function catalog(event?: Event, select?: EventKeys, diagnostic = false) {
   const entries: Entry[] = [];
 
   function visit(nodes: ResponseRoute[]) {
@@ -32,6 +32,8 @@ export function catalog(event?: Event, select?: EventKeys) {
       }
       const inspect = node[Symbol.for('alemonjs.console.routes')] as (() => Meta[]) | undefined;
 
+      const platforms = node.platform ? [node.platform].flat() : [];
+
       for (const m of inspect?.() ?? []) {
         if (select ? m.event !== select : !messages.includes(m.event)) {
           continue;
@@ -47,7 +49,10 @@ export function catalog(event?: Event, select?: EventKeys) {
         const id = commandId(app, 'dsl', m.path);
 
         if (!event || !denied(event, app, id)) {
-          entries.push({ id, app, trigger, kind: '路由', description: m.description });
+          const allowed = m.platforms?.length ? m.platforms.filter(p => !platforms.length || platforms.includes(p)) : platforms;
+
+          if (diagnostic && (m.platforms?.length && !allowed.length || !events.includes(m.event))) { continue; }
+          entries.push({ id, app, trigger, kind: '路由', description: m.description, ...(diagnostic ? { events: [m.event], platforms: allowed } : {}) });
         }
       }
       const trigger = node.exact ?? node.prefix ?? node.regular?.toString();
@@ -60,7 +65,7 @@ export function catalog(event?: Event, select?: EventKeys) {
           continue;
         }
         if (!event || !node.regular) {
-          entries.push({ id, app, trigger, kind: node.exact !== undefined ? '精确' : node.prefix !== undefined ? '前缀' : '正则' });
+          entries.push({ id, app, trigger, ...(diagnostic ? { events: events.filter(e => messages.includes(e)), platforms } : {}), kind: node.exact !== undefined ? '精确' : node.prefix !== undefined ? '前缀' : '正则' });
         }
       }
       if (node.children) {

@@ -15,7 +15,9 @@ const scoped = process.env.ALEMON_PROMISE_OBSERVATION === 'scoped';
 let collecting = 0;
 
 export function observeResult<T>(runner: () => T, release: Release, generation?: string): T {
-  if (!scoped) { return trackResult(runner(), release, generation); }
+  if (!scoped) {
+    return trackResult(runner(), release, generation);
+  }
   collecting++;
   try {
     return trackResult(runner(), release, generation);
@@ -28,7 +30,9 @@ function finish(lease: Lease) {
   watched--;
   lease.release();
   if (lease.others) {
-    for (const release of lease.others.values()) { release(); }
+    for (const release of lease.others.values()) {
+      release();
+    }
   }
 }
 
@@ -43,7 +47,9 @@ const maxBatch = 512;
 
 function registerPending() {
   for (const promise of batch) {
-    if (!promise) { continue; }
+    if (!promise) {
+      continue;
+    }
     const lease = states.get(promise);
 
     if (lease && lease !== true) {
@@ -55,18 +61,28 @@ function registerPending() {
 }
 
 export function observeGenerationPromises() {
-  if (stop) { return; }
+  if (stop) {
+    return;
+  }
   // Include promises created by synchronous setup before the first callback.
   if (scoped) {
     collecting++;
-    queueMicrotask(() => { collecting--; });
+    queueMicrotask(() => {
+      collecting--;
+    });
   }
   const disable = promiseHooks.onSettled(promise => {
-    if (scoped && !collecting && !watched) { return; }
+    if (scoped && !collecting && !watched) {
+      return;
+    }
     const lease = watched ? states.get(promise) : undefined;
 
-    if (!scoped || collecting || lease) { states.set(promise, true); }
-    if (!lease || lease === true) { return; }
+    if (!scoped || collecting || lease) {
+      states.set(promise, true);
+    }
+    if (!lease || lease === true) {
+      return;
+    }
     if (lease.slot < 0) {
       abandoned.unregister(lease);
     } else {
@@ -103,8 +119,12 @@ export function trackResult<T>(result: T, release: Release, generation?: string)
         (existing.others ??= new Map()).set(key, release);
       }
     } else {
-      if (!batch.length) { setImmediate(registerPending).unref(); }
-      if (batch.length >= maxBatch) { registerPending(); }
+      if (!batch.length) {
+        setImmediate(registerPending).unref();
+      }
+      if (batch.length >= maxBatch) {
+        registerPending();
+      }
       states.set(result, { release, generation: generation ?? Symbol(), slot: batch.length });
       batch.push(result);
       watched++;

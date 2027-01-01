@@ -8,7 +8,13 @@ export async function getPushFormats(platform: string, botId: string, scope: Soc
   const social = socialCapabilities(platform);
   const channel = ['discord', 'kook', 'heybox'].includes(platform);
   const supported =
-    scope === 'direct' ? platform === 'qq-bot' : scope === 'user' ? social.sendUser : scope === 'channel' ? channel || platform === 'qq-bot' : scope === 'group' && social.sendGroup && !channel;
+    scope === 'direct'
+      ? platform === 'qq-bot'
+      : scope === 'user'
+      ? social.sendUser
+      : scope === 'channel'
+      ? channel || platform === 'qq-bot'
+      : scope === 'group' && social.sendGroup && !channel;
   const Target = { BotId: botId, scope: scope === 'user' ? ('c2c' as const) : scope, targetId: '' };
   const context = { Platform: platform, BotId: botId, Target };
   const caps = platform === 'qq-bot' && supported ? (await useMedia(context)[0].capabilities()).data : effectiveCapabilities(context, Target);
@@ -28,7 +34,11 @@ export async function getPushFormats(platform: string, botId: string, scope: Soc
   const image = mode('image');
   const types = supported ? ['text', 'link', 'markdown'] : [];
   if (supported) {
-    if (scope !== 'direct' && scope !== 'user' && ['qq-bot', 'onebot', 'milky', 'icqq', 'discord', 'kook', 'wechat', 'douyin', 'feishu', 'slack', 'telegram'].includes(platform))
+    if (
+      scope !== 'direct' &&
+      scope !== 'user' &&
+      ['qq-bot', 'onebot', 'milky', 'icqq', 'discord', 'kook', 'wechat', 'douyin', 'feishu', 'slack', 'telegram'].includes(platform)
+    )
       types.push('mention');
     if (image === 'native' || image === 'https') types.push('image');
     if (image === 'native') types.push('canvas');
@@ -54,7 +64,8 @@ export async function getPushFormats(platform: string, botId: string, scope: Soc
     callbackBytes: keyboard?.callbackBytes,
     maxImages: rules?.maxImages,
     maxParts: rules?.maxParts,
-    markdown: platform === 'qq-bot' && scope !== 'direct' && scope !== 'channel' && keyboard?.placement === 'markdown' && !keyboard.asText ? 'rich' : 'converted',
+    markdown:
+      platform === 'qq-bot' && scope !== 'direct' && scope !== 'channel' && keyboard?.placement === 'markdown' && !keyboard.asText ? 'rich' : 'converted',
     inlineButtons: platform === 'qq-bot' && native,
     mixed: platform === 'kook' ? 'separate' : 'adapter'
   } as const;

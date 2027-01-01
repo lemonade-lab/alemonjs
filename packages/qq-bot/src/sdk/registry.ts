@@ -76,7 +76,14 @@ export class QQBotRegistry {
         return [];
       }
 
-      return [{ BotId, ...entry.client.getConnectionStatus(), reconnectInstance: this.#instance, capabilities:{healthCheck:true,reconnectByBotId:true,sendPrivate:true,sendChannel:true,deliveryReceipt:false} }];
+      return [
+        {
+          BotId,
+          ...entry.client.getConnectionStatus(),
+          reconnectInstance: this.#instance,
+          capabilities: { healthCheck: true, reconnectByBotId: true, sendPrivate: true, sendChannel: true, deliveryReceipt: false }
+        }
+      ];
     });
     const state = bots.some(item => item.state === 'ready')
       ? 'ready'

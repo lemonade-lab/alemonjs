@@ -48,7 +48,7 @@ try {
   }
   const bothReady = () => registry.getConnectionStatus().bots.every(b => b.state === 'ready');
   await until(() => bothReady() && heartbeats.a && heartbeats.b);
-  assert.ok(registry.getConnectionStatus().bots.every(b=>b.capabilities.healthCheck&&b.capabilities.reconnectByBotId));
+  assert.ok(registry.getConnectionStatus().bots.every(b => b.capabilities.healthCheck && b.capabilities.reconnectByBotId));
   const before = { ...heartbeats };
   const instance = registry.getConnectionStatus('a').bots[0].reconnectInstance;
   const [reply] = await new Promise(resolve => dispatch({ action: 'connection.reconnect', payload: { Platform: 'qq-bot', BotId: 'a', instance } }, resolve));

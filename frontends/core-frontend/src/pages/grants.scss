@@ -5,16 +5,12 @@
   margin-top: 12px;
   flex-wrap: wrap;
 }
-.roleApp summary {
-  cursor: pointer;
+.roleApp strong {
   display: flex;
   align-items: center;
   gap: 6px;
   font-weight: 600;
   padding: 12px 0 6px;
-}
-.roleApp details:not([open]) svg {
-  transform: rotate(-90deg);
 }
 .roles .access-editor {
   .roleApp {
@@ -31,21 +27,21 @@
   .roleApp > label small {
     margin-left: auto;
   }
-  .roleApp summary small {
+  .roleApp strong small {
     margin-left: auto;
     font-weight: 400;
   }
-  .roleApp details {
+  .roleApp section {
     margin-top: 10px;
     border-top: 1px solid var(--rail);
   }
-  .roleApp details label {
+  .roleApp section label {
     flex-wrap: nowrap;
     margin-block: 2px;
     justify-content: space-between;
     padding: 9px 0 9px 20px;
   }
-  .roleApp details input {
+  .roleApp section input {
     order: 1;
   }
 }

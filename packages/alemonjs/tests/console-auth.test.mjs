@@ -122,7 +122,7 @@ test('console pairing, permanent password, recovery, revocation and removal of l
   const headers = { Authorization: 'Bearer ' + first.token };
   const root = 'http://127.0.0.1:' + server.address().port;
   for (const path of ['/api/system/state', '/api/console/state']) {
-    const { data } = await (await globalThis.fetch(root + path, {headers})).json();
+    const { data } = await (await globalThis.fetch(root + path, { headers })).json();
     assert.ok(data.apps);
     for (const field of ['rules', 'workflows', 'permissions', 'assets', 'responses', 'commands']) assert.ok(!(field in data));
   }

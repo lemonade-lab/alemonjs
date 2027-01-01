@@ -186,7 +186,10 @@ try {
   const directory = await social.directory('groups');
   assert.equal(directory.rows.length, 101);
   assert.deepEqual(directory.rows.at(-1), { id: '101', name: '频道101', note: '8' });
-  assert.deepEqual(pages.map(r => r.params.after), ['', '100']);
+  assert.deepEqual(
+    pages.map(r => r.params.after),
+    ['', '100']
+  );
   assert.equal((await social.members('101')).rows[0].id, '23');
   const ctx = { Platform: 'qq-bot', BotId: 'app', GuildId: '101', SpaceId: 'GUILD:101' };
   assert.equal((await useGuildDirectory(ctx)[0].info()).data.ownerId, '90');

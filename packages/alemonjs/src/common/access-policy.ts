@@ -27,7 +27,13 @@ export function getAccessTarget(name: string, event: AccessEvent): AccessSelecto
   const isPrivate =
     name.startsWith('private.') || event.IsPrivate || (target ? target.scope === 'direct' || target.scope === 'c2c' : event.OpenId?.startsWith('DIRECT:'));
   const channelId = isPrivate ? undefined : target?.targetId ?? (event.SpaceId?.startsWith('GROUP:') ? event.SpaceId.slice(6) : event.ChannelId);
-  return { ...(event.UserId ? {userId:String(event.UserId)} : {}), platform: event.Platform, botId: target?.BotId ?? event.BotId, scope: isPrivate ? 'private' : 'channel', channelId };
+  return {
+    ...(event.UserId ? { userId: String(event.UserId) } : {}),
+    platform: event.Platform,
+    botId: target?.BotId ?? event.BotId,
+    scope: isPrivate ? 'private' : 'channel',
+    channelId
+  };
 }
 
 function matches(selector: AccessSelector, target: AccessSelector): boolean {

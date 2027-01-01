@@ -25,4 +25,5 @@ export * from './event';
 export * from './menu';
 export * from './panel';
 export * from './social';
+export * from './social-contacts';
 export * from './runtime-status';

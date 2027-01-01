@@ -11,8 +11,6 @@ import { packageStatus, manage } from './packages.js';
 import { installed } from '../load-modules/managed.js';
 import { metrics } from './metrics.js';
 import { appsCookie, resumeCookie, appsSession, restoreSession, authenticate, requireAdmin } from './auth.js';
-import { openWebhook } from '../panel-runtime.js';
-import { timingSafeEqual } from 'node:crypto';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import type KoaRouter from 'koa-router';
@@ -239,58 +237,42 @@ const systemActions = new Set([
   'split',
   'merge'
 ]);
-const authActions = new Set(['auth-roles', 'auth-delegate', 'auth-login', 'auth-restore', 'auth-options', 'auth-code', 'auth-session', 'auth-password', 'auth-logout']);
+const authActions = new Set([
+  'auth-roles',
+  'auth-delegate',
+  'auth-login',
+  'auth-restore',
+  'auth-options',
+  'auth-code',
+  'auth-session',
+  'auth-password',
+  'auth-logout'
+]);
 
 export async function consoleApi(ctx: Context) {
   ctx.set('Cache-Control', 'no-store');
   ctx.set('X-Content-Type-Options', 'nosniff');
   try {
-    const hookId = ctx.params.hookId;
-
     if (safeMode())
       check(
-        !hookId &&
-          [
-            'state',
-            'logs',
-            'metrics',
-            'ops-read',
-            'ops-write',
-            'plugin',
-            'package-status',
-            'auth-options',
-            'auth-code',
-            'auth-login',
-            'auth-restore',
-            'auth-session',
-            'auth-logout'
-          ].includes(ctx.params.action ?? (ctx.method === 'GET' ? 'state' : '')),
+        [
+          'state',
+          'logs',
+          'metrics',
+          'ops-read',
+          'ops-write',
+          'plugin',
+          'package-status',
+          'auth-options',
+          'auth-code',
+          'auth-login',
+          'auth-restore',
+          'auth-session',
+          'auth-logout'
+        ].includes(ctx.params.action ?? (ctx.method === 'GET' ? 'state' : '')),
         '安全模式禁止执行业务',
         403
       );
-    if (hookId) {
-      const hook = openWebhook(hookId);
-      check(hook, 'Webhook 接收方未启用', 403);
-      const valid = () => {
-        const signature = hook.digest();
-        return signature?.length === 64 && timingSafeEqual(signature, Buffer.from(hash(ctx.get('Authorization'))));
-      };
-
-      check(valid(), 'Webhook 令牌无效', 401);
-      const bytes = await body(ctx, 16384);
-      let payload;
-
-      try {
-        payload = JSON.parse(bytes.toString());
-      } catch {
-        throw new ConsoleError('需要 JSON 对象');
-      }
-      check(valid() && hook.receive(payload), '任务未启用或凭据已更新', 403);
-      ctx.status = 202;
-      ctx.body = { code: 202, message: '已接收' };
-
-      return;
-    }
     const { action } = ctx.params;
     const header = ctx.get('Authorization');
     if (ctx.method === 'POST' && ctx.path.startsWith('/api/console/') && authActions.has(action)) {
@@ -307,6 +289,8 @@ export async function consoleApi(ctx: Context) {
       const name = resumeCookie(ctx.req.socket.localPort);
       const scope = ctx.get('X-ALX-Session-Scope');
       const secret = ctx.cookies.get(name, { signed: false });
+      const manual = name + '_manual';
+      const signedOut = ctx.cookies.get(manual, { signed: false }) === '1';
       const origin = ctx.get('Origin');
       const site = ctx.get('Sec-Fetch-Site');
       const sameOrigin =
@@ -323,6 +307,7 @@ export async function consoleApi(ctx: Context) {
           : await authenticate(action, header, input, {
               secret, scope, browser: !!(origin || site),
               workbench: sameOrigin && ctx.get('X-ALX-Workbench') === '1',
+              autoLogin: !signedOut && ctx.get('X-ALX-Workbench-Auto') === '1',
               ticket: sameOrigin ? ctx.get('X-ALX-Ticket') : ''
             });
       // TLS can terminate at the browser proxy, before Koa sees the request.
@@ -338,6 +323,11 @@ export async function consoleApi(ctx: Context) {
           ctx.append('Set-Cookie', appName + '=' + (session?.value || '') + '; Path=' + path + flags);
         }
         ctx.append('Set-Cookie', name + '=' + (session?.resume || '') + '; Path=/api' + flags);
+        // The proxy namespaces this preference by robot and workbench login.
+        if (scope && (logout || (session && signedOut))) {
+          const value = logout ? '1' : '; Max-Age=0';
+          ctx.append('Set-Cookie', manual + '=' + value + '; Path=/api; HttpOnly; SameSite=Strict' + (secure ? '; Secure' : ''));
+        }
       }
       const data = action === 'auth-session' && !('member' in result) && input.runtime === true ? { ...result, runtime: listRuntimeApps() } : result;
 

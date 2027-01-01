@@ -2,7 +2,7 @@ import './diagnostics.scss';
 import { Terminal } from 'lucide-preact';
 import { Empty } from '@/components/ui/empty-icon';
 import { Input } from '@/components/ui/input';
-import { useEffect, useRef, useState } from 'preact/hooks';
+import { useRef, useState } from 'preact/hooks';
 import { admin } from '../api/console';
 import { useConsole } from './shared';
 import { useVisiblePoll } from './useVisiblePoll';
@@ -15,7 +15,7 @@ type Batch = { stream: string; seq: number; gap: boolean; items: Row[] };
 
 export default function Logs({ initial, trace }: { initial: string; trace: (id: string) => void }) {
   const { token } = useConsole();
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<(Row & { stamp: string })[]>([]);
   const [query, search] = useState(initial);
   const [plugin, filterPlugin] = useState('');
   const [level, choose] = useState('');
@@ -23,35 +23,29 @@ export default function Logs({ initial, trace }: { initial: string; trace: (id: 
   const [gap, markGap] = useState(false);
   const [error, fail] = useState('');
   const cursor = useRef({ stream: '', after: 0 });
-  const epoch = useRef(0);
 
-  async function refresh() {
-    const ticket = ++epoch.current;
+  async function refresh(signal: AbortSignal) {
     try {
-      const result = await admin<Batch>(token, 'logs', '', cursor.current);
-      if (ticket !== epoch.current) return;
-      const reset = cursor.current.stream !== result.stream;
+      const result = await admin<Batch>(token, 'logs', '', cursor.current, signal);
+      if (signal.aborted) return;
+      const { stream, after } = cursor.current;
+      const reset = stream !== result.stream || result.seq < after;
+      const items = reset ? result.items : result.items.filter(r => r.seq > after);
       cursor.current = { stream: result.stream, after: result.seq };
-      if (reset || result.items.length) setRows(old => [...(reset ? [] : old), ...result.items].slice(-500));
+      if (reset || items.length)
+        setRows(old => [...(reset ? [] : old), ...items.map(r => ({ ...r, stamp: new Date(r.time).toLocaleTimeString() }))].slice(-500));
       if (result.gap) markGap(true);
       fail('');
     } catch {
-      if (ticket === epoch.current) fail('读取失败，将自动重试');
+      if (!signal.aborted) fail('读取失败，将自动重试');
     }
   }
-  useEffect(() => {
-    if (!paused) void refresh();
-    return () => {
-      epoch.current++;
-    };
-  }, [paused, token]);
-  useVisiblePoll(!paused, 1500, refresh);
+  useVisiblePoll(!paused, 1500, refresh, true);
+  const term = query.trim().toLowerCase();
   const visible = rows
     .filter(
       r =>
-        (!plugin || plugin === r.plugin) &&
-        (!level || r.level === level) &&
-        [r.plugin, r.text, r.operationId].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+        (!plugin || plugin === r.plugin) && (!level || r.level === level) && (!term || [r.plugin, r.text, r.operationId].join(' ').toLowerCase().includes(term))
     )
     .reverse();
 
@@ -73,7 +67,7 @@ export default function Logs({ initial, trace }: { initial: string; trace: (id: 
             ))}
         </select>
         <Input
-          className='min-w-0 flex-1'
+          style={{ flex: '1 1 160px' }}
           aria-label='搜索日志'
           placeholder='插件、关键词或操作编号'
           value={query}
@@ -95,19 +89,21 @@ export default function Logs({ initial, trace }: { initial: string; trace: (id: 
       {error && <Alert variant='warning'>{error}</Alert>}
       {gap && <Alert variant='warning'>日志已轮换或服务已重启，部分记录无法补齐。</Alert>}
       {!visible.length && <Empty icon={Terminal}>{rows.length ? '没有匹配的日志' : '暂无日志'}</Empty>}
-      {visible.map(r => (
-        <p className='log-row border-t py-2 text-sm' key={r.seq} style={{ overflowWrap: 'anywhere' }}>
-          <time>{new Date(r.time).toLocaleTimeString()}</time>
-          <b data-level={r.level}>{r.level.toUpperCase()}</b>
-          <span>
-            <strong>{r.plugin}</strong>
-            {'\u3000'}
-            {r.text}
-            {r.operationId && <small> · {r.operationId}</small>}
-            {r.plugin === '消息追踪' && r.operationId && <Button onClick={() => r.operationId && trace(r.operationId)}>查看追踪</Button>}
-          </span>
-        </p>
-      ))}
+      <div className='data-list'>
+        {visible.map(r => (
+          <p className='log-row border-t py-2 text-sm' key={r.seq} style={{ overflowWrap: 'anywhere' }}>
+            <time>{r.stamp}</time>
+            <b data-level={r.level}>{r.level.toUpperCase()}</b>
+            <span>
+              <strong>{r.plugin}</strong>
+              {'\u3000'}
+              {r.text}
+              {r.operationId && <small> · {r.operationId}</small>}
+              {r.plugin === '消息追踪' && r.operationId && <Button onClick={() => r.operationId && trace(r.operationId)}>查看追踪</Button>}
+            </span>
+          </p>
+        ))}
+      </div>
     </Card>
   );
 }

@@ -1,6 +1,6 @@
 import type { ComponentChildren, ComponentProps } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { X, CircleUser, Bell, KeyRound, Settings } from 'lucide-preact';
+import { X, type LucideIcon, Settings2 } from 'lucide-preact';
 import { Button } from './button';
 
 type DialogSurfaceProps = Omit<ComponentProps<'dialog'>, 'onCancel' | 'open' | 'ref'> & { close: () => void };
@@ -28,14 +28,27 @@ export function DialogSurface({ close, ...props }: DialogSurfaceProps) {
     />
   );
 }
-export function DialogContent({ title, close, children, locked = false }: { locked?: boolean; title: string; close: () => void; children: ComponentChildren }) {
-  const Icon = title === '账户与安全' ? CircleUser : title.includes('推送') ? Bell : title.includes('密码') ? KeyRound : Settings;
+export function DialogContent({
+  title,
+  close,
+  children,
+  locked = false,
+  icon: Icon = Settings2,
+  dismissOutside
+}: {
+  icon?: LucideIcon;
+  dismissOutside?: boolean;
+  locked?: boolean;
+  title: string;
+  close: () => void;
+  children: ComponentChildren;
+}) {
   return (
     <DialogSurface
       className='dialog border border-solid border-border rounded-xl bg-card text-card-foreground'
       aria-label={title}
       onClick={event => {
-        if (!locked && title === '账户与安全' && event.target === event.currentTarget) {
+        if (!locked && dismissOutside && event.target === event.currentTarget) {
           const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
           if (event.clientX < left || event.clientX > right || event.clientY < top || event.clientY > bottom) close();
         }

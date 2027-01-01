@@ -1,4 +1,4 @@
-import { intercept } from './panel-runtime.js';
+import { socialContacts } from '../hooks/social-contacts';
 import { trackRuntimeTask } from '../../common/runtime-scope.js';
 /**
  * @fileoverview 消息处理快
@@ -20,6 +20,11 @@ import { expendContext } from '../context';
  * @param key
  */
 export const expendCycle = <T extends EventKeys>(valueEvent: Events[T], select: T, _config?: any) => {
+  try {
+    socialContacts.observe(valueEvent as unknown as Record<string, unknown>);
+  } catch {
+    console.warn('[alemonjs] 联系人状态保存失败');
+  }
   const nextEnd: Next = () => {
     finishCurrentTrace('completed');
   };
@@ -42,13 +47,6 @@ export const expendCycle = <T extends EventKeys>(valueEvent: Events[T], select: 
     dispatchResponses();
   };
   const dispatchResponses = () => {
-    const rule = intercept('beforeResponse', valueEvent, select);
-
-    if (rule) {
-      void trackRuntimeTask(rule.run().then(() => nextUnMount()));
-
-      return;
-    }
     void trackRuntimeTask(expendEvent(valueEvent, select, nextUnMount));
   };
   // response content runs after legacy mount subscriptions and before routes.

@@ -26,48 +26,68 @@ let hooksRegistered = false;
 
 function dropGeneration(id: string) {
   roots.delete(id);
-  if (!roots.size) { stopObservingGenerationPromises(); }
+  if (!roots.size) {
+    stopObservingGenerationPromises();
+  }
 }
 
 function retire(id: string) {
   const state = roots.get(id);
 
-  if (!state) { return; }
+  if (!state) {
+    return;
+  }
   state.retired = true;
   state.urls = undefined;
-  if (state.users === 0) { dropGeneration(id); }
+  if (state.users === 0) {
+    dropGeneration(id);
+  }
 }
 
 function clearScopedGenerations() {
   const generations = currentGenerations();
 
-  for (const id of generations.values()) { retire(id); }
+  for (const id of generations.values()) {
+    retire(id);
+  }
   generations.clear();
 }
 
 export function releaseAppGeneration(name: string, expected: string | undefined) {
-  if (!expected) { return; }
+  if (!expected) {
+    return;
+  }
   const generations = currentGenerations();
 
-  if (generations.get(name) !== expected) { return; }
+  if (generations.get(name) !== expected) {
+    return;
+  }
   generations.delete(name);
   retire(expected);
 }
 
 // An old callback may still perform a lazy import after its app was replaced.
 export function retainGeneration(id: string | undefined) {
-  if (!id) { return; }
+  if (!id) {
+    return;
+  }
   const state = roots.get(id);
 
-  if (!state) { return; }
+  if (!state) {
+    return;
+  }
   state.users++;
   let done = false;
 
   return () => {
-    if (done) { return; }
+    if (done) {
+      return;
+    }
     done = true;
     state.users--;
-    if (state.retired && state.users === 0) { dropGeneration(id); }
+    if (state.retired && state.users === 0) {
+      dropGeneration(id);
+    }
   };
 }
 
@@ -77,7 +97,9 @@ export function captureGeneration(id: string | undefined) {
   const state = id && roots.get(id);
 
   return () => {
-    if (!state) { return; }
+    if (!state) {
+      return;
+    }
     if (!roots.has(id)) {
       observeGenerationPromises();
       roots.set(id, state);
@@ -109,8 +131,13 @@ export const prepareAppGeneration = (appName: string, rootDir: string) => {
         }
         // The direct entry already carries the framework's exact generation.
         // Still call next() first so user loaders can rewrite every request.
-        if (context.parentURL === import.meta.url && resolved.format === 'module' && resolved.url === specifier
-          && specifier.includes(generationQuery) && !specifier.includes('.cjs?')) {
+        if (
+          context.parentURL === import.meta.url &&
+          resolved.format === 'module' &&
+          resolved.url === specifier &&
+          specifier.includes(generationQuery) &&
+          !specifier.includes('.cjs?')
+        ) {
           return resolved;
         }
         const parentURL = context.parentURL;
@@ -158,12 +185,16 @@ export const prepareAppGeneration = (appName: string, rootDir: string) => {
   let activated = false;
 
   return () => {
-    if (activated) { return; }
+    if (activated) {
+      return;
+    }
     const generations = currentGenerations();
     const previous = generations.get(appName);
 
     activated = true;
-    if (previous) { retire(previous); }
+    if (previous) {
+      retire(previous);
+    }
     runtimeScope.getStore()?.cleanups.add(clearScopedGenerations);
     observeGenerationPromises();
     roots.set(generation, { directories: new Set([root]), users: 0, retired: false });
@@ -183,17 +214,23 @@ export function includeApiDirectory(generation: string | undefined, entryDir: st
 // Cache the specifier, never the resolution. Custom Node hooks still run
 // on every import, including when their result depends on request context.
 function fileSpecifier(path: string, generation?: string) {
-  if (!generation) { return pathToFileURL(path).href; }
+  if (!generation) {
+    return pathToFileURL(path).href;
+  }
   const state = roots.get(generation);
   const cached = state?.urls?.get(path);
 
-  if (cached) { return cached; }
+  if (cached) {
+    return cached;
+  }
   const url = pathToFileURL(path).href + generationQuery + generation;
 
   if (state && !state.retired && isAbsolute(path)) {
-    const urls = state.urls ??= new Map<string, string>();
+    const urls = (state.urls ??= new Map<string, string>());
 
-    if (urls.size >= 64) { urls.delete(urls.keys().next().value); }
+    if (urls.size >= 64) {
+      urls.delete(urls.keys().next().value);
+    }
     urls.set(path, url);
   }
 
@@ -217,10 +254,10 @@ export function importApiFile(path: string, generation?: string, real = realpath
     const target = dirname(real);
 
     if (
-      target !== dirname(target)
-      && basename(target) !== 'node_modules'
-      && Array.from(directories).some(root => contains(root, path))
-      && !Array.from(directories).some(root => contains(root, real) || contains(target, root))
+      target !== dirname(target) &&
+      basename(target) !== 'node_modules' &&
+      Array.from(directories).some(root => contains(root, path)) &&
+      !Array.from(directories).some(root => contains(root, real) || contains(target, root))
     ) {
       directories.add(target);
     }
@@ -238,7 +275,9 @@ export function generationStats() {
   for (const scope of roots.values()) {
     directories += scope.directories.size;
     users += scope.users;
-    if (scope.retired) { retired++; }
+    if (scope.retired) {
+      retired++;
+    }
   }
 
   return { generations: roots.size, directories, retired, users };

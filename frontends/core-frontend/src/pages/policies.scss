@@ -71,7 +71,7 @@
 }
 .shell main .ops-center > .card:first-child > .row:has(#editor-actions:not(:empty)) {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
+  grid-template-columns: auto auto 1fr;
 }
 .shell main .ops-center > .card:first-child:has(#editor-actions:not(:empty)) {
   position: sticky;
@@ -96,23 +96,4 @@
 }
 .shell main .ops-center .card > button.action-primary {
   justify-self: end;
-}
-.shell main .ops-center > .card:first-child > .row > p {
-  margin: 0;
-  font-size: 13px;
-}
-.shell main .ops-center > .card:first-child > .row > button {
-  margin-left: auto;
-}
-@media (min-width: 1050px) {
-  .shell[data-page='15'] main .op-fields.policy-fields {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0 32px;
-  }
-  .shell[data-page='15'] main .op-fields.policy-fields input:not([type='checkbox']) {
-    width: 46%;
-  }
-  .shell[data-page='15'] main .op-fields.policy-fields label {
-    padding: 8px 0;
-  }
 }

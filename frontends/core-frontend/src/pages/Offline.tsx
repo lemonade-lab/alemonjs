@@ -2,7 +2,7 @@ import './diagnostics.scss';
 import { Input } from '@/components/ui/input';
 import { useEffect, useState } from 'preact/hooks';
 import { admin } from '../api/console';
-import { useConsole } from './shared';
+import { useConsole, Dialog } from './shared';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Alert } from '@/components/ui/alert';
@@ -14,6 +14,7 @@ export default function Offline() {
   const [kind, choose] = useState('group');
   const [text, edit] = useState('你好');
   const [result, show] = useState<Result>();
+  const [open, inspect] = useState(false);
   const [busy, wait] = useState(false);
   const [error, fail] = useState('');
   useEffect(() => {
@@ -40,7 +41,7 @@ export default function Offline() {
       <p>仅使用测试账号。样本不会发送到真实平台，请勿输入凭据或私人消息。</p>
       {error && <Alert variant='warning'>{error}</Alert>}
       <p>脱敏样本 · test-bot / test-user · 你好</p>
-      <div className='debug-chat' aria-live='polite'>
+      <div className='debug-chat data-list' aria-live='polite'>
         <small>test-user · {result ? '测试消息' : '输入预览'}</small>
         <div>{result?.event.MessageText ?? (env?.available ? text || '…' : '你好')}</div>
         {result && (
@@ -71,7 +72,7 @@ export default function Offline() {
               <option value='mention'>群聊提及</option>
             </select>
             <Input
-              className='min-w-0 flex-1'
+              style={{ flex: '1 1 156px' }}
               aria-label='测试消息'
               maxLength={1000}
               onKeyDown={e => {
@@ -97,28 +98,33 @@ export default function Offline() {
             >
               重置样本
             </Button>
-            <Button variant='default' disabled={!text.trim()} onClick={run}>
+            <Button className='run-sample' variant='default' disabled={!text.trim()} onClick={run}>
               {busy ? '隔离执行中…' : '运行样本'}
+            </Button>
+            <Button disabled={!result} onClick={() => inspect(true)}>
+              执行详情
             </Button>
           </fieldset>
         </>
       )}
-      {result && (
-        <div style={{ overflowWrap: 'anywhere' }}>
-          <h3>
-            测试事件 · {result.event.name}
-            {result.event.IsAtMe ? ' · 提及机器人' : ''}
-          </h3>
-          <p>执行处理器 · {result.handler}</p>
-          <ol className='text-sm tabular-nums' style={{ paddingInlineStart: 18 }}>
-            {result.steps.map(s => (
-              <li key={s.label}>
-                +{s.ms.toFixed(2)} ms{'\u3000'}
-                {s.label}
-              </li>
-            ))}
-          </ol>
-        </div>
+      {result && open && (
+        <Dialog title='执行详情' close={() => inspect(false)}>
+          <div style={{ overflowWrap: 'anywhere' }}>
+            <h3>
+              测试事件 · {result.event.name}
+              {result.event.IsAtMe ? ' · 提及机器人' : ''}
+            </h3>
+            <p>执行处理器 · {result.handler}</p>
+            <ol className='data-list text-sm tabular-nums' style={{ paddingInlineStart: 18 }}>
+              {result.steps.map(s => (
+                <li key={s.label}>
+                  +{s.ms.toFixed(2)} ms{'\u3000'}
+                  {s.label}
+                </li>
+              ))}
+            </ol>
+          </div>
+        </Dialog>
       )}
     </Card>
   );

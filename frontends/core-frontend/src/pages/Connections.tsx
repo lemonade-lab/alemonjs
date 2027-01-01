@@ -99,34 +99,36 @@ export default function Connections() {
       {notice && <p role='status'>{notice}</p>}
       {connectionError && <Alert variant='warning'>{connectionError}</Alert>}
       {loaded && !connectionError && !bots.length && <p>尚未收到账号状态</p>}
-      {bots.map(b => (
-        <div className='row connection-row' key={b.Platform + '-' + b.BotId}>
-          <div style={{ overflowWrap: 'anywhere' }}>
-            <b>
-              {b.Platform} · {b.BotId}
-            </b>
-            {b.health && (
-              <p>
-                {b.health.exchange ? '已收消息，回复接口成功' : b.health.failure ? '回复失败' : b.health.received ? '已收到消息，待回复验证' : '待收发验证'}
-                {b.health.heartbeat !== undefined && (b.health.heartbeat ? ' · 心跳已确认' : ' · 等待心跳')}
-                {b.health.capabilities.sendPrivate && ' · 私聊'}
-                {b.health.capabilities.sendChannel && ' · 群聊'}
-              </p>
+      <div className='data-list'>
+        {bots.map(b => (
+          <div className='row connection-row' key={b.Platform + '-' + b.BotId}>
+            <div style={{ overflowWrap: 'anywhere' }}>
+              <b>
+                {b.Platform} · {b.BotId}
+              </b>
+              {b.health && (
+                <p>
+                  {b.health.exchange ? '已收消息，回复接口成功' : b.health.failure ? '回复失败' : b.health.received ? '已收到消息，待回复验证' : '待收发验证'}
+                  {b.health.heartbeat !== undefined && (b.health.heartbeat ? ' · 心跳已确认' : ' · 等待心跳')}
+                  {b.health.capabilities.sendPrivate && ' · 私聊'}
+                  {b.health.capabilities.sendChannel && ' · 群聊'}
+                </p>
+              )}
+            </div>
+            <Badge variant={b.state === 'ready' ? 'success' : 'secondary'}>
+              {b.state === 'observed' ? '已收到事件' : b.state === 'ready' ? '在线' : b.state}
+              {b.reconnects !== undefined ? ' · 重连 ' + b.reconnects + ' 次' : ''}
+            </Badge>
+            {b.canReconnect ? (
+              <Button disabled={busy || !!pendingBot} onClick={() => reconnect(b.Platform, b.BotId)}>
+                独立重连
+              </Button>
+            ) : (
+              <small>未确认支持独立重连</small>
             )}
           </div>
-          <Badge variant={b.state === 'ready' ? 'success' : 'secondary'}>
-            {b.state === 'observed' ? '已收到事件' : b.state === 'ready' ? '在线' : b.state}
-            {b.reconnects !== undefined ? ' · 重连 ' + b.reconnects + ' 次' : ''}
-          </Badge>
-          {b.canReconnect ? (
-            <Button disabled={busy || !!pendingBot} onClick={() => reconnect(b.Platform, b.BotId)}>
-              独立重连
-            </Button>
-          ) : (
-            <small>未确认支持独立重连</small>
-          )}
-        </div>
-      ))}
+        ))}
+      </div>
     </Card>
   );
 }
