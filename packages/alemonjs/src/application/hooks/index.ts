@@ -27,3 +27,5 @@ export * from './panel';
 export * from './social';
 export * from './social-contacts';
 export * from './runtime-status';
+
+export { observeSentMessages, type SentMessage } from '../runtime/cbp/processor/outgoing.js';

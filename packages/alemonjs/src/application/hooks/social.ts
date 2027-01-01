@@ -282,10 +282,10 @@ export function useSocial(input?: ActionContext) {
       return groups;
     });
   }
-  async function send(to: SocialDestination, format: DataEnums[]) {
+  async function send(to: SocialDestination, format: DataEnums[], options?: { replyId?: string }) {
     const denial = socialContacts.reason(account, to);
     if (denial) return createResult(ResultCode.Fail, denial, null);
-    const result = await transmit(to, format);
+    const result = await transmit(to, format, options?.replyId);
     const confirmed = result.code === ResultCode.Ok;
     try {
       socialContacts.recordDelivery(account, to, {
@@ -298,7 +298,7 @@ export function useSocial(input?: ActionContext) {
     }
     return result;
   }
-  async function transmit(to: SocialDestination, format: DataEnums[]) {
+  async function transmit(to: SocialDestination, format: DataEnums[], replyId?: string) {
     const target = socialTarget(Platform, BotId, to);
     if (!Array.isArray(format) || !format.length) throw Error('消息不能为空');
     const user = to.scope === 'user';
@@ -322,7 +322,7 @@ export function useSocial(input?: ActionContext) {
       BotId,
       target,
       ...(user ? { UserId: to.id } : { ChannelId: to.id, GuildId: to.guildId ?? (to.scope === 'group' ? to.id : undefined) }),
-      params: { format, ...(to.topic ? { topic: to.topic } : {}) }
+      params: { format, ...(replyId ? { replyId } : {}), ...(to.topic ? { topic: to.topic } : {}) }
     };
     const results = await sendAction({ action, payload }).catch(() => []);
     const ok = results.length > 0 && results.every(x => x.code === ResultCode.Ok && x.data !== false);
@@ -346,6 +346,7 @@ export function useSocial(input?: ActionContext) {
         return createResult(ok ? ResultCode.Ok : ResultCode.Fail, 'friend.delete', null);
       },
       send,
+      supportsReply: true,
       prepare,
       async sendBlocks(to: SocialDestination, blocks: import('../../types/console-design').ReplyBlock[]) {
         const parts = await prepare(to, blocks);

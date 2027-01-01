@@ -128,6 +128,11 @@ const v12Roster = async () => {
       ]
     );
     assert.equal(requests[1].params.message[0].data.file_id, 'fixture-image');
+    await client.sendV12Message('private', 'u', [{ type: 'Text', value: 'reply test' }], () => '', secondary, 'source-1');
+    assert.deepEqual(requests.at(-1).params.message, [
+      { type: 'reply', data: { message_id: 'source-1' } },
+      { type: 'text', data: { text: 'reply test' } }
+    ]);
     await client.getV12GroupList(secondary);
     assert.deepEqual(requests.at(-1).self, secondary);
     update([{ self: primary, online: false }]);
@@ -143,7 +148,7 @@ const v12Roster = async () => {
     update([]);
     await waitFor(() => online().length === 1, 'implementation recovered');
     assert.deepEqual(online(), ['chat:bot:42']);
-    assert.equal(requests.length, 4);
+    assert.equal(requests.length, 5);
   } finally {
     await close(client, server);
   }

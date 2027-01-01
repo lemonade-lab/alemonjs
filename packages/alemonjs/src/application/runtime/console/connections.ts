@@ -38,11 +38,23 @@ function remember(Platform: string, BotId: string, state?: string, reconnects?: 
 
   return key;
 }
+// Resolve legacy proactive calls from the existing roster without issuing another action.
+export function observedSender(platform?: string, botId?: string) {
+  if (platform && botId) return { platform, botId: String(botId) };
+  if (runtimeScope.getStore()) return;
+  const candidates = [...bots.values()].filter(
+    bot => (!platform || platform === bot.Platform) && (!botId || String(botId) === bot.BotId) && (bot.state === 'ready' || bot.state === 'observed')
+  );
+  if (candidates.length === 1) return { platform: candidates[0].Platform, botId: candidates[0].BotId };
+}
+
 export function observeConnection(event: EventsEnum) {
   if (runtimeScope.getStore() || !event.BotId || !event.Platform) {
     return;
   }
-  if (event.name === 'connection.ready') { reportAccount(JSON.stringify([String(event.Platform), String(event.BotId)]), { state: 'connecting' }); }
+  if (event.name === 'connection.ready') {
+    reportAccount(JSON.stringify([String(event.Platform), String(event.BotId)]), { state: 'connecting' });
+  }
   recordReceipt(event);
   remember(String(event.Platform), String(event.BotId), event.name === 'connection.ready' ? 'ready' : undefined);
 }
@@ -68,7 +80,9 @@ async function discoverOnce() {
       continue;
     }
     if (Array.isArray(r.data?.bots)) {
-      if (r.data.Platform) { rosterPlatforms.add(r.data.Platform); }
+      if (r.data.Platform) {
+        rosterPlatforms.add(r.data.Platform);
+      }
       for (const b of r.data.bots) {
         const duplicate = r.data.Platform === 'onebot' && oneBotSources.length > 1;
         const key = remember(
@@ -111,7 +125,9 @@ async function discoverOnce() {
 }
 
 export async function connectionSnapshot(refresh = false) {
-  if (refresh || !bots.size) { await discoverAccounts(); }
+  if (refresh || !bots.size) {
+    await discoverAccounts();
+  }
 
   return [...bots].map(([key, b]) => ({ ...b, key, health: accountHealth(key), canReconnect: !!instances.get(key) }));
 }

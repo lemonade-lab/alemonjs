@@ -74,7 +74,14 @@ export class OneBotClient extends OneBotAPI {
     return String(fileId);
   }
 
-  async sendV12Message(kind: 'group' | 'private', id: string, val: DataEnums[], fallback: (item: DataEnums) => string | undefined, self?: OneBotV12Self) {
+  async sendV12Message(
+    kind: 'group' | 'private',
+    id: string,
+    val: DataEnums[],
+    fallback: (item: DataEnums) => string | undefined,
+    self?: OneBotV12Self,
+    replyId?: string
+  ) {
     const socket = this.__ws;
     const target = this.#resolveBot(self);
     const sender = { platform: target.platform, user_id: target.userId };
@@ -106,7 +113,11 @@ export class OneBotClient extends OneBotAPI {
     if (!parts.length) throw Error('[OneBot] 消息内容为空');
     if (socket !== this.__ws) throw Error('[OneBot] 消息准备期间连接已更换');
     const address = kind === 'group' ? { group_id: id } : { user_id: id };
-    return this.sendV12Action('send_message', { detail_type: kind, ...address, message: parts }, sender);
+    return this.sendV12Action(
+      'send_message',
+      { detail_type: kind, ...address, message: replyId ? [{ type: 'reply', data: { message_id: replyId } }, ...parts] : parts },
+      sender
+    );
   }
 
   getSupportedActions(self?: OneBotV12Self) {

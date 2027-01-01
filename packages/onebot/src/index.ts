@@ -770,13 +770,13 @@ const main = () => {
    * @param val
    * @returns
    */
-  const sendGroup = async (ChannelId: string, val: DataEnums[], self?: { platform: string; user_id: string }) => {
+  const sendGroup = async (ChannelId: string, val: DataEnums[], self?: { platform: string; user_id: string }, replyId?: string) => {
     if (!val || val.length <= 0) {
       return [];
     }
     try {
       if (client.isV12) {
-        const result = await client.sendV12Message('group', ChannelId, val, item => dataEnumToText(item, getOneBotConfig().hideUnsupported), self);
+        const result = await client.sendV12Message('group', ChannelId, val, item => dataEnumToText(item, getOneBotConfig().hideUnsupported), self, replyId);
         return [createResult(ResultCode.Ok, 'client.groupOpenMessages', result)];
       }
       const socket = client.__ws;
@@ -792,6 +792,7 @@ const main = () => {
         return [];
       }
 
+      if (replyId) effectiveMessage.unshift({ type: 'reply', data: { id: replyId } });
       const res = await client.sendGroupMessage({ group_id: ChannelId, message: effectiveMessage });
 
       return [createResult(ResultCode.Ok, 'client.groupOpenMessages', res)];
@@ -806,13 +807,13 @@ const main = () => {
    * @param val
    * @returns
    */
-  const sendPrivate = async (UserId: string, val: DataEnums[], self?: { platform: string; user_id: string }) => {
+  const sendPrivate = async (UserId: string, val: DataEnums[], self?: { platform: string; user_id: string }, replyId?: string) => {
     if (!val || val.length <= 0) {
       return [];
     }
     try {
       if (client.isV12) {
-        const result = await client.sendV12Message('private', UserId, val, item => dataEnumToText(item, getOneBotConfig().hideUnsupported), self);
+        const result = await client.sendV12Message('private', UserId, val, item => dataEnumToText(item, getOneBotConfig().hideUnsupported), self, replyId);
         return [createResult(ResultCode.Ok, 'client.groupOpenMessages', result)];
       }
       const socket = client.__ws;
@@ -828,6 +829,7 @@ const main = () => {
         return [];
       }
 
+      if (replyId) effectiveMessage.unshift({ type: 'reply', data: { id: replyId } });
       const res = await client.sendPrivateMessage({ user_id: UserId, message: effectiveMessage });
 
       return [createResult(ResultCode.Ok, 'client.groupOpenMessages', res)];
@@ -1006,14 +1008,14 @@ const main = () => {
       case 'message.send.channel': {
         const ChannelId = data.payload.ChannelId;
         const val = data.payload.params.format;
-        const res = await sendGroup(String(ChannelId), val, self);
+        const res = await sendGroup(String(ChannelId), val, self, data.payload.params.replyId);
 
         return consume(res);
       }
       case 'message.send.user': {
         const UserId = data.payload.UserId;
         const val = data.payload.params.format;
-        const res = await sendPrivate(String(UserId), val, self);
+        const res = await sendPrivate(String(UserId), val, self, data.payload.params.replyId);
 
         return consume(res);
       }

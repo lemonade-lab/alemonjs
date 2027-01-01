@@ -1,5 +1,12 @@
 # 开发版变更
 
+## alemonjs 2.2.7 与 @alemonjs/onebot 2.1.27
+
+框架新增 observeSentMessages 发送观察接口，供插件按账号、目标会话和平台回执记录机器人发出的消息。useSocial 的 send 方法支持第三个参数传入 replyId。OneBot 群聊和私聊按 v11、v12 协议附加引用。原有两参数发送方式继续可用。
+
+升级时先更新框架，再更新 OneBot 和 Console 并重启机器人。回退时先停用新操作并备份记录，再恢复上一套版本。框架本地回执和 OneBot WebSocket 集成使用模拟平台，本轮未接入真实账号。
+
+
 自定义事件和指令改用标准插件中间件，按插件顺序执行。移除 `registerPanelRuntime` 和单一接管者限制。请同步升级运营插件。框架的事件开始和结束回调仍会执行。
 
 插件可以在 `koaRouter` 数组中提供专用 Webhook 路由。独立 Router 只能有一条名为 `alemonjs.public-webhook` 的 POST 路由，路径为 `/api/<命名空间>/hooks/:hookId`。包名 `alemonjs-abc` 使用 `abc`，普通包 `abc` 使用 `~abc`。仅就绪、启用且具备 httpApi 能力的插件可接收。安全模式禁用。此路由不使用后台登录会话，插件须自行校验请求凭据、限制请求体并在提交前复查授权。其余 HTTP 路由仍受会话保护。

@@ -405,3 +405,20 @@ if (!reason) {
 `reason` 返回空字符串表示没有已知禁发依据。明确删除好友、退群或拒收时，`useSocial` 在每次主动发送前拦截。权限未知时仍可尝试，收到过消息或发送成功不会产生授权。普通回复、频道、频道私信和直接调用适配器的底层操作不走这项检查。QQ 关系事件、主动消息开关和 `useGuild().botInfo` 的明确查询结果更新状态。
 
 `useSocial().directory` 同步框架联系人。需要自行提交事务的导入程序可使用 `fetchDirectory` 读取原始列表，事务成功后调用 `socialContacts.recordSnapshot`。插件卸载时不要关闭共享存储。
+
+## 订阅机器人发件记录
+
+安装了历史记录插件的应用可在启动时调用 `observeSentMessages`。同一运行实例中，插件的标准回复、主动发送和定时任务共用此入口。订阅者能读取跨插件的发件内容，请在受信任的插件中启用，卸载时调用返回的清理函数。
+
+```ts
+import { observeSentMessages } from 'alemonjs';
+
+const unsubscribe = observeSentMessages(({ platform, botId, destination, messageId, requestId, text, media, app }) => {
+  // 以平台、账号、会话及回执 ID 关联本次发送。持久化时遵循插件自己的记录开关和保存期限。
+});
+
+// 插件卸载时执行
+unsubscribe();
+```
+
+每次有成功回执的消息或文件发送动作对应一个事件。适配器返回的多个消息编号在 `receiptIds` 中，`requestId` 标识这次框架调用。订阅者异步处理，发送调用方依原接口获取平台结果。媒体以安全预览和类型摘要提供，来源插件名取自调用上下文。缺少唯一账号或目标时跳过记录。直接调用平台 SDK、第三方 HTTP 发送以及启动订阅前的历史消息需要平台另行提供数据。

@@ -1,3 +1,4 @@
+import { captureOutgoing } from './outgoing.js';
 import { sendQueued, delivery } from '../../console/traffic.js';
 import { transformCommandButtons } from '../../../command-policy.js';
 import { translate } from '../../../../common/i18n.js';
@@ -32,9 +33,22 @@ const setupActionResolve = (requestId: string, resolve: (value: Result[] | Promi
  * @param data
  */
 export const sendAction = (data: Actions): Promise<Result[]> => {
-  if (runtimeScope.getStore() || !data.action?.startsWith('message.send')) return transmit(data);
+  let notify: ReturnType<typeof captureOutgoing>;
+  const requestId = generateUniqueId();
+  try {
+    notify = captureOutgoing(data, requestId);
+  } catch {
+    // An incomplete legacy payload must still reach its original adapter.
+  }
+  const pending = dispatchAction(data, requestId);
+  if (notify) pending.then(results => notify?.(results)).catch(() => {});
+  return pending;
+};
+
+const dispatchAction = (data: Actions, requestId: string): Promise<Result[]> => {
+  if (runtimeScope.getStore() || !data.action?.startsWith('message.send')) return transmit(data, requestId);
   return sendQueued(
-    () => transmit(data),
+    () => transmit(data, requestId),
     () => [createResult(ResultCode.Fail, '发送队列已满', null)]
   ).then(
     results => {
@@ -47,7 +61,7 @@ export const sendAction = (data: Actions): Promise<Result[]> => {
     }
   );
 };
-const transmit = (data: Actions): Promise<Result[]> => {
+const transmit = (data: Actions, requestId: string): Promise<Result[]> => {
   const payload = data.payload as any;
 
   if (payload?.params?.format) {
@@ -63,8 +77,6 @@ const transmit = (data: Actions): Promise<Result[]> => {
 
     return trackRuntimeTask(scope.action(data), false);
   }
-  const requestId = generateUniqueId();
-
   return new Promise(resolve => {
     // 兼容旧平台包：legacy data 仍保留 actionId 字段
     data.actionId = requestId;
