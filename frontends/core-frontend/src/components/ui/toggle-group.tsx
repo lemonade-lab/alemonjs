@@ -31,7 +31,7 @@ export function ToggleGroup<T extends string | number>(props: ToggleProps<T>) {
               if (!props.multiple && items[next].value !== props.value) props.onValueChange(items[next].value);
             }}
             aria-pressed={pressed}
-            variant={pressed ? 'default' : 'ghost'}
+            variant={pressed ? 'selected' : 'ghost'}
             onClick={() => {
               if (props.multiple) {
                 const selected = new Set(props.value);

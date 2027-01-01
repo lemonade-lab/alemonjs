@@ -8,7 +8,7 @@ export function Checkbox({ className, ...props }: Omit<ComponentProps<'input'>, 
         {...props}
         type='checkbox'
         className={cn(
-          'peer m-0 appearance-none rounded border border-solid border-input bg-background p-0 shadow-sm checked:border-primary checked:bg-primary focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50',
+          'peer m-0 appearance-none rounded border border-solid border-input bg-background p-0 checked:border-primary checked:bg-primary disabled:cursor-not-allowed disabled:opacity-50',
           className
         )}
       />

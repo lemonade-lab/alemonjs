@@ -1,87 +1,13 @@
+import { Eye, EyeOff, Lock, UserRound, KeyRound, ShieldCheck, ArrowRight, ArrowLeft } from 'lucide-preact';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Theme } from './Theme';
 import { useEffect, useState } from 'preact/hooks';
 import { admin, type State } from '@/api/console';
-import { Dialog } from './shared';
 import './access.scss';
 
 export type Session = { token: string; method: 'code' | 'password' | 'member'; remainingMs: number };
 
-export function PasswordDialog({ session, close, changed }: { session: Session; close: () => void; changed: () => void }) {
-  const [value, setValue] = useState('');
-  const [password, setPassword] = useState('');
-  const [confirmation, confirm] = useState('');
-  const [error, fail] = useState('');
-  const [busy, pending] = useState(false);
-  async function submit() {
-    pending(true);
-    fail('');
-    try {
-      if (password !== confirmation) throw Error('两次密码不一致');
-      await admin(session.token, 'auth-password', '', { value, password });
-      changed();
-    } catch (e) {
-      fail(e instanceof Error ? e.message : '保存失败');
-    } finally {
-      pending(false);
-    }
-  }
-  return (
-    <Dialog
-      title={session.method === 'code' ? '设置固定密码' : '修改密码'}
-      close={() => {
-        if (!busy) close();
-      }}
-    >
-      <form
-        className='stack access'
-        onSubmit={e => {
-          e.preventDefault();
-          if (!busy) void submit();
-        }}
-      >
-        <p>保存后全部退出。忘记密码可用验证码重置。</p>
-        {session.method === 'password' && (
-          <label>
-            当前密码
-            <Input required type='password' autoComplete='current-password' value={value} onInput={e => setValue(e.currentTarget.value)} />
-          </label>
-        )}
-        <label>
-          新密码
-          <Input
-            required
-            minLength={8}
-            maxLength={32}
-            placeholder='8–32 个字符'
-            type='password'
-            autoComplete='new-password'
-            value={password}
-            onInput={e => setPassword(e.currentTarget.value)}
-          />
-        </label>
-        <label>
-          确认新密码
-          <Input
-            required
-            minLength={8}
-            maxLength={32}
-            type='password'
-            autoComplete='new-password'
-            value={confirmation}
-            onInput={e => confirm(e.currentTarget.value)}
-          />
-        </label>
-
-        {error && <div role='alert'>{error}</div>}
-        <Button type='submit' variant='default' disabled={busy}>
-          {busy ? '保存中…' : '保存密码并退出'}
-        </Button>
-      </form>
-    </Dialog>
-  );
-}
 export async function memberState(token: string): Promise<State> {
   const { runtime } = await admin<Pick<State, 'runtime'>>(token, 'auth-session', '', {});
   return { runtime, revision: '', fields: [], apps: [], values: {}, exportablePlugins: [] };
@@ -90,6 +16,7 @@ function loadSession(session: Session) {
   return session.method === 'member' ? memberState(session.token) : admin(session.token);
 }
 export function Login({ restore, message, enter }: { restore: boolean; message: string; enter: (session: Session, state: State) => void }) {
+  const [reveal, showPassword] = useState(false);
   const [member, setMember] = useState(false);
   const [name, setName] = useState('');
   const [hasPassword, configured] = useState<boolean>();
@@ -105,7 +32,8 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
     fail('');
     const options = () => admin<{ hasPassword: boolean }>('', 'auth-options', '', {});
     const initial = restore ? admin<Session>('', 'auth-restore', '', {}).catch(options) : options();
-    initial.then(async result => {
+    initial
+      .then(async result => {
         if ('token' in result) {
           const data = await loadSession(result);
           if (active) enter(result, data);
@@ -169,7 +97,9 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
           <p>管理应用、成员权限与机器人运行状态。</p>
           <img className='access-art' src='./assets/console-bot.svg' alt='' />
         </div>
-        <small>ALemonJS Console　v{import.meta.env.FRAMEWORK_VERSION}</small>
+        <small>
+          ALemonJS Console{'\u3000'}v{import.meta.env.FRAMEWORK_VERSION}
+        </small>
       </section>
       <div className='access-panel'>
         <div className='access-form'>
@@ -185,20 +115,29 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
                 if (!busy && (!codeMode || id)) void submit();
               }}
             >
-              <h2>{member ? '成员登录' : codeMode ? '验证登录' : '密码登录'}</h2>
-              <p>
-                {member ? '使用分配的账号和密码。' : codeMode ? '请在机器人终端查看验证码。' : '请输入固定密码。'}
-              </p>
+              <h2>{member ? '成员登录' : codeMode ? '验证码登录' : '管理员登录'}</h2>
+              <p>{member ? '使用管理员分配的账号和密码登录。' : codeMode ? '获取验证码后，请在机器人终端查看。' : '使用固定密码进入框架控制台。'}</p>
               {member && (
                 <>
                   <label htmlFor='memberName'>成员账号</label>
-                  <Input id='memberName' autoComplete='username' required value={name} onInput={e => setName(e.currentTarget.value)} />
+                  <div className='access-field'>
+                    <UserRound aria-hidden='true' />
+                    <Input
+                      placeholder='请输入成员账号'
+                      id='memberName'
+                      autoComplete='username'
+                      required
+                      value={name}
+                      onInput={e => setName(e.currentTarget.value)}
+                    />
+                  </div>
                 </>
               )}
               <label htmlFor='credential'>{member ? '成员密码' : codeMode ? '验证码' : '固定密码'}</label>
               <div className='access-field'>
                 {codeMode ? (
                   <>
+                    <ShieldCheck aria-hidden='true' />
                     <Input
                       id='credential'
                       key='code'
@@ -216,51 +155,63 @@ export function Login({ restore, message, enter }: { restore: boolean; message: 
                     </Button>
                   </>
                 ) : (
-                  <Input
-                    id='credential'
-                    key='password'
-                    required
-                    type='password'
-                    autoComplete='current-password'
-                    placeholder={member ? '请输入成员密码' : '请输入固定密码'}
-                    value={value}
-                    onInput={e => setValue(e.currentTarget.value)}
-                  />
+                  <>
+                    <Lock aria-hidden='true' />
+                    <Input
+                      id='credential'
+                      key='password'
+                      required
+                      type={reveal ? 'text' : 'password'}
+                      autoComplete='current-password'
+                      placeholder={member ? '请输入成员密码' : '请输入固定密码'}
+                      value={value}
+                      onInput={e => setValue(e.currentTarget.value)}
+                    />
+                    <Button type='button' variant='ghost' aria-label={reveal ? '隐藏密码' : '显示密码'} onClick={() => showPassword(!reveal)}>
+                      {reveal ? <EyeOff /> : <Eye />}
+                    </Button>
+                  </>
                 )}
               </div>
               <div className='access-hint' role='status'>
                 {error ? <span role='alert'>{error}</span> : message || (codeMode && id && '终端请求 ' + id.slice(0, 6) + ' · 验证码 5 分钟内有效')}
               </div>
               <Button variant='default' className='access-submit' type='submit' disabled={busy || (codeMode && !id)}>
-                {busy ? '处理中…' : '登录'}
+                {busy ? '处理中…' : '登录'} <ArrowRight aria-hidden='true' />
               </Button>
-              <Button
-                type='button'
-                className='access-switch'
-                disabled={busy}
-                onClick={() => {
-                  switchMode(member && !hasPassword);
-                  setMember(!member);
-                  setValue('');
-                  fail('');
-                }}
-              >
-                {member ? '返回管理员登录' : '成员登录'}
-              </Button>
-              {hasPassword && !member && (
+              <div className='access-modes'>
                 <Button
                   type='button'
                   className='access-switch'
                   disabled={busy}
                   onClick={() => {
-                    switchMode(!codeMode);
+                    showPassword(false);
+                    switchMode(member && !hasPassword);
+                    setMember(!member);
                     setValue('');
                     fail('');
                   }}
                 >
-                  {codeMode ? '切换至密码登录' : '切换至验证登录'}
+                  {member ? <ArrowLeft /> : <UserRound />}
+                  {member ? '返回管理员登录' : '成员登录'}
                 </Button>
-              )}
+                {hasPassword && !member && (
+                  <Button
+                    type='button'
+                    className='access-switch'
+                    disabled={busy}
+                    onClick={() => {
+                      showPassword(false);
+                      switchMode(!codeMode);
+                      setValue('');
+                      fail('');
+                    }}
+                  >
+                    {codeMode ? <Lock /> : <KeyRound />}
+                    {codeMode ? '密码登录' : '验证码登录'}
+                  </Button>
+                )}
+              </div>
             </form>
           )}
         </div>

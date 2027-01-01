@@ -26,11 +26,7 @@ const TableFooter = forwardRef<HTMLTableSectionElement, ComponentProps<'tfoot'>>
 TableFooter.displayName = 'TableFooter';
 
 const TableRow = forwardRef<HTMLTableRowElement, ComponentProps<'tr'>>(({ className, ...props }, ref) => (
-  <tr
-    ref={ref}
-    className={cn('border-0 border-b border-solid border-border transition-colors hover:bg-muted data-[state=selected]:bg-muted', className)}
-    {...props}
-  />
+  <tr ref={ref} className={cn('border-0 border-b border-solid border-border data-[state=selected]:bg-muted', className)} {...props} />
 ));
 TableRow.displayName = 'TableRow';
 

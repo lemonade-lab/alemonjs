@@ -35,6 +35,7 @@ export default defineConfig({
     // This directory contains only the console output. Retire chunks from earlier builds.
     outDir: '../../packages/alemonjs/dist',
     emptyOutDir: true,
+    manifest: true,
     target: 'es2020',
     modulePreload: false,
     cssCodeSplit: true,
@@ -53,17 +54,9 @@ export default defineConfig({
     },
     rollupOptions: {
       output: {
-        chunkFileNames: 'assets/[name].js',
+        chunkFileNames: chunk => (chunk.name === 'Settings' ? 'assets/administration.js' : 'assets/[name].js'),
         entryFileNames: `assets/index.js`,
-        assetFileNames: 'assets/[name].[ext]',
-        // Keep the administration screens in one lazy chunk so their shared controls compress together.
-        onlyExplicitManualChunks: true,
-        manualChunks(id) {
-          if (/\/lucide-preact\/.*\/(inbox|arrow-up-down|arrow-up|arrow-down|ellipsis|chevron-left|chevron-right)\.js$/.test(id)) return 'administration';
-          if (/\/components\/ui\/(empty|item|field|checkbox|tabs|table|data-table|dropdown-menu|input-group|native-select|pagination|switch)\.tsx$/.test(id))
-            return 'administration';
-          if (/\/pages\/(Settings|Market|PluginTable|ConfigTransfer)\.tsx$/.test(id)) return 'administration';
-        }
+        assetFileNames: 'assets/[name].[ext]'
       }
     }
   }

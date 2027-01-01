@@ -1,3 +1,4 @@
+import './administration.scss';
 import { useState } from 'preact/hooks';
 import { SearchInput } from '@/components/ui/input-group';
 import { DataTable } from '@/components/ui/data-table';

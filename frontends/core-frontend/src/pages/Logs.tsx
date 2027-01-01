@@ -1,3 +1,6 @@
+import './diagnostics.scss';
+import { Terminal } from 'lucide-preact';
+import { Empty } from '@/components/ui/empty-icon';
 import { Input } from '@/components/ui/input';
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { admin } from '../api/console';
@@ -14,6 +17,7 @@ export default function Logs({ initial, trace }: { initial: string; trace: (id: 
   const { token } = useConsole();
   const [rows, setRows] = useState<Row[]>([]);
   const [query, search] = useState(initial);
+  const [plugin, filterPlugin] = useState('');
   const [level, choose] = useState('');
   const [paused, pause] = useState(false);
   const [gap, markGap] = useState(false);
@@ -43,7 +47,12 @@ export default function Logs({ initial, trace }: { initial: string; trace: (id: 
   }, [paused, token]);
   useVisiblePoll(!paused, 1500, refresh);
   const visible = rows
-    .filter(r => (!level || r.level === level) && [r.plugin, r.text, r.operationId].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
+    .filter(
+      r =>
+        (!plugin || plugin === r.plugin) &&
+        (!level || r.level === level) &&
+        [r.plugin, r.text, r.operationId].join(' ').toLowerCase().includes(query.trim().toLowerCase())
+    )
     .reverse();
 
   return (
@@ -53,8 +62,29 @@ export default function Logs({ initial, trace }: { initial: string; trace: (id: 
       </h2>
       <p>最近 500 条框架日志，最新记录在前。结构化数据仅显示消息摘要。</p>
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-        <Input className='min-w-0 flex-1' aria-label='搜索日志' placeholder='插件、关键词或操作编号' value={query} onInput={e => search(e.currentTarget.value)} />
-        <select className='h-9 min-w-0 rounded-md border border-solid border-input bg-background px-3 py-1 text-sm' aria-label='日志级别' value={level} onChange={e => choose(e.currentTarget.value)}>
+        <select className='list-search' aria-label='日志来源' value={plugin} onChange={e => filterPlugin(e.currentTarget.value)}>
+          <option value=''>全部来源</option>
+          {Array.from(new Set([plugin, ...rows.map(r => r.plugin)]))
+            .filter(Boolean)
+            .map(name => (
+              <option key={name} value={name}>
+                {name}
+              </option>
+            ))}
+        </select>
+        <Input
+          className='min-w-0 flex-1'
+          aria-label='搜索日志'
+          placeholder='插件、关键词或操作编号'
+          value={query}
+          onInput={e => search(e.currentTarget.value)}
+        />
+        <select
+          className='h-9 min-w-0 rounded-md border border-solid border-input bg-background px-3 py-1 text-sm'
+          aria-label='日志级别'
+          value={level}
+          onChange={e => choose(e.currentTarget.value)}
+        >
           <option value=''>全部级别</option>
           {['trace', 'debug', 'info', 'mark', 'warn', 'error', 'fatal'].map(l => (
             <option key={l}>{l}</option>
@@ -64,12 +94,18 @@ export default function Logs({ initial, trace }: { initial: string; trace: (id: 
       </div>
       {error && <Alert variant='warning'>{error}</Alert>}
       {gap && <Alert variant='warning'>日志已轮换或服务已重启，部分记录无法补齐。</Alert>}
-      {!visible.length && <p>{rows.length ? '没有匹配的日志' : '暂无日志'}</p>}
+      {!visible.length && <Empty icon={Terminal}>{rows.length ? '没有匹配的日志' : '暂无日志'}</Empty>}
       {visible.map(r => (
-        <p className='border-t py-2 text-sm' key={r.seq} style={{ overflowWrap: 'anywhere' }}>
-          <time>{new Date(r.time).toLocaleTimeString()}</time> · <b>{r.level.toUpperCase()}</b> · {r.plugin}　{r.text}
-          {r.operationId && <small> · {r.operationId}</small>}
-          {r.plugin === '消息追踪' && r.operationId && <Button onClick={() => trace(r.operationId!)}>查看追踪</Button>}
+        <p className='log-row border-t py-2 text-sm' key={r.seq} style={{ overflowWrap: 'anywhere' }}>
+          <time>{new Date(r.time).toLocaleTimeString()}</time>
+          <b data-level={r.level}>{r.level.toUpperCase()}</b>
+          <span>
+            <strong>{r.plugin}</strong>
+            {'\u3000'}
+            {r.text}
+            {r.operationId && <small> · {r.operationId}</small>}
+            {r.plugin === '消息追踪' && r.operationId && <Button onClick={() => r.operationId && trace(r.operationId)}>查看追踪</Button>}
+          </span>
         </p>
       ))}
     </Card>

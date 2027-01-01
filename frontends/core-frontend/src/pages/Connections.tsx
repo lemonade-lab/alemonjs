@@ -1,3 +1,5 @@
+import './diagnostics.scss';
+import { Summary } from './Summary';
 import { useConfirm } from '@/components/ui/alert-dialog';
 import { Alert } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
@@ -8,6 +10,7 @@ import { admin } from '../api/console';
 import { useConsole } from './shared';
 
 export default function Connections() {
+  const [loaded, markLoaded] = useState(false);
   const [connectionError, connectionFailed] = useState('');
   const ask = useConfirm();
   const { token, save, busy } = useConsole();
@@ -27,6 +30,7 @@ export default function Connections() {
     try {
       connectionFailed('');
       setBots(await admin<typeof bots>(token, 'bots', '', {}));
+      markLoaded(true);
     } catch (e) {
       connectionFailed(String(e));
     }
@@ -83,11 +87,20 @@ export default function Connections() {
         <h2>平台连接</h2>
         <Button onClick={connections}>刷新连接</Button>
       </div>
+      {loaded && !connectionError && (
+        <Summary
+          values={{
+            平台数: new Set(bots.map(b => b.Platform)).size,
+            已连接: bots.filter(b => b.state === 'ready').length,
+            其他状态: bots.filter(b => b.state !== 'ready').length
+          }}
+        />
+      )}
       {notice && <p role='status'>{notice}</p>}
       {connectionError && <Alert variant='warning'>{connectionError}</Alert>}
-      {!connectionError && !bots.length && <p>尚未收到账号状态</p>}
+      {loaded && !connectionError && !bots.length && <p>尚未收到账号状态</p>}
       {bots.map(b => (
-        <div className='row' key={b.Platform + '-' + b.BotId}>
+        <div className='row connection-row' key={b.Platform + '-' + b.BotId}>
           <div style={{ overflowWrap: 'anywhere' }}>
             <b>
               {b.Platform} · {b.BotId}

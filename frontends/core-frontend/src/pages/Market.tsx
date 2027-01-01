@@ -1,3 +1,5 @@
+import './administration.scss';
+import { Summary } from './Summary';
 import { Item, ItemContent, ItemActions } from '@/components/ui/item';
 import { Alert } from '@/components/ui/alert';
 import { DropdownMenu } from '@/components/ui/dropdown-menu';
@@ -231,6 +233,13 @@ export default function Market({ history }: { history: boolean }) {
               </NativeSelect>
             </FilterBar>
           </div>
+          <Summary
+            values={{
+              操作记录: records.length,
+              成功: records.filter(r => r.outcome === '成功').length,
+              失败: records.filter(r => r.outcome === '失败').length
+            }}
+          />
           {!status.history.length ? (
             <Empty>暂无安装记录</Empty>
           ) : (
@@ -360,7 +369,8 @@ export default function Market({ history }: { history: boolean }) {
           {progress}
           {old && (
             <p>
-              当前版本 · {old.active.version}　所选版本 · {show(version)}
+              当前版本 · {old.active.version}
+              {'\u3000'}所选版本 · {show(version)}
             </p>
           )}
           <div className='row'>

@@ -1,3 +1,5 @@
+import './diagnostics.scss';
+import { Summary } from './Summary';
 import { Input } from '@/components/ui/input';
 import { useState, useEffect } from 'preact/hooks';
 import { admin } from '../api/console';
@@ -39,10 +41,18 @@ export default function Traces({ initial, logs }: { initial: string; logs: (id: 
           <summary className='cursor-pointer'>
             {new Date(r.time).toLocaleTimeString()} · {r.account} · <b>{r.result}</b>
           </summary>
-          <ol className='text-sm tabular-nums' style={{paddingInlineStart:18}}>
+          <Summary
+            values={{
+              最后步骤: r.steps.length ? '+' + r.steps[r.steps.length - 1].ms + ' ms' : '—',
+              步骤数: r.steps.length,
+              涉及插件: new Set(r.steps.map(s => s.plugin).filter(Boolean)).size
+            }}
+          />
+          <ol className='text-sm tabular-nums' style={{ paddingInlineStart: 18 }}>
             {r.steps.map((s, i) => (
               <li key={i}>
-                +{s.ms} ms　{s.label} {s.plugin}
+                +{s.ms} ms{'\u3000'}
+                {s.label} {s.plugin}
               </li>
             ))}
           </ol>

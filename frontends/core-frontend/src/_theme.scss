@@ -1,34 +1,44 @@
-// ALemonX workbench surfaces and semantic colors. Illustration and user canvases keep their own palettes.
+// ALemonJS console surfaces and semantic colors. Illustration and user canvases keep their own palettes.
 :root {
   color-scheme: light;
-  --page: #f8f8f6;
+  --row-hover: #edeef0;
+  --row-down: #e0e2e6;
+  --row-current: #e3e5e8;
+  --page: #f7f8fa;
   --card: #ffffff;
-  --rail: #e9e7e2;
-  --field: #f6f5f2;
-  --hover: #d8d5ce;
-  --ink: #27231e;
-  --dim: #665e51;
-  --accent: #8e4b13;
-  --active: #f8ecde;
+  --rail: #e6e8eb;
+  --field: #f3f4f6;
+  --control-edge: #7a899f;
+  --switch-thumb: #fff;
+  --hover: #e3e6ea;
+  --ink: #20242b;
+  --dim: #5c6470;
+  --accent: #155bc1;
+  --active: #e8eef8;
   --on: #fff;
-  --good: #2c7a4b;
+  --good: #246c43;
   --ok: #edf7f0;
   --bad: #b23a3a;
   --err: #fdefef;
-  --link: #215ed8;
+  --link: #155bc1;
 }
 [data-theme='dark'] {
   color-scheme: dark;
-  --page: #191917;
-  --card: #232321;
-  --rail: #363632;
-  --field: #373128;
-  --hover: #4a4033;
-  --ink: #f3ede1;
-  --dim: #b4a795;
-  --accent: #edb77e;
-  --active: #463325;
-  --on: #2d2015;
+  --row-hover: #293444;
+  --row-down: #374457;
+  --row-current: #323e50;
+  --page: #101a2b;
+  --card: #16243b;
+  --rail: #30415a;
+  --field: #1a2d49;
+  --control-edge: #7187a7;
+  --switch-thumb: #10223b;
+  --hover: #354154;
+  --ink: #eaf2ff;
+  --dim: #a4b6ce;
+  --accent: #83baff;
+  --active: #253c59;
+  --on: #10223b;
   --good: #7cc99b;
   --ok: #16271c;
   --bad: #e89487;

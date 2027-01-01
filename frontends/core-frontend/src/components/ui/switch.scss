@@ -1,0 +1,32 @@
+button.toggle-switch {
+  display: inline-flex;
+  justify-content: flex-start;
+  align-items: center;
+  flex-shrink: 0;
+  width: 36px;
+  height: 20px;
+  padding: 0;
+  border: 2px solid transparent;
+  border-radius: 20px;
+  vertical-align: middle;
+  background: var(--hover);
+  > span {
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background: white;
+    pointer-events: none;
+  }
+  &[aria-checked='true'] {
+    background: var(--accent);
+    > span {
+      transform: translateX(16px);
+    }
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    transition: background-color 150ms;
+    > span {
+      transition: transform 150ms;
+    }
+  }
+}

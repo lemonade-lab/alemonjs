@@ -7,7 +7,7 @@ import { useState } from 'preact/hooks';
 import { admin, type Plugin } from '@/api/console';
 import { Dialog, useConsole } from './shared';
 
-export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: string; select: (name: string) => void }) {
+export default function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: string; select: (name: string) => void }) {
   const ask = useConfirm();
   const { state, token, busy, save } = useConsole();
   const location = state.apps.find(app => app.name === name)?.location;
@@ -78,7 +78,7 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
 
   return (
     <div className='stack'>
-      <h2>配置文件管理</h2>
+      <h2>配置范围与导出</h2>
       <div className='actions'>
         <NativeSelect
           aria-label='配置范围'
@@ -109,6 +109,22 @@ export function ConfigTransfer({ dirty, name, select }: { dirty: boolean; name: 
         >
           选择插件导出
         </Button>
+      </div>
+      <div
+        className='file-drop'
+        onDragOver={e => e.preventDefault()}
+        onDrop={e => {
+          e.preventDefault();
+          if (disabled) return;
+          const files = e.dataTransfer?.files;
+          if (!files || files.length !== 1 || !/\.ya?ml$/i.test(files[0].name)) {
+            setError('请选择一个 YAML 文件');
+            return;
+          }
+          void preview(files[0]);
+        }}
+      >
+        <p>拖入 YAML 文件，预览后选择需要导入的插件</p>
         <Button
           disabled={disabled}
           onClick={() => {

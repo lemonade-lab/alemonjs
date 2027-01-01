@@ -27,7 +27,7 @@
     align-items: end;
   }
   .op-block {
-    border-top: 1px solid var(--border);
+    border-top: 1px solid var(--rail);
     padding-top: 14px;
     display: grid;
     gap: 10px;
@@ -52,8 +52,8 @@
   }
   select {
     color: inherit;
-    background: var(--background);
-    border: 1px solid var(--border);
+    background: var(--card);
+    border: 1px solid var(--rail);
     border-radius: 7px;
     min-width: 0;
     width: 100%;

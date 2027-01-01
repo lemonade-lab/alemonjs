@@ -1,3 +1,4 @@
+import './diagnostics.scss';
 import { Input } from '@/components/ui/input';
 import { useEffect, useState } from 'preact/hooks';
 import { admin } from '../api/console';
@@ -21,6 +22,7 @@ export default function Offline() {
       .catch(e => fail(String(e)));
   }, []);
   async function run() {
+    if (busy || !text.trim() || !env?.available) return;
     wait(true);
     fail('');
     show(undefined);
@@ -38,18 +40,64 @@ export default function Offline() {
       <p>仅使用测试账号。样本不会发送到真实平台，请勿输入凭据或私人消息。</p>
       {error && <Alert variant='warning'>{error}</Alert>}
       <p>脱敏样本 · test-bot / test-user · 你好</p>
+      <div className='debug-chat' aria-live='polite'>
+        <small>test-user · {result ? '测试消息' : '输入预览'}</small>
+        <div>{result?.event.MessageText ?? (env?.available ? text || '…' : '你好')}</div>
+        {result && (
+          <>
+            <small>test-bot · 模拟回复 · {result.messages.length}</small>
+            {result.messages.map((m, i) => (
+              <div key={i}>{m || '非文本消息'}</div>
+            ))}
+          </>
+        )}
+      </div>
       {env && !env.available && <p>当前主机未配置隔离环境，仅显示样本。</p>}
       {env?.available && (
         <>
           <p>测试处理器 · {env.custom ? '服务器指定的独立处理器' : '内置回声示例'}</p>
           <fieldset disabled={busy} style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-            <select className='h-9 min-w-0 rounded-md border border-solid border-input bg-background px-3 py-1 text-sm' aria-label='测试场景' value={kind} onChange={e => choose(e.currentTarget.value)}>
+            <select
+              className='h-9 min-w-0 rounded-md border border-solid border-input bg-background px-3 py-1 text-sm'
+              aria-label='测试场景'
+              value={kind}
+              onChange={e => {
+                show(undefined);
+                choose(e.currentTarget.value);
+              }}
+            >
               <option value='group'>群聊</option>
               <option value='private'>私聊</option>
               <option value='mention'>群聊提及</option>
             </select>
-            <Input className='min-w-0 flex-1' aria-label='测试消息' maxLength={1000} value={text} onInput={e => edit(e.currentTarget.value)} />
-            <Button disabled={!text.trim()} onClick={run}>
+            <Input
+              className='min-w-0 flex-1'
+              aria-label='测试消息'
+              maxLength={1000}
+              onKeyDown={e => {
+                if (e.key === 'Enter' && !e.isComposing) {
+                  e.preventDefault();
+                  void run();
+                }
+              }}
+              value={text}
+              onInput={e => {
+                show(undefined);
+                edit(e.currentTarget.value);
+              }}
+            />
+            <Button
+              variant='ghost'
+              onClick={() => {
+                edit('你好');
+                choose('group');
+                show(undefined);
+                fail('');
+              }}
+            >
+              重置样本
+            </Button>
+            <Button variant='default' disabled={!text.trim()} onClick={run}>
               {busy ? '隔离执行中…' : '运行样本'}
             </Button>
           </fieldset>
@@ -61,19 +109,15 @@ export default function Offline() {
             测试事件 · {result.event.name}
             {result.event.IsAtMe ? ' · 提及机器人' : ''}
           </h3>
-          <p>{result.event.MessageText}</p>
           <p>执行处理器 · {result.handler}</p>
-          <ol className='text-sm tabular-nums' style={{paddingInlineStart:18}}>
+          <ol className='text-sm tabular-nums' style={{ paddingInlineStart: 18 }}>
             {result.steps.map(s => (
               <li key={s.label}>
-                +{s.ms.toFixed(2)} ms　{s.label}
+                +{s.ms.toFixed(2)} ms{'\u3000'}
+                {s.label}
               </li>
             ))}
           </ol>
-          <h3>模拟回复 · {result.messages.length}</h3>
-          {result.messages.map((m, i) => (
-            <p key={i}>{m || '非文本消息'}</p>
-          ))}
         </div>
       )}
     </Card>

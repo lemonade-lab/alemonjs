@@ -1,3 +1,4 @@
+import './button-group.scss';
 import type { ComponentChildren } from 'preact';
 export function ButtonGroup({ label, children }: { label: string; children: ComponentChildren }) {
   return (

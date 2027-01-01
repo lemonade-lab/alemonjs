@@ -56,24 +56,81 @@ async function verify(page, secret) {
     if (!ok) throw Error(label);
   };
   const text = (name, root = page) => root.getByText(name, { exact: true });
-  const navigate = async name => text(name, page.locator('nav .links')).click();
+  const navigate = async name => {
+    const link = page.locator('nav .links').getByRole('button', { name, exact: true });
+    if (!(await link.isVisible())) await page.getByLabel('筛选导航').fill(name);
+    await link.click();
+  };
   await page.setViewportSize({ width: 1366, height: 840 });
   await page.locator('#credential').fill(secret);
   await text('登录').click();
   await page.locator('nav').waitFor();
+  await page.route(
+    '**/api/console/auth-roles',
+    async route => {
+      const response = await route.fetch();
+      const json = await response.json();
+      const sample = json.data.apps.find(app => app.name === 'sample');
+      sample.permissions.push({ id: 'hidden', label: '其他权限', group: '更多操作' });
+      await route.fulfill({ response, json });
+    },
+    { times: 1 }
+  );
   await navigate('角色与权限');
   await text('新建角色').click();
+  const initialViewport = page.viewportSize();
+  for (const width of [1366, 1050, 1049, 501, 500, 375, 341, 340, 320]) {
+    await page.setViewportSize({ width, height: 650 });
+    const gaps = await page.locator('.roleForm').evaluate(form => {
+      const boxes = Array.from(form.children, child => child.getBoundingClientRect()).filter(rect => rect.height);
+      return boxes.slice(1).map((box, i) => box.top - boxes[i].bottom);
+    });
+    const expected = width <= 340 ? 8 : width <= 500 ? 12 : 16;
+    check(gaps.length >= 2 && gaps.every(gap => Math.abs(gap - expected) < 1), 'role gaps ' + width + ' ' + gaps);
+  }
+  await page.setViewportSize(initialViewport);
   await page.getByPlaceholder('例如 内容编辑').fill('编辑员');
   await text('示例应用', page.locator('.roleApp')).click();
+  const search = page.getByLabel('搜索应用和操作');
+  await search.fill('不存在的操作');
+  await text('没有匹配的应用或操作').waitFor();
+  await search.fill('编辑条目');
+  await text('选择匹配操作').click();
+  await search.fill('');
+  check(!(await page.getByLabel('其他权限', { exact: true }).isChecked()), 'permission filter granted hidden action');
+  check(await page.getByLabel('编辑条目', { exact: true }).isChecked(), 'visible permission missing');
+  await text('编辑条目').click();
   await text('编辑条目').click();
   await page.setViewportSize({ width: 360, height: 780 });
   check(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), 'mobile overflow');
   await text('保存角色').click();
   await page.setViewportSize({ width: 1366, height: 840 });
   await text('编辑员').waitFor();
+  await page.setViewportSize({ width: 320, height: 650 });
+  check(
+    await page.locator('.role-tabs').evaluate(tabs => {
+      const add = tabs.nextElementSibling.getBoundingClientRect();
+      const group = tabs.getBoundingClientRect();
+      return add.height >= 44 && add.top >= group.top && add.bottom <= group.bottom && add.left >= group.right;
+    }),
+    'compact role controls wrapped'
+  );
+  check(
+    await page
+      .locator('.role-list .roleItem')
+      .first()
+      .evaluate(row => {
+        const title = row.querySelector('strong');
+        return row.scrollWidth <= row.clientWidth && parseFloat(getComputedStyle(title).fontSize) <= 16;
+      }),
+    'role row overflow or oversized title'
+  );
+  await page.setViewportSize({ width: 1366, height: 840 });
   await text('成员 0').click();
   await text('添加成员').click();
   await page.getByLabel('成员账号').fill('operator');
+  await page.getByPlaceholder('至少 8 个字符').fill('short');
+  check(await text('保存成员').isDisabled(), 'short member password allowed');
   await page.getByPlaceholder('至少 8 个字符').fill(secret);
   await text('保存成员').click();
   await text('operator').waitFor();

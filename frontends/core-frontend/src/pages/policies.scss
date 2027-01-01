@@ -1,0 +1,118 @@
+.shell .op-fields.policy-fields {
+  grid-template-columns: 1fr;
+  gap: 0;
+  label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 13px 0;
+    border-bottom: 1px solid var(--rail);
+    min-width: 0;
+  }
+  input {
+    order: 1;
+    max-width: min(100%, 320px);
+  }
+}
+.shell .ops-center > .card:first-child {
+  background: var(--directory);
+  border: 0;
+  padding: 10px 16px;
+  box-shadow: none;
+}
+.shell .ops-center fieldset > .card {
+  border: 0;
+  padding-inline: 0;
+  box-shadow: none;
+}
+.delivery-summary {
+  background: var(--directory);
+  padding: 14px 18px;
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.delivery-summary p {
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--dim);
+}
+.dialog .delivery-target {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--field);
+}
+.delivery-form .clear-webhook {
+  display: flex;
+  align-items: center;
+}
+.shell main .delivery-target {
+  padding: 3px;
+  background: var(--field);
+  border-radius: 8px;
+}
+.shell main .delivery-target button[aria-pressed='false'] {
+  border: none;
+  box-shadow: none;
+}
+.shell main .ops-center > .card:has(> .row:only-child) {
+  padding: 12px 18px;
+  margin-bottom: 0;
+  background: var(--card);
+  box-shadow: none;
+}
+.shell main .ops-center .delivery-summary {
+  padding: 8px 0;
+  background: transparent;
+}
+.shell main .ops-center > .card:first-child > .row:has(#editor-actions:not(:empty)) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+}
+.shell main .ops-center > .card:first-child:has(#editor-actions:not(:empty)) {
+  position: sticky;
+  top: calc(var(--bar) + 5px);
+  z-index: 3;
+}
+.shell main .delivery-form input[aria-invalid='true'] {
+  border-color: var(--bad);
+  outline-color: var(--bad);
+}
+.shell .delivery-form .field-error {
+  color: var(--bad);
+  font-size: 13px;
+  margin: 0;
+}
+.shell .delivery-form .actions {
+  gap: 8px;
+}
+.shell main .ops-center .card > button:only-of-type,
+.shell main .ops-center .op-block > button {
+  justify-self: start;
+}
+.shell main .ops-center .card > button.action-primary {
+  justify-self: end;
+}
+.shell main .ops-center > .card:first-child > .row > p {
+  margin: 0;
+  font-size: 13px;
+}
+.shell main .ops-center > .card:first-child > .row > button {
+  margin-left: auto;
+}
+@media (min-width: 1050px) {
+  .shell[data-page='15'] main .op-fields.policy-fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0 32px;
+  }
+  .shell[data-page='15'] main .op-fields.policy-fields input:not([type='checkbox']) {
+    width: 46%;
+  }
+  .shell[data-page='15'] main .op-fields.policy-fields label {
+    padding: 8px 0;
+  }
+}

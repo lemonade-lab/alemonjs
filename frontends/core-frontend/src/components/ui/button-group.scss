@@ -1,0 +1,15 @@
+[data-slot='button-group'] > button {
+  &:not(:first-child) {
+    margin-left: -1px;
+    border-top-left-radius: 0;
+    border-bottom-left-radius: 0;
+  }
+  &:not(:last-child) {
+    border-top-right-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  &:focus-visible {
+    position: relative;
+    z-index: 1;
+  }
+}

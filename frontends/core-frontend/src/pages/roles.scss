@@ -15,19 +15,11 @@
   margin: 0 auto 12px;
   color: var(--accent);
 }
-.roleForm {
-  overflow-wrap: anywhere;
-}
 .roleForm label {
   display: flex;
   align-items: center;
   gap: 9px;
   flex-wrap: wrap;
-}
-.roleForm input[type='checkbox'] {
-  width: 16px;
-  height: 16px;
-  flex: none;
 }
 .roleForm select {
   width: 100%;
@@ -37,41 +29,134 @@
   border-radius: 8px;
   color: inherit;
 }
-.roleApp {
-  padding: 14px;
-  border: 1px solid color-mix(in srgb, var(--ink) 18%, transparent);
-  border-radius: 12px;
-}
-.roleApp small,
 .roleItem small {
   color: var(--dim);
 }
-.roleApp > label small {
-  margin-left: auto;
+.roles .access-editor {
+  .roleForm {
+    overflow-wrap: anywhere;
+    border: 0;
+    margin-inline: 0;
+    padding: 0;
+    min-width: 0;
+  }
+  .roleForm > label {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 8px;
+  }
+  .roleForm > label:has(input[type='checkbox']) {
+    display: flex;
+    justify-content: space-between;
+    input {
+      order: 1;
+    }
+  }
 }
-.roleApp .actions {
-  margin-top: 12px;
-  flex-wrap: wrap;
+@media (min-width: 768px) {
+  .roles .access-editor .roleForm > label {
+    grid-template-columns: 155px minmax(0, 1fr);
+  }
 }
-.roleApp summary {
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-weight: 600;
-  padding: 12px 0 6px;
+
+.roles .role-tabs {
+  padding: 3px;
+  gap: 2px;
+  background: var(--rail);
+  border-radius: 8px;
 }
-.roleApp details label {
-  padding: 6px 0;
-  flex-wrap: nowrap;
+.role-list:not(:empty) {
+  background: var(--card);
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  padding-inline: clamp(12px, 2vw, 22px);
 }
-.roleApp details:not([open]) svg {
-  transform: rotate(-90deg);
+.role-list:empty {
+  display: none;
 }
-.roleSave {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  justify-content: flex-end;
-  padding: 8px 0;
+.role-list .roleItem {
+  padding-block: 16px;
+  + .roleItem {
+    border-top: 1px solid var(--rail);
+  }
+  strong {
+    font-size: 15px;
+  }
+  p {
+    font-size: 13px;
+  }
+  .actions {
+    margin-left: auto;
+  }
+  .remove-role:enabled {
+    color: var(--bad);
+  }
+}
+
+@media (max-width: 480px) {
+  .roles.stack {
+    margin-top: 0;
+  }
+  .roles > .row {
+    gap: 8px;
+  }
+  .roles .role-tabs button {
+    padding-inline: 9px;
+    min-height: 44px;
+    svg {
+      display: none;
+    }
+  }
+  .roles > .row > button {
+    margin-left: auto;
+    min-height: 44px;
+  }
+  .role-list .roleItem {
+    gap: 6px;
+    padding-block: 12px;
+    .actions {
+      flex-basis: 100%;
+      justify-content: flex-end;
+    }
+    button {
+      min-height: 44px;
+    }
+  }
+}
+@media (max-width: 500px) {
+  .shell .access-editor .roleForm {
+    gap: 12px;
+  }
+  .shell main .roleForm > p {
+    font-size: 12px;
+    line-height: 1.5;
+  }
+  .shell main .roleForm input:not([type='checkbox']) {
+    height: 34px;
+  }
+
+  .shell main .roleApp .actions {
+    margin: 7px 0;
+  }
+  .shell main .roleApp summary {
+    padding: 6px 0;
+    margin: 0;
+  }
+}
+@media (max-width: 340px) {
+  .shell main .roleForm > label:has(input:not([type='checkbox'])) {
+    display: grid;
+    grid-template-columns: 66px minmax(0, 1fr);
+    align-items: center;
+  }
+  .shell main .roleForm > label input {
+    min-width: 0;
+  }
+
+  .shell main .roleForm .roleApp {
+    padding: 8px;
+  }
+  .shell .access-editor .roleForm {
+    gap: 8px;
+  }
 }

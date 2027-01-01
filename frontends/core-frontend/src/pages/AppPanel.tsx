@@ -3,7 +3,7 @@ import { resolveAPIUrl } from '@/api/runtime';
 import { Alert } from '@/components/ui/alert';
 import { useDraft } from './drafts';
 
-export function AppPanel({ name, title }: { name: string; title: string }) {
+export default function AppPanel({ name, title }: { name: string; title: string }) {
   const url = new URL(resolveAPIUrl('apps/' + encodeURIComponent(name) + '/'));
   const frame = useRef<HTMLIFrameElement>(null);
   const [dirty, mark] = useState(false);
@@ -17,5 +17,5 @@ export function AppPanel({ name, title }: { name: string; title: string }) {
     return () => window.removeEventListener('message', receive);
   }, []);
   if (url.origin !== location.origin) return <Alert>请通过与框架同源的地址访问应用面板。</Alert>;
-  return <iframe ref={frame} title={title} src={url.href} style={{ display: 'block', width: '100%', height: 'calc(100dvh - 112px)', minHeight: 440, border: 0 }} />;
+  return <iframe ref={frame} title={title} src={url.href} style={{ display: 'block', width: '100%', height: 'calc(100dvh - var(--bar))', border: 0 }} />;
 }

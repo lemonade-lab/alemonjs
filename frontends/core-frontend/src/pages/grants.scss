@@ -1,0 +1,51 @@
+.roleApp small {
+  color: var(--dim);
+}
+.roleApp .actions {
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+.roleApp summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  padding: 12px 0 6px;
+}
+.roleApp details:not([open]) svg {
+  transform: rotate(-90deg);
+}
+.roles .access-editor {
+  .roleApp {
+    border-radius: 12px;
+    border: 1px solid var(--rail);
+    padding: 16px;
+  }
+  .roleApp[data-authorized='true'] {
+    border-color: color-mix(in srgb, var(--accent) 38%, var(--rail));
+  }
+  .roleApp > label input {
+    order: 1;
+  }
+  .roleApp > label small {
+    margin-left: auto;
+  }
+  .roleApp summary small {
+    margin-left: auto;
+    font-weight: 400;
+  }
+  .roleApp details {
+    margin-top: 10px;
+    border-top: 1px solid var(--rail);
+  }
+  .roleApp details label {
+    flex-wrap: nowrap;
+    margin-block: 2px;
+    justify-content: space-between;
+    padding: 9px 0 9px 20px;
+  }
+  .roleApp details input {
+    order: 1;
+  }
+}

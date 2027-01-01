@@ -37,6 +37,7 @@ const series = [
   { label: '消息 / 5 秒', key: 'messages', format: (v: number) => v + ' 条', color: 'var(--good)' }
 ] as const;
 export default function Performance({ compact = false, range, chooseRange }: { compact?: boolean; range: string; chooseRange?: (v: string) => void }) {
+  const [metric, selectMetric] = useState<string>('cpu');
   const [hover, preview] = useState<number>();
   const [cursor, inspect] = useState<number>();
 
@@ -56,6 +57,7 @@ export default function Performance({ compact = false, range, chooseRange }: { c
   }, []);
   useVisiblePoll(true, 5000, refresh);
   if (!data) return error ? <Alert variant='warning'>{error}</Alert> : <Loading>正在读取性能数据…</Loading>;
+  if (!data.samples.length) return <p role='status'>等待首个性能采样…</p>;
   const p = data.samples[data.samples.length - 1];
   const samples = data.samples.filter(point => point.time >= p.time - Number(range) * 60000);
   const fixed = samples.some(point => point.time === cursor);
@@ -68,30 +70,45 @@ export default function Performance({ compact = false, range, chooseRange }: { c
   const index = position < 0 ? samples.length - 1 : position;
   const selected = samples[index];
   const charts = (
-    <div className={compact ? 'metrics' : 'opsGrid'}>
-      {series.map(({ key, label, format, color }) => (
-        <div key={key}>
-          <small>{label}</small>
-          <b className='block text-lg tabular-nums'>{format(selected[key] ?? 0)}</b>
-          <Chart
-            compact={compact}
-            cursor={index}
-            inspect={
-              compact
-                ? undefined
-                : t => {
-                    preview(undefined);
-                    inspect(t);
-                  }
-            }
-            hover={compact || fixed ? undefined : preview}
-            label={label}
-            color={color}
-            format={format}
-            points={samples.map(point => ({ time: point.time, value: point[key] ?? 0 }))}
-          />
-        </div>
-      ))}
+    <div className='trend-panel'>
+      <div className='trend-tabs' role='group' aria-label='切换趋势指标'>
+        {series.map(({ key, label, format }) => (
+          <button type='button' key={key} aria-pressed={metric === key} onClick={() => selectMetric(key)}>
+            <small>{label}</small>
+            <strong>{format(selected[key] ?? 0)}</strong>
+          </button>
+        ))}
+      </div>
+      {series
+        .filter(item => item.key === metric)
+        .map(({ key, label, format, color }) => (
+          <div key={key}>
+            <Chart
+              compact={compact}
+              cursor={index}
+              inspect={
+                compact
+                  ? undefined
+                  : t => {
+                      preview(undefined);
+                      inspect(t);
+                    }
+              }
+              hover={compact || fixed ? undefined : preview}
+              label={label}
+              color={color}
+              format={format}
+              points={samples.map(point => ({ time: point.time, value: point[key] ?? 0 }))}
+            />
+            <div className='row'>
+              <small>{time(samples[0].time)}</small>
+              <small>
+                {label} · {time(selected.time)}
+              </small>
+              <small>{time(p.time)}</small>
+            </div>
+          </div>
+        ))}
     </div>
   );
   if (compact)
@@ -165,7 +182,9 @@ export default function Performance({ compact = false, range, chooseRange }: { c
             <Progress label='系统可用内存比例' value={(100 * data.free) / data.system} />
           </div>
         </div>
-        <p>事件循环额外延迟 P99 {p.lag} ms　单核满载为 100%，最多保留一小时。</p>
+        <p>
+          事件循环额外延迟 P99 {p.lag} ms{'\u3000'}单核满载为 100%，最多保留一小时。
+        </p>
       </Card>
       <Suspense fallback={<Loading>正在读取平台连接…</Loading>}>
         <Connections />
@@ -173,7 +192,7 @@ export default function Performance({ compact = false, range, chooseRange }: { c
       <Card>
         <h2>本分钟消息</h2>
         <p>
-          处理 {data.received} 条　成功回执 {data.sent} 次　异常 {data.errors} 次
+          处理 {data.received} 条{'\u3000'}成功回执 {data.sent} 次{'\u3000'}异常 {data.errors} 次
         </p>
         <div className='row item'>
           <b>平均 {data.avg} ms</b>

@@ -1,0 +1,114 @@
+.connection-row {
+  margin-top: 12px;
+  padding: 16px 0 0;
+  border-top: 1px solid var(--rail);
+  > div:first-child {
+    flex: 1 1 240px;
+    min-width: 0;
+  }
+  p {
+    font-size: 13px;
+    color: var(--dim);
+    margin: 4px 0 0;
+  }
+}
+.debug-chat {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  border-radius: 14px;
+  margin: 18px 0;
+  small:first-child,
+  div:first-of-type {
+    align-self: flex-end;
+  }
+  div {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}
+.shell :is(main) ol.tabular-nums {
+  border-left: 1px solid var(--rail);
+  list-style: none;
+  margin: 16px 7px;
+  li {
+    position: relative;
+    padding: 6px 0;
+  }
+  li::before {
+    content: '';
+    position: absolute;
+    top: 12px;
+    left: -23px;
+    width: 9px;
+    height: 9px;
+    background: var(--accent);
+    border-radius: 50%;
+  }
+}
+.log-row {
+  display: grid;
+  grid-template-columns: auto 65px 1fr;
+  align-items: baseline;
+  gap: 10px;
+  b {
+    font: 600 11px/21px ui-monospace, monospace;
+    text-align: center;
+    color: var(--accent);
+    background: var(--active);
+    border-radius: 6px;
+  }
+  b:is([data-level='error'], [data-level='fatal']) {
+    color: var(--bad);
+    background: color-mix(in srgb, var(--bad) 10%, transparent);
+  }
+  b[data-level='warn'] {
+    color: var(--ink);
+    background: color-mix(in srgb, orange 12%, transparent);
+  }
+  time {
+    color: var(--dim);
+  }
+  span {
+    min-width: 0;
+    white-space: pre-wrap;
+  }
+}
+@media (max-width: 600px) {
+  .log-row {
+    grid-template-columns: auto 65px;
+    justify-content: start;
+    gap: 4px 12px;
+    span {
+      grid-column: 1/-1;
+    }
+  }
+}
+.debug-chat + p + fieldset {
+  min-width: 0;
+  padding: 0;
+  border: none;
+  margin: 0;
+}
+.shell main .debug-chat {
+  border: 1px solid var(--edge);
+  padding: 20px;
+  background: var(--paper);
+  min-height: 160px;
+}
+.shell main .debug-chat > div {
+  padding: 10px 15px;
+  border-radius: 14px 14px 3px 14px;
+  background: #2168ed;
+  color: white;
+  max-width: 85%;
+  width: fit-content;
+  margin-left: auto;
+}
+.shell main .debug-chat > div + div {
+  margin: 18px auto 0 0;
+  background: var(--card);
+  color: inherit;
+  border-radius: 14px 14px 14px 3px;
+}

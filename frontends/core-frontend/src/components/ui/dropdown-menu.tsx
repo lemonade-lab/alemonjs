@@ -11,7 +11,7 @@ export function DropdownMenu({ label, items, disabled }: { label: string; items:
   const [start, open] = useState<'first' | 'last'>();
   const id = useId();
   const visible = !!start && !disabled;
-  const buttons = () => Array.from(menu.current!.querySelectorAll<HTMLButtonElement>('button:enabled'));
+  const buttons = () => Array.from(menu.current?.querySelectorAll<HTMLButtonElement>('button:enabled') ?? []);
   function close(restore = false) {
     if (restore) trigger.current?.focus({ preventScroll: true });
     open(undefined);
@@ -21,12 +21,13 @@ export function DropdownMenu({ label, items, disabled }: { label: string; items:
       if (disabled) open(undefined);
       return;
     }
-    const anchor = trigger.current!;
-    const panel = menu.current!;
+    const anchor = trigger.current;
+    const panel = menu.current;
+    if (!anchor || !panel) return;
     // Keep the menu in the current dialog's focus scope. A popover also escapes
     // clipping by scroll containers. Older browsers use the same fixed panel.
     panel.showPopover?.();
-    function position() {
+    const position = () => {
       const box = anchor.getBoundingClientRect();
       const scope = anchor.closest('dialog')?.getBoundingClientRect();
       if (box.bottom < (scope?.top ?? 0) || box.top > (scope?.bottom ?? innerHeight)) {
@@ -39,11 +40,11 @@ export function DropdownMenu({ label, items, disabled }: { label: string; items:
       panel.style.maxHeight = Math.max(0, flip ? above : below) + 'px';
       panel.style.left = Math.max(8, Math.min(box.right, innerWidth - 8) - panel.offsetWidth) + 'px';
       panel.style.top = (flip ? box.top - panel.offsetHeight - 4 : box.bottom + 4) + 'px';
-    }
-    function outside(event: Event) {
+    };
+    const outside = (event: Event) => {
       const target = event.target as Node;
       if (!panel.contains(target) && !anchor.contains(target)) close();
-    }
+    };
     position();
     const entries = buttons();
     (entries[start === 'last' ? entries.length - 1 : 0] ?? panel).focus({ preventScroll: true });
@@ -91,7 +92,8 @@ export function DropdownMenu({ label, items, disabled }: { label: string; items:
             if (e.key === 'Escape' || e.key === 'Tab') {
               e.preventDefault();
               e.stopPropagation();
-              const anchor = trigger.current!;
+              const anchor = trigger.current;
+              if (!anchor) return close();
               if (e.key === 'Escape') {
                 close(true);
                 return;
@@ -133,7 +135,7 @@ export function DropdownMenu({ label, items, disabled }: { label: string; items:
               role='menuitem'
               disabled={item.disabled}
               className={
-                'flex w-full items-center justify-start gap-2 rounded-md border-0 bg-transparent px-3 py-2 text-left text-sm outline-none hover:bg-accent focus:bg-accent disabled:opacity-50 ' +
+                'flex w-full items-center justify-start gap-2 rounded-md border-0 bg-transparent px-3 py-2 text-left text-sm outline-none focus-visible:bg-[var(--row-hover)] disabled:opacity-50 ' +
                 (item.danger ? 'text-destructive-foreground' : 'text-card-foreground')
               }
               onClick={() => {
