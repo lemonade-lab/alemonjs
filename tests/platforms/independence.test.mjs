@@ -22,9 +22,15 @@ for (const name of platforms) {
     let action;
     let api;
     let stops = 0;
+    let onSend;
     const before = ['SIGINT', 'SIGTERM', 'disconnect'].map(signal => process.listenerCount(signal));
+    let now = Date.now();
+    t.mock.method(Date, 'now', () => now);
     const runtime = await entry[startName]({}, {
-      send: event => events.push(event),
+      send: event => {
+        onSend?.();
+        events.push(event);
+      },
       onactions: handler => { action = handler; },
       onapis: handler => { api = handler; }
     }, context => ({
@@ -41,12 +47,39 @@ for (const name of platforms) {
     assert.equal(events[1].Platform, name);
     assert.equal(events[1].name, 'private.message.create');
     assert.equal(events[1].MessageText, 'hello');
+    const replay = () => runtime.context.emit({ user: 'user', id: 'message', private: true, text: 'hello' });
+    now += 600_000;
+    replay();
+    assert.equal(events.length, 2, 'duplicate must not extend the original window');
+    now++;
+    replay();
+    assert.equal(events.length, 3, 'idle duplicates expire without an intervening message');
+    const retry = () => runtime.context.emit({ user: 'user', id: 'retry', private: true, text: 'retry' });
+    onSend = () => { throw new Error('transport failed'); };
+    assert.throws(retry, /transport failed/);
+    onSend = () => {
+      onSend = undefined;
+      retry();
+    };
+    retry();
+    await Promise.all(Array.from({ length: 32 }, () => Promise.resolve().then(retry)));
+    assert.equal(events.length, 4, 'failed sends can retry, synchronous reentry and queued duplicates only deliver once');
+    const emitId = id => runtime.context.emit({ user: 'user', id, private: true, text: 'capacity' });
+    for (let i = 0; i < 4998; i++) emitId(String(i));
+    replay();
+    assert.equal(events.length, 5002, 'exactly 5000 keys fit, duplicate reads do not refresh order');
+    emitId('overflow');
+    replay();
+    assert.equal(events.length, 5004, 'oldest key is eligible again after eviction');
+    events.length = 0;
     const result = await new Promise(resolve => action({ action: 'message.send.user', payload: { UserId: 'target' } }, resolve));
     assert.equal(result[0].data.id, 'target');
     const native = await new Promise(resolve => api({ payload: { key: 'echo', params: ['value'] } }, resolve));
     assert.equal(native[0].data, 'value');
     await runtime.stop();
     await runtime.stop();
+    emitId('after-stop');
+    assert.equal(events.length, 0);
     assert.equal(stops, 1);
     assert.deepEqual(['SIGINT', 'SIGTERM', 'disconnect'].map(signal => process.listenerCount(signal)), before);
   });

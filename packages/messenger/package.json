@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/messenger",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "messenger social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",
@@ -19,6 +19,9 @@
   },
   "scripts": {
     "build": "lvy build"
+  },
+  "dependencies": {
+    "lru-cache": "^11.5.2"
   },
   "peerDependencies": {
     "alemonjs": "^2.1.0"

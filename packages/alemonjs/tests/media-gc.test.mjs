@@ -191,6 +191,22 @@ test('no delete API evicts only the local handle; expiry and ingestion never req
   assert.equal(remote.size, 2);
 });
 
+test('local cache skips held handles, breaks timestamp ties by insertion order and retries failed uploads', async t => {
+  const { gc, upload, deleted } = pool(t, { remove: undefined, maxItems: 3 });
+  const first = await gc.resolve('held', upload);
+  const release = await gc.hold([first.reference]);
+  const second = await gc.resolve('second', upload);
+  const third = await gc.resolve('third', upload);
+  await assert.rejects(gc.resolve('next', async () => { throw new Error('offline'); }), /offline/);
+  const hits = await Promise.all(Array.from({ length: 12 }, () => gc.resolve('next', upload)));
+  assert.equal(new Set(hits.map(item => item.id)).size, 1);
+  assert.equal((await gc.resolve('held', upload)).id, first.id);
+  assert.equal((await gc.resolve('third', upload)).id, third.id);
+  assert.notEqual((await gc.resolve('second', upload)).id, second.id);
+  assert.deepEqual(deleted, []);
+  await release();
+});
+
 test('pin arriving during inventory cancels the pending remote removal', async t => {
   const started = Promise.withResolvers(),
     resume = Promise.withResolvers();

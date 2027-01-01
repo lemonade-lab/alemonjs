@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/teams",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "teams social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",
@@ -21,6 +21,7 @@
     "build": "lvy build"
   },
   "dependencies": {
+    "lru-cache": "^11.5.2",
     "@microsoft/teams.apps": "2.1.0"
   },
   "peerDependencies": {

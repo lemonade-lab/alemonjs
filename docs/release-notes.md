@@ -1,5 +1,19 @@
 # 开发版变更
 
+## alemonjs 2.2.8、@alemonjs/db 0.0.29 与 18 个平台适配器
+
+核心包优化会话缓存、限流桶过期扫描和本地媒体淘汰。数据库包优化同键更新队列，保留跨键并行和关闭时拒绝等待任务的行为。适配器修复空闲后过期消息被拦截、发送回调同步重入时重复投递的问题。各包独立声明所需依赖，原有接口和配置保持不变。
+
+以下适配器均使用 @alemonjs 作用域。
+
+| 版本 | 适配器 |
+| --- | --- |
+| 2.1.1 | instagram、messenger、teams、whatsapp |
+| 2.1.2 | dingtalk、feishu、google-chat、line |
+| 2.1.3 | heybox、icqq、irc、matrix、mattermost、slack、twitch、wechat-kf、wechat-official、zulip |
+
+按需升级已安装的包并重启机器人，无需迁移数据。回退时恢复升级前的依赖版本和锁文件，重新安装并重启。数据库使用本地 SQLite 和 Redis 实例验证，平台使用模拟传输验证，尚未接入真实平台账号。
+
 ## alemonjs 2.2.7 与 @alemonjs/onebot 2.1.27
 
 框架新增 observeSentMessages 发送观察接口，供插件按账号、目标会话和平台回执记录机器人发出的消息。useSocial 的 send 方法支持第三个参数传入 replyId。OneBot 群聊和私聊按 v11、v12 协议附加引用。原有两参数发送方式继续可用。

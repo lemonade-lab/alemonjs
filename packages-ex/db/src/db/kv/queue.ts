@@ -1,3 +1,4 @@
+import Queue from 'yocto-queue';
 import { KVStoreError, type Kind, type Backend } from './backend.js';
 export function serialQueue() {
   const tails = new Map<string, Promise<void>>();
@@ -21,17 +22,17 @@ export function serialQueue() {
 type Waiter = { resume: () => void; reject: (reason: Error) => void };
 class UpdateQueue {
   private closed = false;
-  private readonly keys = new Map<string, Waiter[]>();
+  private readonly keys = new Map<string, Queue<Waiter>>();
   readonly schedule = async <T>(key: string, task: () => Promise<T>) => {
     if (this.closed) throw new KVStoreError('CLOSED');
     const current = this.keys.get(key);
-    if (current) await new Promise<void>((resume, reject) => current.push({ resume, reject }));
-    else this.keys.set(key, []);
+    if (current) await new Promise<void>((resume, reject) => current.enqueue({ resume, reject }));
+    else this.keys.set(key, new Queue<Waiter>());
     if (this.closed) throw new KVStoreError('CLOSED');
     try {
       return await task();
     } finally {
-      const next = this.keys.get(key)?.shift();
+      const next = this.keys.get(key)?.dequeue();
       if (next) next.resume();
       else this.keys.delete(key);
     }

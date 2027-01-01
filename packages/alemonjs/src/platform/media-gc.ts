@@ -1493,7 +1493,13 @@ export class MediaGC<R extends Handle> {
         // Never retain unbounded cache entries for platforms without remote reclamation.
         for (const [k, e] of this.#entries) if (e.until <= now && !this.#held(e.resource.reference)) this.#entries.delete(k);
         if ((!this.options.remove || !this.#remoteEnabled()) && this.#entries.size >= (this.policy.maxItems ?? 256)) {
-          const oldest = [...this.#entries.values()].filter(e => !this.#held(e.resource.reference)).sort((a, b) => a.last - b.last)[0];
+          let oldest: Entry<R> | undefined;
+
+          for (const entry of this.#entries.values()) {
+            if ((!oldest || entry.last < oldest.last) && !this.#held(entry.resource.reference)) {
+              oldest = entry;
+            }
+          }
           if (!oldest) return;
           this.#entries.delete(oldest.key);
         }

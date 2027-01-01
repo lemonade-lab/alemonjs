@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/google-chat",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "google-chat social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",
@@ -21,6 +21,7 @@
     "build": "lvy build"
   },
   "dependencies": {
+    "lru-cache": "^11.5.2",
     "@googleapis/chat": "51.2.0",
     "google-auth-library": "11.2.0"
   },

@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/mattermost",
-  "version": "2.1.2",
+  "version": "2.1.3",
   "description": "mattermost social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",
@@ -21,6 +21,7 @@
     "build": "lvy build"
   },
   "dependencies": {
+    "lru-cache": "^11.5.2",
     "@mattermost/client": "11.9.0",
     "ws": "^8.18.1",
     "@mattermost/types": "11.9.0"

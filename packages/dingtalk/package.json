@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/dingtalk",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "dingtalk social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",
@@ -21,6 +21,7 @@
     "build": "lvy build"
   },
   "dependencies": {
+    "lru-cache": "^11.5.2",
     "dingtalk-stream": "2.1.6-beta.1"
   },
   "peerDependencies": {

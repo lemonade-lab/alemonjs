@@ -26,6 +26,8 @@ export const createRateLimiter = (options: RateLimitOptions, now = Date.now) => 
     }
   }
   const windows = new Map<string, number>();
+  // Refreshes may leave an earlier bound. Only rescan once it is reached.
+  let earliestExpiry = Infinity;
   const check = (event: ConversationEvent): RateLimitDecision => {
     const time = now();
     const tiers: { tier: 'sender' | 'group' | 'global'; key: string; rule: RateLimitTier }[] = [];
@@ -45,11 +47,16 @@ export const createRateLimiter = (options: RateLimitOptions, now = Date.now) => 
     // Expired keys can be reclaimed without evicting active counters.
     const missingKeys = tiers.filter(item => !buckets.has(item.key)).length;
 
-    if (buckets.size + missingKeys > maxBuckets) {
+    if (buckets.size + missingKeys > maxBuckets && time >= earliestExpiry) {
+      earliestExpiry = Infinity;
       for (const [key, entries] of buckets) {
-        if (!entries.length || entries.at(-1) + windows.get(key) <= time) {
+        const expiry = entries.length ? entries.at(-1) + windows.get(key) : -Infinity;
+
+        if (expiry <= time) {
           buckets.delete(key);
           windows.delete(key);
+        } else {
+          earliestExpiry = Math.min(earliestExpiry, expiry);
         }
       }
     }
@@ -77,6 +84,7 @@ export const createRateLimiter = (options: RateLimitOptions, now = Date.now) => 
       entries.push(time);
       buckets.set(key, entries);
       windows.set(key, rule.windowMs);
+      earliestExpiry = Math.min(earliestExpiry, time + rule.windowMs);
     }
 
     return { allowed: true };
@@ -87,6 +95,7 @@ export const createRateLimiter = (options: RateLimitOptions, now = Date.now) => 
     clear: () => {
       buckets.clear();
       windows.clear();
+      earliestExpiry = Infinity;
     }
   };
 };

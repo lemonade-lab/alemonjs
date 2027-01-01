@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache';
 import type { ActionTarget, ReceivedMessage, MessageMediaItem, MessageReceipt } from '../types/index.js';
 import { getCurrentEvent } from './runtime/hook-event-context.js';
 
@@ -88,9 +89,10 @@ export const conversationIdentity = (event: ConversationEvent) => {
 
 /** Bounded, idle-expiring process-local storage. Returned records are copies. */
 export class MemoryConversationStore implements ConversationStore {
-  #records = new Map<string, ConversationRecord>();
-  constructor(private readonly maxScopes = 100, private readonly now = Date.now) {
-    positive(maxScopes, 100, 'maxScopes');
+  #records: LRUCache<string, ConversationRecord>;
+  constructor(maxScopes = 100, private readonly now = Date.now) {
+    // Count records without preallocating the entire configured capacity.
+    this.#records = new LRUCache({ maxSize: positive(maxScopes, 100, 'maxScopes'), sizeCalculation: () => 1 });
   }
   get(scope: string) {
     const record = this.#records.get(scope);
@@ -100,16 +102,10 @@ export class MemoryConversationStore implements ConversationStore {
 
       return undefined;
     }
-    this.#records.delete(scope);
-    this.#records.set(scope, record);
 
     return structuredClone(record);
   }
   set(scope: string, value: ConversationRecord) {
-    this.#records.delete(scope);
-    while (this.#records.size >= this.maxScopes) {
-      this.#records.delete(this.#records.keys().next().value);
-    }
     this.#records.set(scope, structuredClone(value));
   }
   delete(scope: string) {

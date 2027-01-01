@@ -1,3 +1,4 @@
+import { LRUCache } from 'lru-cache';
 import { cbpPlatform, definePlatform, FormatEvent } from 'alemonjs/platform';
 import { createResult, createUserHashKey, getConfigValue, isMaster, ResultCode } from 'alemonjs/common';
 import { callNative, safeError, type Config, type Context, type Driver } from './utils.js';
@@ -32,7 +33,8 @@ export async function startTwitch(config: Config, cbp: ReturnType<typeof cbpPlat
   let status = 'connecting';
   let stopped = false;
   let bot = String(config.bot_id ?? '');
-  const seen = new Map<string, number>();
+  const sending = new Set<string>();
+  const seen = new LRUCache<string, boolean>({ max: 5000, ttl: 600_000, ttlResolution: 0, perf: Date });
   const context: Context = {
     platform,
     config,
@@ -58,7 +60,7 @@ export async function startTwitch(config: Config, cbp: ReturnType<typeof cbpPlat
       }
       const key = data.id ? `${data.bot ?? bot}:${data.name ?? 'message'}:${data.channel ?? ''}:${data.id}` : '';
 
-      if (key && seen.has(key)) {
+      if (key && (sending.has(key) || seen.has(key))) {
         return;
       }
       let name = data.name ?? (data.private ? 'private.message.create' : 'message.create');
@@ -110,12 +112,18 @@ export async function startTwitch(config: Config, cbp: ReturnType<typeof cbpPlat
         data.target ??
         (data.private ? { scope: 'c2c', targetId: data.open ?? data.user } : data.channel ? { scope: 'channel', targetId: data.channel } : undefined);
 
-      cbp.send({ ...builder.value, ...(target ? { Target: { ...target, BotId: data.bot ?? bot } } : {}) });
       if (key) {
-        seen.set(key, Date.now());
+        sending.add(key);
       }
-      while (seen.size > 5000 || (seen.size && Date.now() - seen.values().next().value! > 600_000)) {
-        seen.delete(seen.keys().next().value);
+      try {
+        cbp.send({ ...builder.value, ...(target ? { Target: { ...target, BotId: data.bot ?? bot } } : {}) });
+        if (key && !stopped) {
+          seen.set(key, true);
+        }
+      } finally {
+        if (key) {
+          sending.delete(key);
+        }
       }
     }
   };
@@ -198,6 +206,7 @@ export async function startTwitch(config: Config, cbp: ReturnType<typeof cbpPlat
     }
     signalHandlers.length = 0;
     stopped = true;
+    seen.clear();
     status = 'stopped';
     stopTask = Promise.resolve()
       .then(() => driver.stop?.())

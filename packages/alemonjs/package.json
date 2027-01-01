@@ -1,6 +1,6 @@
 {
   "name": "alemonjs",
-  "version": "2.2.7",
+  "version": "2.2.8",
   "description": "bot script",
   "author": "lemonade",
   "license": "MIT",
@@ -72,6 +72,7 @@
     }
   },
   "dependencies": {
+    "lru-cache": "^11.5.2",
     "@koa/cors": "^5.0.0",
     "@napi-rs/canvas": "0.1.80",
     "axios": "^1.14.0",

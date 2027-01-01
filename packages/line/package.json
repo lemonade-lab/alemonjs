@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/line",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "line social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",
@@ -21,6 +21,7 @@
     "build": "lvy build"
   },
   "dependencies": {
+    "lru-cache": "^11.5.2",
     "@line/bot-sdk": "11.3.0"
   },
   "peerDependencies": {

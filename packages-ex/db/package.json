@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/db",
-  "version": "0.0.28",
+  "version": "0.0.29",
   "description": "数据库连接",
   "author": "lemonade",
   "license": "MIT",
@@ -449,6 +449,7 @@
     }
   },
   "dependencies": {
+    "yocto-queue": "^1.2.2",
     "ioredis": "^5.4.1",
     "sequelize": "^6.33.0",
     "dayjs": "^1.11.13",
