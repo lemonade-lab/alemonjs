@@ -1,3 +1,4 @@
+import { createWebhookDeduplicator } from './dedup.js';
 import { createHash, timingSafeEqual } from 'crypto';
 import { createServer } from 'http';
 import { cbpPlatform, createResult, definePlatform, FormatEvent, logger, ResultCode } from 'alemonjs';
@@ -58,7 +59,7 @@ const main = () => {
   }
   const cbp = cbpPlatform(`ws://127.0.0.1:${process.env.port || 17117}`);
   const base = config.api_base_url || 'https://open.douyin.com';
-  const seen = new Map<string, number>();
+  const seen = createWebhookDeduplicator();
   let tokenCache: { value: string; expiresAt: number } | undefined;
   const getClientToken = async () => {
     if (tokenCache && tokenCache.expiresAt > Date.now() + 60_000) {
@@ -121,14 +122,14 @@ const main = () => {
     path: config.callback?.path ?? '/callbacks/douyinbot'
   };
   const onCallback = async (req: any, res: any) => {
-    const requestPath = new URL(req.url || '/', `http://${req.headers.host || 'localhost'}`).pathname;
-
-    if (req.method !== 'POST' || requestPath !== callback.path) {
-      res.writeHead(404).end();
-
-      return;
-    }
     try {
+      const requestPath = new URL(req.url || '/', 'http://localhost').pathname;
+
+      if (req.method !== 'POST' || requestPath !== callback.path) {
+        res.writeHead(404).end();
+
+        return;
+      }
       const raw = await readBody(req);
 
       if (!signatureIsValid(config.client_secret, raw, req.headers['x-douyin-signature'] as string | undefined)) {
@@ -150,26 +151,28 @@ const main = () => {
         return;
       }
       const msgId = String(req.headers['msg-id'] ?? event.log_id ?? '');
-      const duplicate = msgId && seen.has(msgId);
 
-      if (msgId) {
-        seen.set(msgId, Date.now());
-      }
-      for (const [id, at] of seen) {
-        if (at < Date.now() - 10 * 60_000) {
-          seen.delete(id);
+      if (!seen.check(msgId) && ['im_receive_msg', 'im_group_receive_msg'].includes(event.event)) {
+        try {
+          emitMessage(event);
+        } catch (error) {
+          seen.forget(msgId);
+          throw error;
         }
       }
       res.writeHead(200, { 'content-type': 'application/json' }).end('{}');
-      if (!duplicate && ['im_receive_msg', 'im_group_receive_msg'].includes(event.event)) {
-        emitMessage(event);
+    } catch (error) {
+      if (res.headersSent || res.destroyed) { return; }
+      if (error instanceof SyntaxError || error instanceof TypeError) {
+        res.writeHead(400).end('invalid request');
+      } else {
+        res.writeHead(503).end('delivery failed');
       }
-    } catch (_error) {
-      res.writeHead(400).end('invalid request');
     }
   };
   const server = createServer((req, res) => void onCallback(req, res));
 
+  server.once('close', seen.clear);
   server.on('error', error => {
     logger.error({ code: ResultCode.FailInternal, message: `[douyinbot] Webhook 服务启动失败: ${error.message}`, data: error });
   });

@@ -402,16 +402,14 @@ const main = () => {
     return url || null;
   };
 
-  const sendChannel = (targetId: string, val: DataEnums[]) =>
-    sendKook(
+  const sendChannel = (targetId: string, val: DataEnums[]) => sendKook(
       val,
       getKOOKConfig().hideUnsupported,
       uploadAndGetImageUrl,
       (type, content) => client.createMessage({ type, target_id: targetId, content }),
       'client.createMessage'
     );
-  const sendUser = (openId: string, val: DataEnums[]) =>
-    sendKook(
+  const sendUser = (openId: string, val: DataEnums[]) => sendKook(
       val,
       getKOOKConfig().hideUnsupported,
       uploadAndGetImageUrl,
@@ -614,10 +612,12 @@ const main = () => {
         consume([res]);
       } else if (data.action === 'member.voice.mute') {
         const { guildId, userId, enable } = data.payload.params;
-        if (!guildId || !userId || typeof enable !== 'boolean') return consume([createResult(ResultCode.FailParams, data.action, null)]);
+
+        if (!guildId || !userId || typeof enable !== 'boolean') { return consume([createResult(ResultCode.FailParams, data.action, null)]); }
         const res = await (enable ? client.guildMuteCreate(guildId, userId, 1) : client.guildMuteDelete(guildId, userId, 1))
           .then(r => createResult(r?.code ? ResultCode.Fail : ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'member.mute') {
         const duration = data.payload.params?.duration ?? 0;
@@ -656,7 +656,8 @@ const main = () => {
         const page = Number(data.payload.params?.after || 1);
         const result = await client.guildList({ page, page_size: 50 });
         const r = result?.data ?? result;
-        if (!Array.isArray(r.items)) throw Error('Expected guilds');
+
+        if (!Array.isArray(r.items)) { throw Error('Expected guilds'); }
         consume([
           createResult(ResultCode.Ok, data.action, {
             items: r.items.map((x: any) => ({ id: x.id, name: x.name })),
@@ -865,6 +866,8 @@ const main = () => {
   };
 
   cbp.onapis((data, consume) => void onapis(data, consume));
+
+  return { stop: () => client.stop() };
 };
 
 export default definePlatform({ main });

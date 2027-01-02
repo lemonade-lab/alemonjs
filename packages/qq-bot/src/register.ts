@@ -1,3 +1,4 @@
+import pMemoize from 'p-memoize';
 import { nativeKeyboard } from './keyboard-capabilities.js';
 import { qqFailure } from './sdk/instance';
 import * as framework from 'alemonjs';
@@ -94,9 +95,9 @@ export const register = (
     const normalized = normalizeFrameworkEvent(event, acknowledged);
 
     if (
-      config.textSanitizer &&
-      (normalized.name === 'message.create' || normalized.name === 'private.message.create') &&
-      typeof normalized.value?.content === 'string'
+      config.textSanitizer
+      && (normalized.name === 'message.create' || normalized.name === 'private.message.create')
+      && typeof normalized.value?.content === 'string'
     ) {
       normalized.RawMessageText = normalized.value.content;
       normalized.MessageText = sanitizeQQText(normalized.value.content, botId, config.textSanitizer);
@@ -207,8 +208,7 @@ export const register = (
       return { fileId: String(params.fileId), reused: true };
     }
 
-    let data = params.data as string | undefined;
-    let buffer: Buffer | undefined;
+    const data = params.data as string | undefined;
     let filePath: string | undefined;
     let fileSize: number | undefined;
     let hashes: Awaited<ReturnType<typeof client.getMediaFileHashes>> | undefined;
@@ -229,53 +229,46 @@ export const register = (
       hashes = await client.getMediaFileHashes(filePath);
       hashSource = hashes.sha256;
       name ||= basename(filePath);
-      // QQ's direct endpoint still needs base64 for small local files. Large
-      // files remain on disk and the chunked uploader streams each part.
-      if (fileSize < 5 * 1024 * 1024) {
-        buffer = await readFile(filePath);
-        data = `base64://${buffer.toString('base64')}`;
-      }
     } else if (data) {
       hashSource = data;
-      const value = data.replace(/^base64:\/\//, '');
+    }
+    const source = filePath ? 'file' : data ? 'data' : 'url';
+    const digest = createHash('sha256').update(hashSource).digest('hex');
+    const key = JSON.stringify([botId, target.scope, target.targetId, params.type, source, name ?? '', digest]);
+    const cached = mediaCache.get(key);
 
-      buffer = Buffer.from(value, 'base64');
+    if (!params.send && cached?.expiresAt && cached.expiresAt > Date.now()) {
+      return { ...cached, reused: true };
+    }
+
+    return { fileId: undefined, key, url: params.url, data, filePath, fileSize, hashes, name, reused: false };
+  };
+
+  const transfer = async (
+    target: { scope: 'group' | 'c2c'; targetId: string },
+    params: { type: string; send?: boolean },
+    prepared: Awaited<ReturnType<typeof prepareMedia>>
+  ) => {
+    // Decode once per transfer, not once per waiting caller. Large files stay on disk.
+    let data = prepared.data;
+    let buffer: Buffer | undefined;
+
+    if (prepared.filePath && prepared.fileSize < 5 * 1024 * 1024) {
+      const contents = await readFile(prepared.filePath);
+
+      if (contents.length !== prepared.fileSize || createHash('sha256').update(contents).digest('hex') !== prepared.hashes?.sha256) {
+        throw new Error('QQ media file changed during upload');
+      }
+      data = `base64://${contents.toString('base64')}`;
+    } else if (data) {
+      buffer = Buffer.from(data.replace(/^base64:\/\//, ''), 'base64');
       if (buffer.length > MAX_MEDIA_SIZE) {
         throw new Error('QQ media files must not exceed 200 MiB');
       }
     }
-    const key = JSON.stringify([botId, target.scope, target.targetId, params.type, name ?? '', createHash('sha256').update(hashSource).digest('hex')]);
-    const cached = mediaCache.get(key);
-
-    if (!params.send && cached && cached.expiresAt && cached.expiresAt > Date.now()) {
-      return { ...cached, reused: true };
-    }
-
-    return { fileId: undefined, key, url: params.url, data, buffer, filePath, fileSize, hashes, name, reused: false };
-  };
-
-  const uploadMedia = async (target: ActionTarget, params: any) => {
-    if (!validateTargetBot(target)) {
-      throw new Error(`BotId ${target.BotId} is not active`);
-    }
-    if (target.scope !== 'group' && target.scope !== 'c2c') {
-      throw new Error('QQ media upload only supports group and c2c targets');
-    }
-    const prepared = await prepareMedia(target, params);
-
-    if (prepared.fileId) {
-      if (params.send) {
-        const sent =
-          target.scope === 'group'
-            ? await client.groupOpenMessages(target.targetId, { msg_type: 7, media: { file_info: prepared.fileId } })
-            : await client.usersOpenMessages(target.targetId, { msg_type: 7, media: { file_info: prepared.fileId } });
-        return { ...prepared, messageId: sent.id };
-      }
-      return prepared;
-    }
     const fileType = mediaType(params.type);
-    const value =
-      prepared.filePath && prepared.fileSize && prepared.fileSize >= 5 * 1024 * 1024
+    const value
+      = prepared.filePath && prepared.fileSize && prepared.fileSize >= 5 * 1024 * 1024
         ? await client.postChunkedRichMedia({
             scope: target.scope,
             targetId: target.targetId,
@@ -285,29 +278,31 @@ export const register = (
             hashes: prepared.hashes,
             name: prepared.name
           })
-        : prepared.buffer && prepared.buffer.length >= 5 * 1024 * 1024
-        ? await client.postChunkedRichMedia({ scope: target.scope, targetId: target.targetId, fileType, data: prepared.buffer, name: prepared.name })
+        : buffer && buffer.length >= 5 * 1024 * 1024
+        ? await client.postChunkedRichMedia({ scope: target.scope, targetId: target.targetId, fileType, data: buffer, name: prepared.name })
         : target.scope === 'group'
         ? await client.postRichMediaByGroup(target.targetId, {
             file_type: fileType,
             url: prepared.url,
-            file_data: prepared.data,
+            file_data: data,
             file_name: prepared.name,
             srv_send_msg: params.send ?? false
           })
         : await client.postRichMediaByUser(target.targetId, {
             file_type: fileType,
             url: prepared.url,
-            file_data: prepared.data,
+            file_data: data,
             file_name: prepared.name,
             srv_send_msg: params.send ?? false
           });
     let messageId = 'id' in value ? value.id : undefined;
-    if (params.send && !messageId && ((prepared.fileSize ?? 0) >= 5 * 1024 * 1024 || (prepared.buffer?.length ?? 0) >= 5 * 1024 * 1024)) {
-      const sent =
-        target.scope === 'group'
+
+    if (params.send && !messageId && ((prepared.fileSize ?? 0) >= 5 * 1024 * 1024 || (buffer?.length ?? 0) >= 5 * 1024 * 1024)) {
+      const sent
+        = target.scope === 'group'
           ? await client.groupOpenMessages(target.targetId, { msg_type: 7, media: { file_info: value.file_info } })
           : await client.usersOpenMessages(target.targetId, { msg_type: 7, media: { file_info: value.file_info } });
+
       messageId = sent.id;
     }
     const expiresAt = value.ttl ? Date.now() + value.ttl * 1000 : undefined;
@@ -325,6 +320,39 @@ export const register = (
       expiresAt,
       reused: false
     };
+  };
+
+  // Only coalesce overlapping uploads on this client. Completed receipts keep their platform TTL.
+  const sharedUpload = pMemoize(transfer, { cache: false, cacheKey: ([, , prepared]) => prepared.key });
+
+  const uploadMedia = async (target: ActionTarget, input: any) => {
+    if (!validateTargetBot(target)) {
+      throw new Error(`BotId ${target.BotId} is not active`);
+    }
+    if (target.scope !== 'group' && target.scope !== 'c2c') {
+      throw new Error('QQ media upload only supports group and c2c targets');
+    }
+    const destination = { scope: target.scope, targetId: target.targetId } as const;
+    const params = { ...input };
+    const prepared = await prepareMedia(destination, params);
+
+    if (prepared.fileId) {
+      if (params.send) {
+        const sent
+          = destination.scope === 'group'
+            ? await client.groupOpenMessages(destination.targetId, { msg_type: 7, media: { file_info: prepared.fileId } })
+            : await client.usersOpenMessages(destination.targetId, { msg_type: 7, media: { file_info: prepared.fileId } });
+
+        return { ...prepared, messageId: sent.id };
+      }
+
+      return prepared;
+    }
+    if (params.send) {
+      return transfer(destination, params, prepared);
+    }
+
+    return { ...(await sharedUpload(destination, params, prepared)) };
   };
 
   const createUserMeta = (UserId: string, extra: Partial<User> = {}): User => {
@@ -645,6 +673,7 @@ export const register = (
 
   client.on('INTERACTION_CREATE', async event => {
     let acknowledged = false;
+
     // 只有按钮和快捷菜单需要 ACK。其他互动仍完整转发给开发者。
     if ((options?.autoInteractionAck ?? config.autoInteractionAck ?? true) && (event.type === 11 || event.type === 12)) {
       try {
@@ -1055,12 +1084,12 @@ export const register = (
     'AUDIO_OR_LIVE_CHANNEL_MEMBER_ENTER',
     'AUDIO_OR_LIVE_CHANNEL_MEMBER_EXIT'
   ] as const) {
-    client.on(tag, event =>
+    client.on(tag, event => {
       // Forum payloads already expose author_id. Audio/live membership events
       // expose user_id instead, so only use it as a fallback. Do not clone the
       // event: application code must receive the exact QQ raw payload in value.
-      emitGuildNotice(tag, event, ('author_id' in event ? event.author_id : undefined) ?? ('user_id' in event ? event.user_id : undefined))
-    );
+      emitGuildNotice(tag, event, ('author_id' in event ? event.author_id : undefined) ?? ('user_id' in event ? event.user_id : undefined));
+    });
   }
 
   // C2C消息推送开启
@@ -1125,16 +1154,16 @@ export const register = (
             return [createResult(ResultCode.FailParams, `BotId ${target.BotId} is not active`, null)];
           }
           if (target.scope === 'group') {
-            return GROUP_AT_MESSAGE_CREATE(client, { ChannelId: target.targetId, MessageId: replyId }, val);
+            return await GROUP_AT_MESSAGE_CREATE(client, { ChannelId: target.targetId, MessageId: replyId }, val);
           }
           if (target.scope === 'c2c') {
-            return C2C_MESSAGE_CREATE(client, { UserId: target.targetId, MessageId: replyId }, val);
+            return await C2C_MESSAGE_CREATE(client, { UserId: target.targetId, MessageId: replyId }, val);
           }
           if (target.scope === 'channel') {
-            return AT_MESSAGE_CREATE(client, { ChannelId: target.targetId, MessageId: replyId }, val);
+            return await AT_MESSAGE_CREATE(client, { ChannelId: target.targetId, MessageId: replyId }, val);
           }
           if (target.scope === 'direct') {
-            return DIRECT_MESSAGE_CREATE(client, { UserId: target.targetId, MessageId: replyId }, val);
+            return await DIRECT_MESSAGE_CREATE(client, { UserId: target.targetId, MessageId: replyId }, val);
           }
 
           return [createResult(ResultCode.FailParams, `Unsupported target scope: ${target.scope}`, null)];
@@ -1295,17 +1324,20 @@ export const register = (
   const materials = new QQImageMaterials(client, botId, options?.mediaDirectory, { ...config.mediaGC, ...config.bots?.[botId]?.mediaGC });
   const assertResource = (resource: MediaResource, usage: string, target?: ActionTarget) => {
     if (
-      resource.kind !== 'media-resource' ||
-      resource.type !== 'image' ||
-      resource.owner?.platform !== platform ||
-      resource.owner.botId !== botId ||
-      resource.usage !== usage ||
-      !resource.id ||
-      !resource.reference
+      resource.kind !== 'media-resource'
+      || resource.type !== 'image'
+      || resource.owner?.platform !== platform
+      || resource.owner.botId !== botId
+      || resource.usage !== usage
+      || !resource.id
+      || !resource.reference
     ) {
       throw new Error('Image resource does not belong to this bot or usage');
     }
-    if (resource.target && (!target || resource.target.scope !== target.scope || resource.target.targetId !== target.targetId)) {
+    if (!resource.target) { return; }
+    const matches = target ? resource.target.scope === target.scope && resource.target.targetId === target.targetId : false;
+
+    if (!matches) {
       throw new Error('Image resource belongs to another conversation');
     }
   };
@@ -1314,8 +1346,10 @@ export const register = (
     // 未显式传 ChannelId/UserId/GuildId 时自动从事件推断，减少参数提交
     const event = data.payload.event ?? {};
     const requestedBot = data.payload.params?.target?.BotId ?? data.payload.target?.BotId ?? data.payload.BotId ?? event.BotId;
+
     if (requestedBot && requestedBot !== botId) {
       consume([createResult(ResultCode.FailParams, 'BotId does not match this adapter', null)]);
+
       return;
     }
     // 群 openid 取值：事件转发时 group_openid 落在 ChannelId
@@ -1330,15 +1364,17 @@ export const register = (
     let release: ((sent?: boolean) => Promise<void>) | undefined;
     let sent = false;
     let finish: (() => void) | undefined;
+
     try {
       if (data.action.startsWith('message.send')) {
         const format = data.payload.params?.format;
         const content = data.payload.params?.content?.markdown?.content;
-        if (Array.isArray(format)) release = await materials.hold(format);
-        else if (typeof content === 'string') release = await materials.hold([{ type: 'MarkdownOriginal', value: content }]);
+
+        if (Array.isArray(format)) { release = await materials.hold(format); } else if (typeof content === 'string') { release = await materials.hold([{ type: 'MarkdownOriginal', value: content }]); }
       }
       if (release) {
         const done = consume;
+
         consume = results => {
           sent = Array.isArray(results) && results.some(result => result.code === ResultCode.Ok);
           finish = () => done(results);
@@ -1346,9 +1382,10 @@ export const register = (
       }
       if (data.action === 'media.send.user' || data.action === 'media.send.channel') {
         const scope = data.payload.target?.scope;
+
         if (
-          (data.action === 'media.send.user' && (!scope || scope === 'group' || scope === 'c2c')) ||
-          (data.action === 'media.send.channel' && scope === 'group')
+          (data.action === 'media.send.user' && (!scope || scope === 'group' || scope === 'c2c'))
+          || (data.action === 'media.send.channel' && scope === 'group')
         ) {
           await onactions(
             {
@@ -1364,6 +1401,7 @@ export const register = (
             },
             consume
           );
+
           return;
         }
       }
@@ -1376,15 +1414,17 @@ export const register = (
 
         const scopeId = typeof params.scopeId === 'string' && /^[a-f0-9-]{36}$/.test(params.scopeId) ? params.scopeId : undefined;
         let mediaScope: string | undefined;
+
         if (data.action === 'media.resource.releaseScope' || data.action === 'media.resource.renewScope') {
-          if (!scopeId) throw new Error('Invalid media scope');
+          if (!scopeId) { throw new Error('Invalid media scope'); }
           result = data.action === 'media.resource.releaseScope' ? await materials.gc?.releaseScope?.(scopeId) : await materials.gc?.renewScope?.(scopeId);
         } else if (data.action === 'media.resource.stats') {
-          if (!materials.gc?.stats || params.usage !== 'markdown') throw new Error('Media GC statistics unavailable');
+          if (!materials.gc?.stats || params.usage !== 'markdown') { throw new Error('Media GC statistics unavailable'); }
           result = materials.gc.stats();
         } else if (data.action === 'media.resource.capabilities') {
           const open = !target || ['group', 'c2c'].includes(target.scope);
           const file = { buttonGroup: false, markdown: false };
+
           result = {
             ...(open && {
               combinations: {
@@ -1416,25 +1456,27 @@ export const register = (
             }
           };
         } else if (data.action === 'media.resource.list') {
-          if (params.usage !== 'markdown') throw new Error('QQ resource listing is only available for Markdown images');
+          if (params.usage !== 'markdown') { throw new Error('QQ resource listing is only available for Markdown images'); }
           result = await materials.list(params.cursor);
         } else if (data.action === 'media.resource.delete') {
           assertResource(params.resource, 'markdown');
           result = await materials.delete(params.resource);
         } else if (data.action === 'media.resource.upload' || data.action === 'media.resource.resolve') {
-          if (!['message', 'markdown'].includes(params.usage)) throw new Error('Invalid image resource usage');
+          if (!['message', 'markdown'].includes(params.usage)) { throw new Error('Invalid image resource usage'); }
           if (data.action === 'media.resource.resolve' && params.usage === 'markdown' && markdownToText) {
             throw new MaterialError('MEDIA_USAGE_UNSUPPORTED', 'Markdown images cannot be embedded when markdownToText is enabled');
           }
           const image = params.image;
+
           if (image?.kind === 'media-resource') {
             assertResource(image, params.usage, target);
-            if (params.usage === 'markdown') await materials.gc?.touch(image.reference, false, image.id);
+            if (params.usage === 'markdown') { await materials.gc?.touch(image.reference, false, image.id); }
             result = image;
           } else {
-            if (image && (image.kind !== 'media-source' || image.type !== 'image')) throw new Error('Expected an image source');
-            if (!image && params.type !== 'image') throw new Error('Expected image upload type');
+            if (image && (image.kind !== 'media-source' || image.type !== 'image')) { throw new Error('Expected an image source'); }
+            if (!image && params.type !== 'image') { throw new Error('Expected image upload type'); }
             const source = image ? image.source : params.source;
+
             if (params.usage === 'markdown') {
               result = await materials.upload(
                 source,
@@ -1446,8 +1488,9 @@ export const register = (
                 typeof params.eventScopeId === 'string' ? params.eventScopeId : undefined
               );
             } else {
-              if (!target) throw new Error('A target is required for message image resources');
+              if (!target) { throw new Error('A target is required for message image resources'); }
               const uploaded = await uploadMedia(target, { ...source, type: 'image', send: false });
+
               result = {
                 kind: 'media-resource',
                 type: 'image',
@@ -1463,6 +1506,7 @@ export const register = (
           }
           if (params.usage === 'markdown' && materials.gc) {
             const ref = (result as MediaResource).reference;
+
             if (scopeId && materials.gc.retainScope) {
               await materials.gc.retainScope(scopeId, ref);
               mediaScope = scopeId;
@@ -1478,6 +1522,7 @@ export const register = (
           throw new Error('Unsupported media resource operation');
         }
         consume([{ ...createResult(ResultCode.Ok, data.action, result), ...(mediaScope && { mediaScope }), ...(reused ? { reused: true } : {}) }]);
+
         return;
       }
       if (data.action === 'message.send' && data.payload.params?.format) {
@@ -1485,27 +1530,31 @@ export const register = (
         const validate = (items: any[]) => {
           for (const item of items) {
             if (item.media) {
-              if (item.type !== 'Image') throw new Error('Structured media must be prepared through useMessage before sending');
+              if (item.type !== 'Image') { throw new Error('Structured media must be prepared through useMessage before sending'); }
               assertResource(item.media, 'message', target);
             }
-            if ((item.type === 'Markdown' || item.type === 'MD.blockquote') && Array.isArray(item.value)) validate(item.value);
+            if ((item.type === 'Markdown' || item.type === 'MD.blockquote') && Array.isArray(item.value)) { validate(item.value); }
           }
         };
+
         validate(data.payload.params.format);
       }
       const handled = await handleFrameworkAction(client, data, botId);
+
       if (handled) {
         if (
-          data.action === 'message.send' &&
-          Array.isArray(data.payload.params?.format) &&
-          handled.some(result => {
+          data.action === 'message.send'
+          && Array.isArray(data.payload.params?.format)
+          && handled.some(result => {
             const media = 'media' in result && (result.media as { reason?: string; rejectedBeforeDelivery?: boolean });
+
             return media && media.rejectedBeforeDelivery && ['MEDIA_EXPIRED', 'MEDIA_TRANSFER_FAILED'].includes(media.reason);
           })
         ) {
           await materials.forgetExpired(data.payload.params.format);
         }
         consume(handled);
+
         return;
       }
       // 新增action，用于获取机器人本身的信息
@@ -1533,8 +1582,10 @@ export const register = (
         // 消息发送
         const event = data.payload.event;
         const paramFormat = data.payload.params.format;
-        const options =
-          data.payload.params?.forceVerifyImageResource !== undefined ? { forceVerifyImageResource: data.payload.params.forceVerifyImageResource } : undefined;
+        const options
+          = data.payload.params?.forceVerifyImageResource !== undefined
+            ? { forceVerifyImageResource: data.payload.params.forceVerifyImageResource }
+            : undefined;
         // 消费
         const res = await api.use.send(event, paramFormat, options);
 
@@ -1583,8 +1634,8 @@ export const register = (
           return;
         }
         const scope = target?.scope ?? params.scope ?? params.messageType;
-        const request =
-          scope === 'group'
+        const request
+          = scope === 'group'
             ? client.grouMessageDelte(String(target?.targetId ?? params.groupId ?? data.payload.GroupId ?? data.payload.ChannelId), messageId)
             : scope === 'user' || scope === 'c2c'
             ? client.userMessageDelete(String(target?.targetId ?? params.userId ?? data.payload.UserId), messageId)
@@ -1629,42 +1680,49 @@ export const register = (
           .channelsSchedules(getChannelId(), data.payload.params)
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'schedule.get') {
         const res = await client
           .channelsSchedulesSchedule(getChannelId(), data.payload.ScheduleId)
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'schedule.create') {
         const res = await client
           .channelsSchedulesPost(getChannelId(), { schedule: data.payload.params.schedule })
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'schedule.update') {
         const res = await client
           .channelsSchedulesSchedulePatch(getChannelId(), data.payload.ScheduleId, { schedule: data.payload.params.schedule })
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'schedule.delete') {
         const res = await client
           .channelsSchedulesScheduleDelete(getChannelId(), data.payload.ScheduleId)
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'forum.list') {
         const res = await client
           .channelsThreads(getChannelId())
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'forum.get') {
         const res = await client
           .channelsThreadsThread(getChannelId(), data.payload.ThreadId)
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'forum.create') {
         const params = data.payload.params;
@@ -1672,12 +1730,14 @@ export const register = (
           .channelsThreadsPut(getChannelId(), { title: params.title, content: params.content, format: params.format })
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'forum.delete') {
         const res = await client
           .channelsThreadsDelete(getChannelId(), data.payload.ThreadId)
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'audio.control') {
         const params = data.payload.params;
@@ -1685,24 +1745,28 @@ export const register = (
           .channelsAudioPost(getChannelId(), { status: params.status, audio_url: params.audioUrl, text: params.text })
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'audio.join') {
         const res = await client
           .channelsMicPut(getChannelId())
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'audio.leave') {
         const res = await client
           .channelsMicDelete(getChannelId())
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'audio.online') {
         const res = await client
           .channelsChannelOnlineNums(getChannelId())
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'reaction.add') {
         // ─── 表情回应 ───
@@ -1770,9 +1834,9 @@ export const register = (
         const guildId = getGuildId();
         const userId = getUserId();
         const duration = data.payload.params?.duration ?? 0;
-        const mute_seconds = String(duration > 0 ? duration : 604800);
+        const muteSeconds = String(duration > 0 ? duration : 604800);
         const res = await client
-          .guildsMemberMute(guildId, userId, { mute_seconds })
+          .guildsMemberMute(guildId, userId, { mute_seconds: muteSeconds })
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -1789,9 +1853,9 @@ export const register = (
         const guildId = getGuildId();
         const userId = getUserId();
         const duration = data.payload.params?.duration ?? 0;
-        const mute_seconds = String(duration);
+        const muteSeconds = String(duration);
         const res = await client
-          .guildsMemberMute(guildId, userId, { mute_seconds })
+          .guildsMemberMute(guildId, userId, { mute_seconds: muteSeconds })
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -1806,14 +1870,15 @@ export const register = (
         consume([res]);
       } else if (data.action === 'social.directory') {
         const { kind, after = '' } = data.payload.params ?? {};
+
         if (
-          kind !== 'groups' ||
-          typeof after !== 'string' ||
-          after.length > 256 ||
-          data.payload.target ||
-          !requestedBot ||
-          event.Platform !== 'qq-bot' ||
-          event.BotId !== botId
+          kind !== 'groups'
+          || typeof after !== 'string'
+          || after.length > 256
+          || data.payload.target
+          || !requestedBot
+          || event.Platform !== 'qq-bot'
+          || event.BotId !== botId
         ) {
           return consume([createResult(ResultCode.FailParams, 'Invalid QQ guild directory scope', null)]);
         }
@@ -1821,15 +1886,18 @@ export const register = (
         const result = await client
           .usersMeGuilds({ before: '', after, limit })
           .then(rows => {
-            if (!Array.isArray(rows)) throw Error('Invalid QQ guild directory');
+            if (!Array.isArray(rows)) { throw Error('Invalid QQ guild directory'); }
             const items = rows.map(row => {
-              if (!row || (typeof row.id !== 'string' && !Number.isSafeInteger(row.id)) || !String(row.id).trim()) throw Error('Invalid QQ guild id');
+              if (!row || (typeof row.id !== 'string' && !Number.isSafeInteger(row.id)) || !String(row.id).trim()) { throw Error('Invalid QQ guild id'); }
+
               return { id: String(row.id), name: String(row.name || row.id), note: String(row.member_count ?? '') };
             });
             const next = items.length === limit ? items[items.length - 1].id : undefined;
+
             return createResult(ResultCode.Ok, data.action, { items, next, partial: true });
           })
           .catch(err => createResult(ResultCode.Fail, data.action, qqFailure(err)));
+
         consume([result]);
       } else if (data.action === 'guild.list') {
         const res = await client
@@ -1842,9 +1910,9 @@ export const register = (
         // ─── 全员禁言 ───
         const guildId = getGuildId();
         const duration = data.payload.params?.duration ?? 0;
-        const mute_seconds = String(duration);
+        const muteSeconds = String(duration);
         const res = await client
-          .guildsMuteAll(guildId, { mute_seconds })
+          .guildsMuteAll(guildId, { mute_seconds: muteSeconds })
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
 
@@ -2136,7 +2204,9 @@ export const register = (
             },
             botId
           );
+
           consume(results ?? [createResult(ResultCode.FailParams, 'Unsupported media target', null)]);
+
           return;
         }
         const upload = await uploadMedia(target, { ...params, send: false })
@@ -2241,6 +2311,7 @@ export const register = (
           .channelsRolePermissions(getChannelId(), data.payload.RoleId)
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'permission.role.set') {
         const params = data.payload.params ?? {};
@@ -2248,6 +2319,7 @@ export const register = (
           .channelsRolePermissionsPut(getChannelId(), data.payload.RoleId, params.allow ?? '0', params.deny ?? '0')
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'reaction.list') {
         // ─── 表情回应列表 ───
@@ -2282,12 +2354,14 @@ export const register = (
           .guildsMessageSetting(getGuildId())
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'channel.api-permission.list') {
         const res = await client
           .guildApiPermission(getGuildId())
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'channel.api-permission.request') {
         const params = data.payload.params;
@@ -2299,24 +2373,28 @@ export const register = (
           })
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'channel.direct-session.open') {
         const res = await client
           .usersMeDms(data.payload.UserId, getGuildId())
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'channel.legacy-announcement.set') {
         const res = await client
           .channelsAnnounces(getChannelId(), data.payload.MessageId)
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else if (data.action === 'channel.legacy-announcement.remove') {
         const res = await client
           .channelsAnnouncesDelete(getChannelId(), data.payload.MessageId)
           .then(r => createResult(ResultCode.Ok, data.action, r))
           .catch(err => createResult(ResultCode.Fail, data.action, err));
+
         consume([res]);
       } else {
         consume([createResult(ResultCode.Fail, '未知请求，请尝试升级版本', null)]);
@@ -2324,6 +2402,7 @@ export const register = (
     } catch (error) {
       const reason = materialReason(error);
       const result = createResult(ResultCode.Fail, '请求失败', qqFailure(error));
+
       consume([
         reason && (data.action.startsWith('media.resource.') || data.action.startsWith('message.send'))
           ? { ...result, media: { stage: 'prepare', reason, resources: [] } }

@@ -101,7 +101,7 @@ const main = () => {
     const [isMaster, UserKey] = getMaster(UserId);
     const UserAvatar = createUserAvatar(UserId, event.author.avatar);
 
-    if (event.type !== 0 && event.type !== 19) return;
+    if (event.type !== 0 && event.type !== 19) { return; }
     if (event.guild_id) {
       cbp.send(
         FormatEvent.create('message.create')
@@ -559,7 +559,8 @@ const main = () => {
         consume([res]);
       } else if (data.action === 'social.directory') {
         const r = await client.usersMeGuilds({ limit: 100, after: data.payload.params?.after, with_counts: false });
-        if (!Array.isArray(r)) throw Error('Expected guilds');
+
+        if (!Array.isArray(r)) { throw Error('Expected guilds'); }
         consume([
           createResult(ResultCode.Ok, data.action, { items: r.map(x => ({ id: x.id, name: x.name })), next: r.length === 100 ? r.at(-1)?.id : undefined })
         ]);
@@ -771,6 +772,8 @@ const main = () => {
   };
 
   cbp.onapis((data, consume) => void onapis(data, consume));
+
+  return { stop: () => client.stop() };
 };
 
 export default definePlatform({ main });

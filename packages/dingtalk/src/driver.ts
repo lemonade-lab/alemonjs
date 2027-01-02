@@ -1,3 +1,6 @@
+import { logger } from 'alemonjs';
+import { LRUCache } from 'lru-cache';
+import pMemoize from 'p-memoize';
 import * as ding from 'dingtalk-stream';
 import { RestClient, isContextTarget, required, sendActions, text, type Context } from './utils.js';
 import { createRobotApi, type RobotApi } from './api.js';
@@ -12,66 +15,87 @@ export function createDriver(ctx: Context, SDK: any = ding) {
   const c = ctx.config;
 
   required(c, 'client_id', 'client_secret', 'robot_code');
-  const stream = new SDK.DWClient({ clientId: c.client_id, clientSecret: c.client_secret, autoReconnect: true });
+  const createStream = () => new SDK.DWClient({ clientId: c.client_id, clientSecret: c.client_secret, autoReconnect: true });
+  let stream = createStream();
   const api = new RestClient('https://api.dingtalk.com/v1.0/');
-  let token = '';
-  let expiry = 0;
-  const request = async (path: string, body?: unknown, method = 'POST') => {
-    if (Date.now() >= expiry) {
-      const r = await api.request('oauth2/accessToken', 'POST', { appKey: c.client_id, appSecret: c.client_secret });
+  // Share only the in-flight credential request, never business calls or failures.
+  let credential: { token: string; expires: number } | undefined;
+  const refresh = pMemoize(async () => {
+    const r = await api.request('oauth2/accessToken', 'POST', { appKey: c.client_id, appSecret: c.client_secret });
 
-      token = r.accessToken;
-      expiry = Date.now() + (r.expireIn - 60) * 1000;
-      if (!token) {
-        throw new Error('DingTalk access token missing');
-      }
+    if (!r.accessToken) {
+      throw new Error('DingTalk access token missing');
     }
+    credential = { token: r.accessToken, expires: Date.now() + (Number(r.expireIn) - 60) * 1000 };
+
+    return credential.token;
+  }, { cache: false });
+  const request = async (path: string, body?: unknown, method = 'POST') => {
+    const token = credential && credential.expires > Date.now() ? credential.token : await refresh();
 
     return new RestClient(api.base, { 'x-acs-dingtalk-access-token': token }).request(path, method, body);
   };
   // Session webhooks are bearer credentials. Do not place them in exported event.value.
-  const sessions = new Map<string, { url: string; expires: number }>();
+  let stopped = false;
+  const sessions = new LRUCache<string, { url: string; expires: number }>({ max: 2000, ttlAutopurge: true });
 
-  stream.registerCallbackListener(SDK.TOPIC_ROBOT, (frame: any) => {
-    const e = JSON.parse(frame.data);
+  const bind = (owner: ding.DWClient) => {
+    // The SDK dispatches synchronously. Only acknowledge frames after successful delivery.
+    const listen = (topic: string, deliver: (event: any, messageId: string) => void) => {
+      owner.registerCallbackListener(topic, (frame: any) => {
+        if (owner !== stream || stopped || ctx.active?.() === false || !frame?.headers?.messageId) { return; }
+        try {
+          deliver(JSON.parse(frame.data), frame.headers.messageId);
+        } catch {
+          // Neither frame contents nor parse errors are safe to log (session credentials).
+          logger.error('[DingTalk] 回调处理失败');
+        }
+      });
+    };
 
-    sessions.set(e.msgId, { url: e.sessionWebhook, expires: e.sessionWebhookExpiredTime });
-    while (sessions.size > 2000) {
-      sessions.delete(sessions.keys().next().value);
-    }
-    const { sessionWebhook: _sessionWebhook, ...safe } = e;
-    const richText = e.msgtype === 'richText' ? e.content?.richText ?? [] : [];
-    const images = e.msgtype === 'picture' ? [e.content] : richText.filter((item: any) => item.downloadCode);
+    listen(SDK.TOPIC_ROBOT, (e, messageId) => {
+      const expires = Number(e.sessionWebhookExpiredTime);
+      const ttl = expires - Date.now();
 
-    ctx.emit({
-      user: e.senderStaffId ?? e.senderId,
-      username: e.senderNick,
-      id: e.msgId,
-      channel: e.conversationId,
-      private: e.conversationType === '1',
-      text: e.text?.content ?? richText.map((item: any) => item.text ?? '').join(''),
-      media: images.filter((item: any) => item?.downloadCode).map((item: any) => ({ Type: 'image', FileId: item.downloadCode })),
-      bot: e.chatbotUserId,
-      atMe: Boolean(e.isInAtList),
-      raw: safe
+      if (e.msgId && e.sessionWebhook && Number.isSafeInteger(ttl) && ttl > 0) {
+        sessions.set(e.msgId, { url: e.sessionWebhook, expires }, { ttl });
+      } else if (e.msgId) {
+        sessions.delete(e.msgId);
+      }
+      const { sessionWebhook: _sessionWebhook, ...safe } = e;
+      const richText = e.msgtype === 'richText' ? e.content?.richText ?? [] : [];
+      const images = e.msgtype === 'picture' ? [e.content] : richText.filter((item: any) => item.downloadCode);
+
+      ctx.emit({
+        user: e.senderStaffId ?? e.senderId,
+        username: e.senderNick,
+        id: e.msgId,
+        channel: e.conversationId,
+        private: e.conversationType === '1',
+        text: e.text?.content ?? richText.map((item: any) => item.text ?? '').join(''),
+        media: images.filter((item: any) => item?.downloadCode).map((item: any) => ({ Type: 'image', FileId: item.downloadCode })),
+        bot: e.chatbotUserId,
+        atMe: Boolean(e.isInAtList),
+        raw: safe
+      });
+      owner.socketCallBackResponse(messageId, { status: 'SUCCESS' });
+      ctx.ready(e.chatbotUserId);
     });
-    stream.socketCallBackResponse(frame.headers.messageId, { status: 'SUCCESS' });
-    ctx.ready(e.chatbotUserId);
-  });
-  stream.registerCallbackListener(SDK.TOPIC_CARD, (frame: any) => {
-    const e = JSON.parse(frame.data);
-
-    ctx.emit({
-      name: 'interaction.create',
-      user: e.userId ?? e.operatorId,
-      id: frame.headers.messageId,
-      channel: e.openConversationId,
-      text: JSON.stringify(e.value ?? {}),
-      interaction: e.value,
-      raw: e
+    listen(SDK.TOPIC_CARD, (e, messageId) => {
+      ctx.emit({
+        name: 'interaction.create',
+        user: e.userId ?? e.operatorId,
+        id: messageId,
+        channel: e.openConversationId,
+        text: JSON.stringify(e.value ?? {}),
+        interaction: e.value,
+        raw: e
+      });
+      owner.socketCallBackResponse(messageId, { status: 'SUCCESS' });
     });
-    stream.socketCallBackResponse(frame.headers.messageId, { status: 'SUCCESS' });
-  });
+  };
+
+  bind(stream);
   const robot = createRobotApi(request);
   const client: DingTalkClient = { stream, request, robot };
   const actions = sendActions(async (target, format, p) => {
@@ -79,7 +103,8 @@ export function createDriver(ctx: Context, SDK: any = ding) {
     const content = inline
       ? format
           .map(n => {
-            if (n.type === 'ImageURL') return '\n\n![图片](' + n.value.replaceAll('(', '%28').replaceAll(')', '%29') + ')\n\n';
+            if (n.type === 'ImageURL') { return '\n\n![图片](' + n.value.replaceAll('(', '%28').replaceAll(')', '%29') + ')\n\n'; }
+
             // An automatic image conversion must not turn plain text into active Markdown.
             return text([n])
               .replace(/[\\!#*_\x60[\]<>~|]/g, '\\$&')
@@ -93,7 +118,7 @@ export function createDriver(ctx: Context, SDK: any = ding) {
     if (!content) {
       throw new Error('Empty message');
     }
-    const session = isContextTarget(p, target) ? sessions.get(p.event?.MessageId) : undefined;
+    const session = isContextTarget(p, target) ? sessions.peek(p.event?.MessageId) : undefined;
 
     if (session && session.expires > Date.now()) {
       const url = new URL(session.url);
@@ -157,15 +182,59 @@ export function createDriver(ctx: Context, SDK: any = ding) {
     return result;
   };
 
+  let opening: Promise<void> | undefined;
+  let cancel: (() => void) | undefined;
+  let replaceStream = false;
+
   return {
     client,
     actions,
-    start: async () => {
-      await stream.connect();
-      if (stream.connected) {
-        ctx.ready(c.robot_code);
+    start: () => {
+      if (opening !== undefined) { return opening; }
+      if (replaceStream) {
+        stream = createStream();
+        bind(stream);
+        client.stream = stream;
+        replaceStream = false;
       }
+      if (!stopped && (stream.connected || stream.reconnecting)) { return Promise.resolve(); }
+      stopped = false;
+      const owner = stream;
+      const cancelled = new Promise<void>(resolve => { cancel = resolve; });
+      const connect = async () => {
+        await owner.connect();
+        if (owner === stream && !stopped && owner.connected) {
+          ctx.ready(c.robot_code);
+        }
+      };
+
+      opening = Promise.race([connect(), cancelled]).finally(() => {
+        if (owner === stream) {
+          opening = undefined;
+          cancel = undefined;
+        }
+      });
+
+      return opening;
     },
-    stop: () => stream.disconnect()
+    stop: () => {
+      if (stopped) { return; }
+      stopped = true;
+      sessions.clear();
+      // dingtalk-stream 2.1.6-beta.1 removes all listeners before terminating
+      // a connecting socket. Its connect promise can then remain pending.
+      const socket = stream.socket;
+
+      replaceStream = opening !== undefined || stream.reconnecting || socket?.readyState === 0;
+      cancel?.();
+      cancel = undefined;
+      opening = undefined;
+      try {
+        return stream.disconnect();
+      } finally {
+        // ws reports an interrupted handshake on the next tick.
+        socket?.once?.('error', () => {});
+      }
+    }
   };
 }

@@ -1,47 +1,32 @@
 import WebSocket from 'ws';
+import { logger } from 'alemonjs';
 import { DCAPI } from './api.js';
 import { getIntents } from './intents.js';
 import { DCEventMap } from './message.js';
 import { getDiscordConfig } from '../config.js';
 import { HttpsProxyAgent } from 'https-proxy-agent';
 import { AvailableIntentsEventsEnum } from './types.js';
-import dayjs from 'dayjs';
+import { ExponentialBackoff, halfJitterGenerator, type IBackoff } from 'cockatiel';
 
 /**
  * @description Discord WebSocket 客户端
  */
 export class DCClient extends DCAPI {
-  #heartbeat_interval = 0;
-
-  #session_id = '';
-
-  #gateway_url = '';
-
-  #timeout_id = null;
-
-  #seq = null;
-
-  #ws: WebSocket;
-
-  // 重连次数
-  #count = 0;
-
+  #ws?: WebSocket;
+  #retry?: NodeJS.Timeout;
+  #heartbeat?: NodeJS.Timeout;
+  #deadline?: NodeJS.Timeout;
+  #backoff?: IBackoff<unknown>;
+  #lookup?: AbortController;
+  #opening?: Promise<void>;
+  #session?: { id: string; url: string; token: string };
+  #resumeAttempts = 0;
+  #seq: number | null = null;
   #events: {
     [K in keyof DCEventMap]?: (event: DCEventMap[K]) => any;
   } = {};
 
-  constructor() {
-    super();
-
-    return this;
-  }
-
-  /**
-   * 连接确认
-   * @returns
-   */
-  #aut() {
-    const value = getDiscordConfig();
+  #auth(value: ReturnType<typeof getDiscordConfig>) {
     const token = value.token;
     const intent = value.intent || AvailableIntentsEventsEnum;
     const shard = value.shard || [0, 1];
@@ -62,200 +47,199 @@ export class DCClient extends DCAPI {
     };
   }
 
-  #getReConnectTime() {
-    const time = this.#count > 3 ? 1000 * 6 : 1000 * 1;
-    const curTime = this.#count > 6 ? 1000 * this.#count * 2 : time;
-
-    logger.info(`[ws-discord] 等待 ${dayjs(curTime).format('mm:ss')} 后重新连接`);
-
-    return curTime;
-  }
-
-  /**
-   * 注册事件处理程序
-   * @param key 事件名称
-   * @param val 事件处理函数
-   */
   on<T extends keyof DCEventMap>(key: T, val: (event: DCEventMap[T]) => any) {
     this.#events[key] = val;
 
     return this;
   }
 
-  /**
-   * 创建ws监听
-   * @param conversation
-   * @param shard
-   * @returns
-   */
-  async connect() {
-    this.#count++;
+  stop() {
+    clearTimeout(this.#retry);
+    this.#retry = undefined;
+    this.#backoff = undefined;
+    this.#resetSession();
+    this.#release();
+  }
 
-    const value = getDiscordConfig();
-    const gatewayURL = value.gatewayURL;
-
-    // 清除序列号
+  #resetSession() {
+    this.#session = undefined;
+    this.#resumeAttempts = 0;
     this.#seq = null;
-    // 清除心跳
-    clearTimeout(this.#timeout_id);
+  }
 
-    /**
-     * 获取网关地址
-     * @returns
-     */
-    const gateway = async () => {
-      if (gatewayURL) {
-        return gatewayURL;
+  #release() {
+    const ws = this.#ws;
+
+    this.#ws = undefined;
+    this.#opening = undefined;
+    this.#lookup?.abort();
+    this.#lookup = undefined;
+    clearTimeout(this.#heartbeat);
+    clearTimeout(this.#deadline);
+    if (ws && ws.readyState !== WebSocket.CLOSED) { ws.terminate(); }
+  }
+
+  #reconnect() {
+    if (this.#retry) { return; }
+    this.#release();
+    this.#backoff = this.#backoff?.next(undefined)
+      ?? new ExponentialBackoff({ initialDelay: 2000, maxDelay: 30000, generator: halfJitterGenerator }).next();
+    logger.warn('[ws-discord] 连接中断，等待重试 (ms)', this.#backoff.duration);
+    this.#retry = setTimeout(() => {
+      this.#retry = undefined;
+      void this.connect();
+    }, this.#backoff.duration);
+  }
+
+  #send(payload: unknown) {
+    const ws = this.#ws;
+
+    if (ws?.readyState !== WebSocket.OPEN) { return; }
+    try {
+      ws.send(JSON.stringify(payload), error => {
+        if (error && ws === this.#ws) { this.#reconnect(); }
+      });
+    } catch {
+      if (ws === this.#ws) { this.#reconnect(); }
+    }
+  }
+
+  connect(): Promise<void> {
+    if (this.#opening !== undefined) { return this.#opening; }
+    if (this.#ws || this.#retry) { return Promise.resolve(); }
+    const lookup = new AbortController();
+
+    this.#lookup = lookup;
+    this.#opening = Promise.resolve().then(async () => {
+      if (lookup.signal.aborted) { return; }
+      try {
+        const value = getDiscordConfig();
+
+        if (this.#session && (this.#session.token !== value.token || this.#resumeAttempts >= 2)) { this.#resetSession(); }
+        if (this.#session) { this.#resumeAttempts++; }
+        const url = value.gatewayURL ?? this.#session?.url ?? (await this.gateway(lookup.signal))?.url;
+
+        if (lookup.signal.aborted) { return; }
+        if (!url) { throw new Error('获取网关失败'); }
+        const endpoint = new URL(url);
+
+        endpoint.searchParams.set('v', '10');
+        endpoint.searchParams.set('encoding', 'json');
+        const options = { handshakeTimeout: 15000, ...value.websocket_options };
+
+        if (value.websocket_proxy) { options.agent = new HttpsProxyAgent(value.websocket_proxy); }
+        this.#attach(new WebSocket(endpoint, options), value);
+      } catch {
+        if (!lookup.signal.aborted) { this.#reconnect(); }
+      } finally {
+        if (this.#lookup === lookup) {
+          this.#lookup = undefined;
+          this.#opening = undefined;
+        }
       }
-      const currentGateway = await this.gateway()
-        .then(res => res?.url)
-        .catch(() => null);
+    });
 
-      return currentGateway;
+    return this.#opening;
+  }
+
+  #attach(ws: WebSocket, value: ReturnType<typeof getDiscordConfig>) {
+    this.#ws = ws;
+    let awaitingAck = false;
+    let hello = false;
+    const reconnect = () => {
+      if (ws === this.#ws) { this.#reconnect(); }
     };
 
-    try {
-      // 获取网关
-      const url = gatewayURL ?? (await gateway());
+    ws.on('error', reconnect);
+    ws.on('close', code => {
+      if (ws !== this.#ws) { return; }
+      if ([4003, 4004, 4005, 4007, 4009].includes(code)) {
+        this.#resetSession();
+      }
+      reconnect();
+    });
+    ws.on('open', () => {
+      if (ws !== this.#ws) { return; }
+      logger.info('[ws-discord] 打开连接');
+      this.#deadline = setTimeout(reconnect, 15000);
+    });
+    ws.on('message', raw => {
+      if (ws !== this.#ws) { return; }
+      let frame;
 
-      // 没有网关
-      if (!url) {
-        logger.error('[ws-discord] 获取网关失败～');
-        const curTime = this.#getReConnectTime();
-
-        setTimeout(() => {
-          void this.connect();
-          // 等待重连
-        }, curTime);
-
+      try {
+        frame = JSON.parse(raw.toString());
+      } catch {
         return;
       }
+      if (!frame || !Number.isInteger(frame.op)) { return; }
+      const { op, d, t, s } = frame;
 
-      /**
-       * 心跳恢复
-       */
-      const call = () => {
-        this.#ws.send(
-          JSON.stringify({
-            op: 1, //  op = 1
-            d: this.#seq // 如果是第一次连接，传null
-          })
-        );
-        // 确保清除
-        clearTimeout(this.#timeout_id);
-        // 开始心跳
-        this.#timeout_id = setTimeout(call, this.#heartbeat_interval);
-      };
+      if (op === 10) {
+        if (hello) { return; }
+        hello = true;
+        const interval = d?.heartbeat_interval;
 
-      const map = {
-        /**
-         * 事件接收到
-         * @param param0
-         */
-        0: ({ d, t, s }) => {
-          if (s) {
-            // 序列号
-            this.#seq = s;
-          }
-          // 准备
-          if (t === 'READY') {
-            if (d?.resume_gateway_url) {
-              this.#gateway_url = d?.resume_gateway_url;
-              logger.info('[ws-discord] gateway_url', this.#gateway_url);
-            }
-            if (d?.session_id) {
-              this.#session_id = d?.session_id;
-              logger.info('[ws-discord] session_id', this.#session_id);
-            }
-          }
-          // 事件处理
-          if (this.#events[t]) {
-            try {
-              this.#events[t](d);
-            } catch (err) {
-              logger.error('[ws-discord] 事件处理错误', err);
-            }
-          }
+        if (!Number.isFinite(interval) || interval < 1 || interval > 2147483647) { return reconnect(); }
+        clearTimeout(this.#deadline);
+        const beat = () => {
+          if (ws !== this.#ws) { return; }
+          if (awaitingAck) { return reconnect(); }
+          awaitingAck = true;
+          this.#send({ op: 1, d: this.#seq });
+          if (ws === this.#ws) { this.#heartbeat = setTimeout(beat, interval); }
+        };
 
-          //
-        },
-        /**
-         * 重新连接
-         */
-        7: () => {
-          logger.info('[ws-discord] 重新连接');
-          clearTimeout(this.#timeout_id);
-          this.#ws.close();
-        },
-        /**
-         * 无效会话
-         * @param message
-         */
-        9: ({ d }) => {
-          logger.error('[ws-discord] 无效会话', d);
-        },
-        /**
-         * 你好
-         * @param param0
-         */
-        10: ({ d }) => {
-          // 得到心跳间隔
-          this.#heartbeat_interval = d.heartbeat_interval;
+        beat();
+        if (ws !== this.#ws) { return; }
+        this.#deadline = setTimeout(reconnect, 30000);
+        try {
+          const auth = this.#auth(value);
 
-          // 开始心跳
-          call();
-
-          // 开启会话
-          this.#ws.send(JSON.stringify(this.#aut()));
-        },
-        /**
-         * 心跳确认
-         */
-        11: () => {
-          logger.debug('[ws-discord] 心跳确认');
+          this.#send(this.#session && this.#seq !== null
+            ? { op: 6, d: { token: auth.d.token, session_id: this.#session.id, seq: this.#seq } }
+            : auth);
+        } catch {
+          reconnect();
         }
-      };
+      } else if (op === 11) {
+        awaitingAck = false;
+      } else if (op === 1) {
+        this.#send({ op: 1, d: this.#seq });
+      } else if (op === 7 || op === 9) {
+        if (op === 9 && !d) {
+          this.#resetSession();
+        }
+        reconnect();
+      } else if (op === 0 && typeof t === 'string') {
+        if (Number.isSafeInteger(s)) { this.#seq = s; }
+        if (t === 'READY' || t === 'RESUMED') {
+          clearTimeout(this.#deadline);
+          this.#backoff = undefined;
+          this.#resumeAttempts = 0;
+          if (t === 'READY' && d?.session_id && this.#seq !== null) {
+            // Never forward credentials to an arbitrary host supplied by a dispatch.
+            let url = ws.url;
 
-      const ClientOptions = value.websocket_options || {};
+            if (typeof d.resume_gateway_url === 'string' && URL.canParse(d.resume_gateway_url)) {
+              const resume = new URL(d.resume_gateway_url);
 
-      if (value.websocket_proxy) {
-        ClientOptions.agent = new HttpsProxyAgent(value.websocket_proxy);
+              if (resume.origin === new URL(ws.url).origin
+                || (resume.protocol === 'wss:' && resume.hostname.endsWith('.discord.gg'))) { url = resume.href; }
+            }
+            this.#session = { id: d.session_id, url, token: value.token };
+          }
+        }
+        const handler = Object.hasOwn(this.#events, t) ? this.#events[t] : undefined;
+
+        if (typeof handler === 'function') {
+          try {
+            Promise.resolve(handler(d)).catch(error => logger.error('[ws-discord] 事件处理错误', error));
+          } catch (error) {
+            logger.error('[ws-discord] 事件处理错误', error);
+          }
+        }
       }
-
-      this.#ws = new WebSocket(`${url}?v=10&encoding=json`, ClientOptions);
-
-      this.#ws.on('open', () => {
-        logger.info('[ws-discord] 打开连接');
-        // 连接成功
-        this.#count = 0;
-      });
-
-      // 消息
-      this.#ws.on('message', data => {
-        const message = JSON.parse(data.toString());
-
-        if (map[message.op]) {
-          map[message.op](message);
-        }
-      });
-
-      // 关闭
-      this.#ws.on('close', err => {
-        logger.info('[ws-discord] 连接关闭', err);
-        const curTime = this.#getReConnectTime();
-
-        setTimeout(() => {
-          void this.connect();
-        }, curTime);
-      });
-
-      // 出错
-      this.#ws.on('error', err => {
-        logger.error('[ws-discord] 出错', err?.message || err);
-      });
-    } catch (err) {
-      // 内部错误
-      logger.error('[ws-discord] 内部错误', err);
-    }
+    });
   }
 }

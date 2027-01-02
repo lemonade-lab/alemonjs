@@ -12,13 +12,19 @@ export const API_URL = 'https://www.kookapp.cn';
  * api接口
  */
 export class KOOKAPI {
+  readonly #token?: string;
+
+  constructor(token?: string) {
+    this.#token = token;
+  }
+
   /**
    * KOOK服务
    * @param config
    * @returns
    */
   service(opstoin: AxiosRequestConfig) {
-    const token = config.get('token');
+    const token = this.#token ?? config.get('token');
     const req = axios.create({
       baseURL: API_URL,
       timeout: 30000,
@@ -34,8 +40,9 @@ export class KOOKAPI {
    *
    * @returns
    */
-  gateway() {
+  gateway(signal?: AbortSignal) {
     return this.service({
+      signal,
       baseURL: 'https://www.kookapp.cn/api/v3/gateway/index',
       method: 'get',
       params: {
@@ -144,10 +151,10 @@ export class KOOKAPI {
 
   /**
    * 创建消息
-   * @param target_id
+   * @param targetId
    * @returns
    */
-  userChatCreate(target_id: string): Promise<{
+  userChatCreate(targetId: string): Promise<{
     data: {
       code: string;
       last_read_time: number;
@@ -168,7 +175,7 @@ export class KOOKAPI {
       method: 'post',
       url: ApiEnum.UserChatCreate,
       data: {
-        target_id
+        target_id: targetId
       }
     });
   }
@@ -194,10 +201,10 @@ export class KOOKAPI {
 
   /**
    * 删除指定消息
-   * @param msg_id
+   * @param msgId
    * @returns
    */
-  messageDelete(msg_id: string): Promise<{
+  messageDelete(msgId: string): Promise<{
     data: {
       code: number;
       message: string;
@@ -208,7 +215,7 @@ export class KOOKAPI {
       method: 'post',
       url: ApiEnum.MessageDelete,
       data: {
-        msg_id
+        msg_id: msgId
       }
     });
   }
@@ -251,17 +258,17 @@ export class KOOKAPI {
 
   /**
    * 获取频道消息列表
-   * @param target_id 频道 ID
+   * @param targetId 频道 ID
    * @param params.msg_id 参考消息 ID
    * @param params.pin 是否查看置顶消息
    * @param params.flag before/after/around
    * @param params.page_size 每页数量
    */
-  messageList(target_id: string, params?: { msg_id?: string; pin?: number; flag?: string; page_size?: number }): Promise<any> {
+  messageList(targetId: string, params?: { msg_id?: string; pin?: number; flag?: string; page_size?: number }): Promise<any> {
     return this.service({
       method: 'get',
       url: ApiEnum.MessageList,
-      params: { target_id, ...params }
+      params: { target_id: targetId, ...params }
     });
   }
 
@@ -353,13 +360,13 @@ export class KOOKAPI {
 
   /**
    * 得到用户信息
-   * @param guild_id
-   * @param user_id
+   * @param guildId
+   * @param userId
    * @returns
    */
   userView(
-    guild_id: string,
-    user_id: string
+    guildId: string,
+    userId: string
   ): Promise<{
     code: number;
     message: string;
@@ -382,21 +389,21 @@ export class KOOKAPI {
       method: 'get',
       url: ApiEnum.UserView,
       params: {
-        guild_id,
-        user_id
+        guild_id: guildId,
+        user_id: userId
       }
     });
   }
 
   /**
    * 踢出
-   * @param guild_id
-   * @param user_id
+   * @param guildId
+   * @param userId
    * @returns
    */
   guildKickout(
-    guild_id: string,
-    user_id: string
+    guildId: string,
+    userId: string
   ): Promise<{
     code: number;
     message: string;
@@ -406,21 +413,21 @@ export class KOOKAPI {
       method: 'post',
       url: ApiEnum.GuildKickout,
       data: {
-        guild_id,
-        target_id: user_id
+        guild_id: guildId,
+        target_id: userId
       }
     });
   }
 
   /**
    * 创建角色
-   * @param channel_id
+   * @param channelId
    * @param type
    * @param value
    * @returns
    */
   channelRoleCreate(
-    channel_id: string,
+    channelId: string,
     type: string,
     value: string
   ): Promise<{
@@ -432,7 +439,7 @@ export class KOOKAPI {
       method: 'post',
       url: ApiEnum.ChannelRoleCreate,
       data: {
-        channel_id,
+        channel_id: channelId,
         type,
         value
       }
@@ -451,17 +458,17 @@ export class KOOKAPI {
   }
 
   /** 获取服务器详情 */
-  guildView(guild_id: string): Promise<any> {
+  guildView(guildId: string): Promise<any> {
     return this.service({
       method: 'get',
       url: ApiEnum.GuildView,
-      params: { guild_id }
+      params: { guild_id: guildId }
     });
   }
 
   /** 获取服务器成员列表 */
   guildUserList(
-    guild_id: string,
+    guildId: string,
     params?: {
       channel_id?: string;
       search?: string;
@@ -476,72 +483,72 @@ export class KOOKAPI {
     return this.service({
       method: 'get',
       url: ApiEnum.GuildUserList,
-      params: { guild_id, ...params }
+      params: { guild_id: guildId, ...params }
     });
   }
 
   /** 退出服务器 */
-  guildLeave(guild_id: string): Promise<any> {
+  guildLeave(guildId: string): Promise<any> {
     return this.service({
       method: 'post',
       url: ApiEnum.GuildLeave,
-      data: { guild_id }
+      data: { guild_id: guildId }
     });
   }
 
   /** 修改服务器昵称 */
-  guildNickname(guild_id: string, nickname: string, user_id?: string): Promise<any> {
+  guildNickname(guildId: string, nickname: string, userId?: string): Promise<any> {
     return this.service({
       method: 'post',
       url: ApiEnum.GuildNickname,
-      data: { guild_id, nickname, ...(user_id ? { user_id } : {}) }
+      data: { guild_id: guildId, nickname, ...(userId ? { user_id: userId } : {}) }
     });
   }
 
   /** 服务器禁言（添加） */
-  guildMuteCreate(guild_id: string, user_id: string, type: 1 | 2): Promise<any> {
+  guildMuteCreate(guildId: string, userId: string, type: 1 | 2): Promise<any> {
     return this.service({
       method: 'post',
       url: ApiEnum.GuildMuteCreate,
-      data: { guild_id, user_id, type }
+      data: { guild_id: guildId, user_id: userId, type }
     });
   }
 
   /** 服务器禁言（删除） */
-  guildMuteDelete(guild_id: string, user_id: string, type: 1 | 2): Promise<any> {
+  guildMuteDelete(guildId: string, userId: string, type: 1 | 2): Promise<any> {
     return this.service({
       method: 'post',
       url: ApiEnum.GuildMuteDelete,
-      data: { guild_id, user_id, type }
+      data: { guild_id: guildId, user_id: userId, type }
     });
   }
 
   /** 获取指定消息 */
-  messageView(msg_id: string): Promise<any> {
+  messageView(msgId: string): Promise<any> {
     return this.service({
       method: 'get',
       url: ApiEnum.MessageView,
-      params: { msg_id }
+      params: { msg_id: msgId }
     });
   }
 
   // ─── 频道（Channel） ───
 
   /** 获取频道列表 */
-  channelList(guild_id: string): Promise<any> {
+  channelList(guildId: string): Promise<any> {
     return this.service({
       method: 'get',
       url: ApiEnum.ChannelList,
-      params: { guild_id }
+      params: { guild_id: guildId }
     });
   }
 
   /** 获取频道详情 */
-  channelView(channel_id: string): Promise<any> {
+  channelView(channelId: string): Promise<any> {
     return this.service({
       method: 'get',
       url: ApiEnum.ChannelView,
-      params: { target_id: channel_id }
+      params: { target_id: channelId }
     });
   }
 
@@ -564,22 +571,22 @@ export class KOOKAPI {
   }
 
   /** 删除频道 */
-  channelDelete(channel_id: string): Promise<any> {
+  channelDelete(channelId: string): Promise<any> {
     return this.service({
       method: 'post',
       url: ApiEnum.ChannelDelete,
-      data: { channel_id }
+      data: { channel_id: channelId }
     });
   }
 
   // ─── 服务器角色（Guild Role） ───
 
   /** 获取服务器角色列表 */
-  guildRoleList(guild_id: string): Promise<any> {
+  guildRoleList(guildId: string): Promise<any> {
     return this.service({
       method: 'get',
       url: ApiEnum.GuildRoleList,
-      params: { guild_id }
+      params: { guild_id: guildId }
     });
   }
 

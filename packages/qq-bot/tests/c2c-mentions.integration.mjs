@@ -5,9 +5,10 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 
 const dir = mkdtempSync(join(tmpdir(), 'qq-c2c-'));
+const cwd = process.cwd();
+process.chdir(dir);
 process.env.CFG_PATH = join(dir, 'config.yaml');
 const { Format, useMessage, getConfig, onProcessor, shutdownLogger } = await import('alemonjs');
-const { saveRules } = await import('../../alemonjs/lib/application/runtime/console/storage.js');
 const { setDirectSend } = await import('../../alemonjs/lib/application/runtime/cbp/processor/transport.js');
 const { actionRequestResolves, actionRequestTimeouts } = await import('../../alemonjs/lib/application/runtime/cbp/processor/request-registry.js');
 const { QQBotClient } = await import('../lib/sdk/client.webhook.js');
@@ -64,24 +65,20 @@ try {
     return true;
   });
   const url = 'https://example.org/menu.png';
-  saveRules([
-    {
-      trigger: '/帮助',
-      enabled: true,
-      help: false,
-      aliases: [],
-      blocks: [
-        { type: 'markdown', items: [{ kind: 'sender' }, { kind: 'image', url, width: 300, height: 100 }, { kind: 'text', text: '请选择' }] },
-        {
-          type: 'buttons',
-          items: [
-            { kind: 'command', label: '签到', value: '/签到' },
-            { kind: 'command', label: '菜单', value: '/菜单' }
-          ]
-        }
-      ]
+  // Exercise the current plugin event path with the same private help response.
+  global.alemonjsCore.storeChildrenApp['qq-c2c-test'] = {
+    name: 'qq-c2c-test',
+    cycle: {
+      async onEventStart({ event }) {
+        if (event.MessageText !== '/帮助') return;
+        const markdown = Format.createMarkdown().addMention(event.UserId).addImage(url, { width: 300, height: 100 }).addText('请选择');
+        const buttons = Format.createButtonGroup().addRow()
+          .addButton('签到', '/签到', { type: 'command' })
+          .addButton('菜单', '/菜单', { type: 'command' });
+        await useMessage(event)[0].send({ format: Format.create().addMarkdown(markdown).addButtonGroup(buttons), replyId: event.MessageId });
+      }
     }
-  ]);
+  };
   const timer = setTimeout(() => reply.reject(new Error('No command receipt')), 3000);
   await handlers.get('C2C_MESSAGE_CREATE')({ id: 'inbound', author: { user_openid: 'sender', username: '小柠檬' }, content: '/帮助' });
   const [receipt] = await reply.promise.finally(() => clearTimeout(timer));
@@ -162,9 +159,11 @@ try {
   assert.match((await send(mixed)).content, /@小柠檬.*@other通知/s);
   console.log('QQ C2C mentions integration passed');
 } finally {
+  delete global.alemonjsCore.storeChildrenApp['qq-c2c-test'];
   setDirectSend(null);
   await new Promise(resolve => server.close(resolve));
   await shutdownLogger();
+  process.chdir(cwd);
   rmSync(dir, { recursive: true, force: true });
 }
 process.exit(0);

@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { cbpPlatform, FormatEvent, createResult, ResultCode } from 'alemonjs';
 import { getWechatConfig, getMaster, platform } from './config.js';
 import type { WeChatClient, WeChatMessage, Credentials, Logger } from './client.js';
@@ -6,6 +7,8 @@ import { SEND_MESSAGE } from './sends.js';
 import QRCode from 'qrcode';
 
 export const register = (client: WeChatClient, logger: Logger, credentials?: Credentials) => {
+  const lifecycle = new AbortController();
+  const { signal } = lifecycle;
   const config = getWechatConfig();
   const tokenStorage = new TokenStorage(config.storage_dir);
   const contextStorage = new ContextStorage(config.storage_dir);
@@ -18,7 +21,7 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
 
   let warnAfter = 0;
   const warnStorage = (error: unknown) => {
-    if (Date.now() < warnAfter) return;
+    if (Date.now() < warnAfter) { return; }
     warnAfter = Date.now() + 60_000;
     logger.warn('WeChat local persistence failed', error);
   };
@@ -88,7 +91,8 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
     return media;
   };
 
-  const processMessage = async (msg: WeChatMessage): Promise<void> => {
+  const processMessage = (msg: WeChatMessage): void => {
+    if (signal.aborted) { return; }
     const messageText = getMessageText(msg.item_list);
     const UserId = msg.from_user_id;
     const UserAvatar = createUserAvatar(UserId);
@@ -136,13 +140,15 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
 
   // Register session expired handler
   client.onSessionExpired(async () => {
+    if (signal.aborted) { return; }
+    currentCredentials = null;
     logger.warn('Session expired, attempting re-login...');
     await tokenStorage.delete().catch(warnStorage);
-    if (config.auto_relogin) {
+    if (!signal.aborted && config.auto_relogin) {
       try {
         await initBot();
       } catch (error) {
-        logger.error('Re-login failed:', error);
+        if (!signal.aborted) { logger.error('Re-login failed:', error); }
       }
     }
   });
@@ -153,6 +159,7 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
   });
 
   const initBot = async (storedCredentials?: Credentials): Promise<void> => {
+    if (signal.aborted) { return; }
     if (storedCredentials?.token) {
       logger.info('Using stored credentials for:', storedCredentials.userId);
       currentCredentials = storedCredentials;
@@ -161,6 +168,7 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
 
       const savedContext = await contextStorage.load(botId).catch(warnStorage);
 
+      if (signal.aborted) { return; }
       if (savedContext && savedContext.syncBuf) {
         client.syncBuf = savedContext.syncBuf;
       }
@@ -170,7 +178,9 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
     } else {
       logger.info('Starting QR code login...');
 
-      const qrData = await client.getQRCode();
+      const qrData = await client.getQRCode(signal);
+
+      if (signal.aborted) { return; }
       const qrcode = qrData.qrcode;
       const qrcodeUrl = qrData.qrcode_img_content;
 
@@ -187,6 +197,7 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
         // The URL below remains usable by CBP terminal fallback and browsers.
       }
 
+      if (signal.aborted) { return; }
       cbp.send({
         name: 'login.qrcode',
         value: '',
@@ -205,10 +216,13 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
       const maxWait = 5 * 60 * 1000;
 
       while (Date.now() - startTime < maxWait) {
-        await new Promise(resolve => setTimeout(resolve, config.qr_poll_interval));
+        if (signal.aborted) { return; }
+        await delay(config.qr_poll_interval, undefined, { signal });
 
         try {
-          const status = await client.pollQRStatus(qrcode);
+          const status = await client.pollQRStatus(qrcode, signal);
+
+          if (signal.aborted) { return; }
 
           if (status.status === 'confirmed') {
             const newCredentials: Credentials = {
@@ -221,8 +235,14 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
             };
 
             await tokenStorage.save(newCredentials);
+            if (signal.aborted) { return; }
             logger.info('Credentials saved for:', newCredentials.userId);
 
+            // A re-login may be confirmed by a different account.
+            if (botId && botId !== (newCredentials.accountId || newCredentials.userId)) {
+              client.syncBuf = '';
+              client.setContextToken('');
+            }
             client.setCredentials(newCredentials);
             currentCredentials = newCredentials;
             botId = newCredentials.accountId || newCredentials.userId;
@@ -253,6 +273,7 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
       }
     }
 
+    if (signal.aborted) { return; }
     logger.info('Starting message polling...');
     client.startPolling().catch(err => {
       logger.error('Polling stopped with error:', err);
@@ -260,7 +281,8 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
   };
 
   // Register action handlers
-  cbp.onactions(async (data: any, consume: any) => {
+  const handleActions = async (data: any, consume: any) => {
+    if (signal.aborted) { return consume([createResult(ResultCode.Fail, 'Platform stopped', null)]); }
     logger.debug('Action received:', data.action);
 
     switch (data.action) {
@@ -310,10 +332,15 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
       default:
         return consume([createResult(ResultCode.Fail, 'Unknown action', null)]);
     }
+  };
+
+  cbp.onactions((data, consume) => {
+    void handleActions(data, consume).catch(error => logger.error('Callback failed:', error));
   });
 
   // Register API handlers
-  cbp.onapis(async (data: any, consume: any) => {
+  const handleApis = async (data: any, consume: any) => {
+    if (signal.aborted) { return consume([createResult(ResultCode.Fail, 'Platform stopped', null)]); }
     const key = data.payload?.key;
     const params = data.payload?.params;
 
@@ -342,15 +369,28 @@ export const register = (client: WeChatClient, logger: Logger, credentials?: Cre
 
       return consume([createResult(ResultCode.Fail, 'Request failed', error)]);
     }
+  };
+
+  cbp.onapis((data, consume) => {
+    void handleApis(data, consume).catch(error => logger.error('Callback failed:', error));
   });
 
   // Initialize bot
   tokenStorage
     .load()
     .then(stored => {
-      initBot(stored).catch(console.error);
+      initBot(stored).catch(error => {
+        if (!signal.aborted) { logger.error('Login failed:', error); }
+      });
     })
     .catch(() => {
       logger.error('无法读取已保存的微信凭据，请检查 storage_dir 中 credentials.json 的格式和访问权限；已停止登录，避免重复扫码');
     });
+
+  return {
+    stop() {
+      lifecycle.abort();
+      client.stopPolling();
+    }
+  };
 };

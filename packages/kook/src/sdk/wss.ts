@@ -1,208 +1,265 @@
 import WebSocket from 'ws';
+import { ExponentialBackoff, halfJitterGenerator, type IBackoff } from 'cockatiel';
 import { config } from './config.js';
-import { EventData, SystemData } from './typings.js';
-import { KOOKOptions } from './wss.types.js';
+import type { EventData, SystemData } from './typings.js';
+import type { KOOKOptions } from './wss.types.js';
 import { KOOKAPI } from './api.js';
-import { KOOKEventMap } from './message.js';
+import type { KOOKEventMap } from './message.js';
 import { ConversationMap } from './conversation.js';
+
+const freshSession = () => ({
+  id: '',
+  sn: 0,
+  draining: false,
+  pending: new Map<number, EventData | SystemData>()
+});
+
 export class KOOKClient extends KOOKAPI {
-  // 标记是否已连接
-  #isConnected = false;
+  #ws?: WebSocket;
+  #lookup?: AbortController;
+  #opening?: Promise<void>;
+  #retry?: NodeJS.Timeout;
+  #heartbeat?: NodeJS.Timeout;
+  #deadline?: NodeJS.Timeout;
+  #gap?: NodeJS.Timeout;
+  #backoff?: IBackoff<unknown>;
+  #session = freshSession();
+  #gateway = '';
+  #resumes = 0;
+  #events: { [K in keyof KOOKEventMap]?: (event: KOOKEventMap[K]) => any } = {};
 
-  // 存储最新的消息序号
-  #lastMessageSN = 0;
-
-  // 会话 ID（暂存，后续用于 resume）
-  // @ts-expect-error write-only for now
-  #sessionId: string | null = null;
-
-  /**
-   *
-   * @param opstion
-   */
-  constructor(opstion: KOOKOptions) {
-    super();
-    config.set('token', opstion.token);
+  constructor(options: KOOKOptions) {
+    super(options.token);
+    config.set('token', options.token);
   }
 
-  #ws: WebSocket;
-
-  #heartbeatInterval: ReturnType<typeof setInterval> | null = null;
-
-  #events: {
-    [K in keyof KOOKEventMap]?: (event: KOOKEventMap[K]) => any;
-  } = {};
-
-  /**
-   * 注册事件处理程序
-   * @param key 事件名称
-   * @param val 事件处理函数
-   */
   on<T extends keyof KOOKEventMap>(key: T, val: (event: KOOKEventMap[T]) => any) {
     this.#events[key] = val;
 
     return this;
   }
 
-  /**
-   * 使用获取到的网关连接地址建立 WebSocket 连接
-   * @param token
-   * @param conversation
-   */
-  async connect() {
-    // 请求url
-    const gatewayUrl = await this.gateway()
-      .then(res => res?.data?.url)
-      .catch(err => {
-        if (this.#events['ERROR']) {
-          this.#events['ERROR'](err);
-        }
-      });
-
-    if (!gatewayUrl || gatewayUrl === '') {
-      return;
+  #error(error: unknown) {
+    try {
+      Promise.resolve(this.#events.ERROR?.(error)).catch(() => console.error('[kook] ERROR callback rejected'));
+    } catch {
+      console.error('[kook] ERROR callback failed');
     }
+  }
 
-    // 建立连接
+  #resetSession() {
+    this.#session.pending.clear();
+    this.#session = freshSession();
+    this.#resumes = 0;
+    this.#gateway = '';
+  }
 
-    const map = {
-      0: async ({ d, sn }: { d: EventData | SystemData; sn: any }) => {
-        /**
-         * 处理 EVENT 信令
-         * 包括按序处理消息和记录最新的消息序号
-         */
-        if (d && sn) {
-          if (sn === this.#lastMessageSN + 1) {
-            /**
-             * 消息序号正确
-             * 按序处理消息
-             */
-            this.#lastMessageSN = sn;
-            try {
-              if (d.channel_type === 'GROUP') {
-                const t = ConversationMap[d.type]['public'](d);
+  stop() {
+    clearTimeout(this.#retry);
+    this.#retry = undefined;
+    this.#backoff = undefined;
+    this.#release();
+    this.#resetSession();
+  }
 
-                if (this.#events[t]) {
-                  await this.#events[t](d);
-                }
-              } else {
-                const t = ConversationMap[d.type]['direct'](d);
+  #release() {
+    const ws = this.#ws;
 
-                if (this.#events[t]) {
-                  await this.#events[t](d);
-                }
-              }
-            } catch (err) {
-              if (this.#events['ERROR']) {
-                this.#events['ERROR'](err);
-              }
-            }
+    this.#ws = undefined;
+    this.#opening = undefined;
+    this.#lookup?.abort();
+    this.#lookup = undefined;
+    clearTimeout(this.#heartbeat);
+    clearTimeout(this.#deadline);
+    clearTimeout(this.#gap);
+    this.#gap = undefined;
+    if (ws && ws.readyState !== WebSocket.CLOSED) { ws.terminate(); }
+  }
 
-            //
-          } else if (sn > this.#lastMessageSN + 1) {
-            /**
-             * 消息序号乱序
-             * 存入暂存区等待正确的序号处理
-             * 存入暂存区
-             */
-          }
-          /**
-           * 如果收到已处理过的消息序号
-           * 则直接丢弃
-           */
-        }
-      },
-      1: ({ d }) => {
-        if (d?.code === 0) {
-          console.info('[ws] ok');
-          this.#sessionId = d.session_id;
-          this.#isConnected = true;
+  #reconnect(fresh = false) {
+    if (this.#retry) { return; }
+    this.#release();
+    if (fresh || !this.#session.id || this.#resumes >= 2) { this.#resetSession(); }
+    this.#backoff = this.#backoff?.next(undefined)
+      ?? new ExponentialBackoff({ initialDelay: 2000, maxDelay: 60000, generator: halfJitterGenerator }).next();
+    const delay = this.#session.id ? 8000 * (this.#resumes + 1) : this.#backoff.duration;
+
+    this.#retry = setTimeout(() => {
+      this.#retry = undefined;
+      void this.connect();
+    }, delay);
+  }
+
+  connect(): Promise<void> {
+    if (this.#opening !== undefined) { return this.#opening; }
+    if (this.#ws || this.#retry) { return Promise.resolve(); }
+    const lookup = new AbortController();
+
+    this.#lookup = lookup;
+    this.#opening = Promise.resolve().then(async () => {
+      if (lookup.signal.aborted) { return; }
+      try {
+        let endpoint: URL;
+        const resuming = !!this.#session.id;
+
+        if (resuming) {
+          this.#resumes++;
+          endpoint = new URL(this.#gateway);
+          endpoint.searchParams.set('resume', '1');
+          endpoint.searchParams.set('session_id', this.#session.id);
+          endpoint.searchParams.set('sn', String(this.#session.sn));
         } else {
-          console.info('[ws] err');
+          const result = await this.gateway(lookup.signal);
+
+          if (lookup.signal.aborted) { return; }
+          if (!result?.data?.url) { throw new Error('KOOK gateway unavailable'); }
+          this.#gateway = result.data.url;
+          endpoint = new URL(this.#gateway);
         }
-      },
-      2: () => {
-        console.info('[ws] ping');
-        this.#ws.send(
-          JSON.stringify({
-            s: 3
-          })
-        );
-      },
-      3: () => {
-        console.info('[ws] pong');
-      },
-      4: () => {
-        console.info('[ws] resume');
-      },
-      5: () => {
-        console.info('[ws] Connection failed, reconnect');
-        this.#isConnected = false;
-        this.#sessionId = null;
-        if (this.#heartbeatInterval) {
-          clearInterval(this.#heartbeatInterval);
-          this.#heartbeatInterval = null;
+        this.#attach(new WebSocket(endpoint, { handshakeTimeout: 15000 }), resuming);
+      } catch (error) {
+        if (lookup.signal.aborted) { return; }
+        this.#reconnect();
+        this.#error(error);
+      } finally {
+        if (this.#lookup === lookup) {
+          this.#lookup = undefined;
+          this.#opening = undefined;
         }
-        this.#ws.close();
-        void this.connect();
-      },
-      6: () => {
-        console.info('[ws] resume ack');
       }
-    };
-
-    this.#ws = new WebSocket(gatewayUrl);
-
-    this.#ws.on('open', () => {
-      console.info('[ws] open');
     });
 
-    const onMessage = msg => {
-      const message = JSON.parse(msg.toString('utf8'));
+    return this.#opening;
+  }
 
-      if (process.env.KOOK_WS === 'dev') {
-        console.info('message', message);
+  // Only one consumer advances a session. A handler from a retired session
+  // may finish, but cannot consume events from its replacement.
+  #drain(session: ReturnType<typeof freshSession>) {
+    if (session.draining) { return; }
+    session.draining = true;
+    try {
+      while (session === this.#session) {
+        const event = session.pending.get(session.sn + 1);
+
+        if (!event) { break; }
+        session.sn++;
+        session.pending.delete(session.sn);
+        this.#resumes = 0;
+        clearTimeout(this.#gap);
+        this.#gap = undefined;
+        try {
+          const route = ConversationMap[event.type];
+          const key = event.channel_type === 'GROUP' ? route?.public(event) : route?.direct(event);
+
+          // Dispatch by SN, but a slow handler must not block later messages or resume.
+          if (key) {
+            Promise.resolve(this.#events[key]?.(event)).catch(error => {
+              if (session === this.#session) { this.#error(error); }
+            });
+          }
+        } catch (error) {
+          if (session === this.#session) { this.#error(error); }
+        }
       }
-      if (map[message.s]) {
-        map[message.s](message);
-      }
-    };
-
-    this.#ws.on('message', msg => void onMessage(msg));
-
-    // 心跳定时发送 — 先清除旧定时器避免重连后泄漏
-    if (this.#heartbeatInterval) {
-      clearInterval(this.#heartbeatInterval);
+    } finally {
+      session.draining = false;
     }
-    this.#heartbeatInterval = setInterval(() => {
-      if (this.#isConnected) {
-        this.#ws.send(
-          JSON.stringify({
-            s: 2,
-            sn: this.#lastMessageSN
-          })
-        );
-      }
-    }, 30000);
+    if (session === this.#session && this.#ws && session.pending.size && !this.#gap) {
+      const ws = this.#ws;
 
-    this.#ws.on('close', () => {
-      if (this.#heartbeatInterval) {
-        clearInterval(this.#heartbeatInterval);
-        this.#heartbeatInterval = null;
+      this.#gap = setTimeout(() => {
+        if (ws === this.#ws && session === this.#session) { this.#reconnect(); }
+      }, 6000);
+    }
+  }
+
+  #attach(ws: WebSocket, resuming: boolean) {
+    this.#ws = ws;
+    let ready = false;
+    let probes = 0;
+    const reconnect = () => {
+      if (ws === this.#ws) { this.#reconnect(); }
+    };
+    const send = (frame: object) => {
+      if (ws !== this.#ws || ws.readyState !== WebSocket.OPEN) { return; }
+      try {
+        ws.send(JSON.stringify(frame), error => {
+          if (error) { reconnect(); }
+        });
+      } catch {
+        reconnect();
       }
-      console.error('[ws] close');
-      // 非主动断开时自动重连
-      if (this.#isConnected) {
-        this.#isConnected = false;
-        this.#sessionId = null;
-        setTimeout(() => {
-          void this.connect();
-        }, 5000);
-      }
+    };
+    const ping = () => {
+      if (ws !== this.#ws) { return; }
+      this.#heartbeat = setTimeout(() => {
+        if (ws !== this.#ws) { return; }
+        if (probes >= 2) { return reconnect(); }
+        this.#heartbeat = setTimeout(ping, 2000 * ++probes);
+      }, 6000);
+      send({ s: 2, sn: this.#session.sn });
+    };
+    const schedulePing = () => {
+      clearTimeout(this.#heartbeat);
+      probes = 0;
+      this.#heartbeat = setTimeout(ping, 30000);
+    };
+    const established = () => {
+      clearTimeout(this.#deadline);
+      // A resume acknowledgement alone does not repair a missing sequence.
+      if (!this.#session.pending.size) { this.#resumes = 0; }
+      this.#backoff = undefined;
+      this.#drain(this.#session);
+    };
+
+    ws.on('error', error => {
+      if (ws !== this.#ws) { return; }
+      reconnect();
+      this.#error(error);
     });
+    ws.on('close', reconnect);
+    ws.on('open', () => {
+      if (ws === this.#ws) { this.#deadline = setTimeout(reconnect, 6000); }
+    });
+    ws.on('message', raw => {
+      if (ws !== this.#ws) { return; }
+      let frame;
 
-    this.#ws.on('error', err => {
-      console.error('[ws] error', err);
+      try {
+        frame = JSON.parse(raw.toString('utf8'));
+      } catch {
+        this.#error(new Error('Invalid KOOK gateway frame'));
+
+        return;
+      }
+      if (!frame || !Number.isInteger(frame.s)) { return; }
+      const { s, d, sn } = frame;
+
+      if (s === 5) { return this.#reconnect(true); }
+      if (s === 1 && !ready) {
+        if (d?.code !== 0) { return this.#reconnect(true); }
+        ready = true;
+        clearTimeout(this.#deadline);
+        if (d.session_id) { this.#session.id = d.session_id; }
+        schedulePing();
+        if (resuming) { this.#deadline = setTimeout(reconnect, 30000); } else { established(); }
+      } else if (s === 6 && resuming) {
+        if (d?.session_id) { this.#session.id = d.session_id; }
+        if (!ready) { schedulePing(); }
+        ready = true;
+        established();
+      } else if (s === 2) {
+        send({ s: 3 });
+      } else if (s === 3 && ready) {
+        schedulePing();
+      } else if (s === 0 && ready && d && Number.isSafeInteger(sn)) {
+        const session = this.#session;
+
+        if (sn <= session.sn || session.pending.has(sn)) { return; }
+        if (session.pending.size >= 1024 && sn !== session.sn + 1) { return reconnect(); }
+        session.pending.set(sn, d);
+        this.#drain(session);
+      }
     });
   }
 }

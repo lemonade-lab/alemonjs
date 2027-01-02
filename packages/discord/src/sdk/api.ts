@@ -54,22 +54,22 @@ export class DCAPI {
 
   /**
    * 创建用户url地址
-   * @param user_id
-   * @param avatar_hash
+   * @param userId
+   * @param avatarHash
    * @returns
    */
-  userAvatar(user_id: string, avatar_hash: string) {
-    return `${CDN_URL}/avatars/${user_id}/${avatar_hash}.png`;
+  userAvatar(userId: string, avatarHash: string) {
+    return `${CDN_URL}/avatars/${userId}/${avatarHash}.png`;
   }
 
   /**
    *
-   * @param user_id
-   * @param avatar_hash
+   * @param userId
+   * @param avatarHash
    * @returns
    */
-  getUserUrl(user_id: string, avatar_hash: string) {
-    const url = `/avatars/${user_id}/${avatar_hash}.png`;
+  getUserUrl(userId: string, avatarHash: string) {
+    const url = `/avatars/${userId}/${avatarHash}.png`;
 
     return this.requestCDN({
       url: url,
@@ -79,20 +79,22 @@ export class DCAPI {
 
   /**
    *
-   * @param channel_id
+   * @param channelId
    * @param data
    * @param headers
    * @returns
    */
-  async channelsMessagesForm(channel_id: string, param: MessageData = {}, img?: string | Buffer | Readable | Buffer[]) {
+  async channelsMessagesForm(channelId: string, param: MessageData = {}, img?: string | Buffer | Readable | Buffer[]) {
     const formData = new FormData();
 
     // Discord multipart 规范：结构化字段统一塞进 payload_json，文件用 files[0]/files[1]...
     // 否则数组类字段（embeds / components / attachments）会被强转为字符串，导致 4000 Arrays are not supported
     const files = Array.isArray(img) ? img : img ? [img] : [];
+
     for (const [index, file] of files.entries()) {
       const from = await createPicFrom(file, param.attachments?.[index]?.filename);
-      if (!from) throw new Error('Discord 附件读取失败');
+
+      if (!from) { throw new Error('Discord 附件读取失败'); }
       formData.append(`files[${index}]`, from.picData, from.name);
     }
 
@@ -100,7 +102,7 @@ export class DCAPI {
 
     return this.request({
       method: 'post',
-      url: `channels/${channel_id}/messages`,
+      url: `channels/${channelId}/messages`,
       data: formData,
       headers: {
         'Content-Type': 'multipart/form-data'
@@ -110,15 +112,15 @@ export class DCAPI {
 
   /**
    *
-   * @param channel_id
+   * @param channelId
    * @param data
    * @param headers
    * @returns
    */
-  channelsMessages(channel_id: string, data: MessageData = {}) {
+  channelsMessages(channelId: string, data: MessageData = {}) {
     return this.request({
       method: 'post',
-      url: `channels/${channel_id}/messages`,
+      url: `channels/${channelId}/messages`,
       data: data
     });
   }
@@ -131,12 +133,12 @@ export class DCAPI {
   /**
    * 创建form
    * @param image
-   * @param msg_id
+   * @param msgId
    * @param content
    * @param name
    * @returns
    */
-  async createFrom(image: Buffer, msg_id: string, content: any, Name = 'image.jpg') {
+  async createFrom(image: Buffer, msgId: string, content: any, Name = 'image.jpg') {
     const from = await createPicFrom(image, Name);
 
     if (!from) {
@@ -145,7 +147,7 @@ export class DCAPI {
     const { picData, name } = from;
     const formdata = new FormData();
 
-    formdata.append('msg_id', msg_id);
+    formdata.append('msg_id', msgId);
     if (typeof content === 'string') {
       formdata.append('content', content);
     }
@@ -161,7 +163,7 @@ export class DCAPI {
    * @returns
    */
   async postImage(
-    channel_id: string,
+    channelId: string,
     message: {
       msg_id: string;
       image: Buffer;
@@ -178,7 +180,7 @@ export class DCAPI {
 
     return this.request({
       method: 'post',
-      url: `/channels/${channel_id}/messages`,
+      url: `/channels/${channelId}/messages`,
       headers: {
         'Content-Type': `multipart/form-data; boundary=${dary}`
       },
@@ -195,20 +197,20 @@ export class DCAPI {
    *
    * 获取应用程序角色连接元数据记录
    */
-  applicationRoleConnectionsMetadata(application_id: string) {
+  applicationRoleConnectionsMetadata(applicationId: string) {
     return this.request({
       method: 'get',
-      url: `/applications/${application_id}/role-connections/metadata`
+      url: `/applications/${applicationId}/role-connections/metadata`
     });
   }
   /**
    *
    * 更新应用程序角色连接元数据记录
    */
-  applicationRoleConnectionsMetadataUpdate(application_id: string) {
+  applicationRoleConnectionsMetadataUpdate(applicationId: string) {
     return this.request({
       method: 'put',
-      url: `/applications/${application_id}/role-connections/metadata`
+      url: `/applications/${applicationId}/role-connections/metadata`
     });
   }
 
@@ -235,10 +237,10 @@ export class DCAPI {
    * @param message
    * @returns
    */
-  userMessage(user_id: string) {
+  userMessage(userId: string) {
     return this.request({
       method: 'get',
-      url: `/users/${user_id}`
+      url: `/users/${userId}`
     });
   }
 
@@ -266,10 +268,10 @@ export class DCAPI {
    * 获取当前用户频道成员
    * *********
    */
-  usersMeGuildsMember(guild_id: string) {
+  usersMeGuildsMember(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/users/@me/guilds/${guild_id}/member`
+      url: `/users/@me/guilds/${guildId}/member`
     });
   }
   /**
@@ -277,10 +279,10 @@ export class DCAPI {
    * 获取频道成员
    * *********
    */
-  guildsMember(guild_id: string) {
+  guildsMember(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/member`
+      url: `/guilds/${guildId}/member`
     });
   }
   /**
@@ -288,10 +290,10 @@ export class DCAPI {
    * 离开频道
    * *********
    */
-  usersMeGuildsDelete(guild_id: string) {
+  usersMeGuildsDelete(guildId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/users/@me/guilds/${guild_id}`
+      url: `/users/@me/guilds/${guildId}`
     });
   }
   /**
@@ -299,12 +301,12 @@ export class DCAPI {
    * 创建DM
    * *********
    */
-  userMeChannels(recipient_id: string) {
+  userMeChannels(recipientId: string) {
     return this.request({
       method: 'post',
       url: '/user/@me/channels',
       data: {
-        recipient_id
+        recipient_id: recipientId
       }
     });
   }
@@ -355,10 +357,10 @@ export class DCAPI {
    * 获取当前用户应用程序角色连接
    * *********
    */
-  usersMeApplicationsRoleConnection(application_id: string) {
+  usersMeApplicationsRoleConnection(applicationId: string) {
     return this.request({
       method: 'GET',
-      url: `/users/@me/applications/${application_id}/role-connection`
+      url: `/users/@me/applications/${applicationId}/role-connection`
     });
   }
   /**
@@ -366,10 +368,10 @@ export class DCAPI {
    * 更新当前用户应用程序角色连接
    * *********
    */
-  usersMeApplicationsRoleConnectionUpdate(application_id: string) {
+  usersMeApplicationsRoleConnectionUpdate(applicationId: string) {
     return this.request({
       method: 'PUT',
-      url: `/users/@me/applications/${application_id}/role-connection`
+      url: `/users/@me/applications/${applicationId}/role-connection`
     });
   }
   /**
@@ -394,10 +396,10 @@ export class DCAPI {
    * 获取频道
    * *********
    */
-  guild(guild_id: string) {
+  guild(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}`
+      url: `/guilds/${guildId}`
     });
   }
   /**
@@ -405,10 +407,10 @@ export class DCAPI {
    * 获取频道预览
    * *********
    */
-  guildsPreview(guild_id: string) {
+  guildsPreview(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/preview`
+      url: `/guilds/${guildId}/preview`
     });
   }
   /**
@@ -416,10 +418,10 @@ export class DCAPI {
    * 修改频道
    * *********
    */
-  guildsUpdate(guild_id: string, data?: any) {
+  guildsUpdate(guildId: string, data?: any) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}`,
+      url: `/guilds/${guildId}`,
       data
     });
   }
@@ -429,10 +431,10 @@ export class DCAPI {
    * 删除频道
    * *********
    */
-  guildsDelete(guild_id: string) {
+  guildsDelete(guildId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/guilds/${guild_id}`
+      url: `/guilds/${guildId}`
     });
   }
   /**
@@ -440,10 +442,10 @@ export class DCAPI {
    * 列出活跃的频道线程
    * *********
    */
-  guildsThreadsActive(guild_id: string) {
+  guildsThreadsActive(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/threads/active`
+      url: `/guilds/${guildId}/threads/active`
     });
   }
   /**
@@ -451,10 +453,10 @@ export class DCAPI {
    * 获取频道成员消息
    * *********
    */
-  getGuildMember(guild_id: string, user_id: string) {
+  getGuildMember(guildId: string, userId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/members/${user_id}`
+      url: `/guilds/${guildId}/members/${userId}`
     });
   }
   /**
@@ -462,10 +464,10 @@ export class DCAPI {
    * 列出频道成员
    * *********
    */
-  guildsMembers(guild_id: string, params?: { limit: number; after?: string }) {
+  guildsMembers(guildId: string, params?: { limit: number; after?: string }) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/members`,
+      url: `/guilds/${guildId}/members`,
       params
     });
   }
@@ -474,10 +476,10 @@ export class DCAPI {
    * 搜索频道成员
    * *********
    */
-  guildsMembersSearch(guild_id: string) {
+  guildsMembersSearch(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/members/search`
+      url: `/guilds/${guildId}/members/search`
     });
   }
   /**
@@ -485,10 +487,10 @@ export class DCAPI {
    * 添加频道成员
    * *********
    */
-  guildsMembersAdd(guild_id: string, user_id: string) {
+  guildsMembersAdd(guildId: string, userId: string) {
     return this.request({
       method: 'put',
-      url: `/guilds/${guild_id}/members/${user_id}`
+      url: `/guilds/${guildId}/members/${userId}`
     });
   }
 
@@ -497,10 +499,10 @@ export class DCAPI {
    * 修改频道成员
    * *********
    */
-  guildsMembersUpdate(guild_id: string, user_id: string, data?: any) {
+  guildsMembersUpdate(guildId: string, userId: string, data?: any) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/members/${user_id}`,
+      url: `/guilds/${guildId}/members/${userId}`,
       data
     });
   }
@@ -510,10 +512,10 @@ export class DCAPI {
    * 修改当前成员
    * *********
    */
-  guildsMembersMeNick(guild_id: string) {
+  guildsMembersMeNick(guildId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/members/@me/nick`
+      url: `/guilds/${guildId}/members/@me/nick`
     });
   }
   /**
@@ -521,10 +523,10 @@ export class DCAPI {
    * 修改当前用户昵称
    * *********
    */
-  guildsMembersMeNickUpdate(guild_id: string) {
+  guildsMembersMeNickUpdate(guildId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/members/@me/nick`
+      url: `/guilds/${guildId}/members/@me/nick`
     });
   }
   /**
@@ -532,10 +534,10 @@ export class DCAPI {
    * 获取频道角色
    * *********
    */
-  guildsRoles(guild_id: string) {
+  guildsRoles(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/roles`
+      url: `/guilds/${guildId}/roles`
     });
   }
   /**
@@ -543,10 +545,10 @@ export class DCAPI {
    * 创建频道角色
    * *********
    */
-  guildsRolesCreate(guild_id: string, data?: any) {
+  guildsRolesCreate(guildId: string, data?: any) {
     return this.request({
       method: 'post',
-      url: `/guilds/${guild_id}/roles`,
+      url: `/guilds/${guildId}/roles`,
       data
     });
   }
@@ -555,10 +557,10 @@ export class DCAPI {
    * 修改频道角色位置
    * *********
    */
-  guildsRolesUpdate(guild_id: string) {
+  guildsRolesUpdate(guildId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/roles`
+      url: `/guilds/${guildId}/roles`
     });
   }
   /**
@@ -566,10 +568,10 @@ export class DCAPI {
    * 修改频道角色
    * *********
    */
-  guildsRolesUpdateById(guild_id: string, role_id: string, data?: any) {
+  guildsRolesUpdateById(guildId: string, roleId: string, data?: any) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/roles/${role_id}`,
+      url: `/guilds/${guildId}/roles/${roleId}`,
       data
     });
   }
@@ -578,10 +580,10 @@ export class DCAPI {
    * 添加频道成员角色
    * *********
    */
-  guildsMEmbersRolesAdd(guild_id: string, user_id: string, role_id: string) {
+  guildsMEmbersRolesAdd(guildId: string, userId: string, roleId: string) {
     return this.request({
       method: 'put',
-      url: `/guilds/${guild_id}/members/${user_id}/roles/${role_id}`
+      url: `/guilds/${guildId}/members/${userId}/roles/${roleId}`
     });
   }
   /**
@@ -589,10 +591,10 @@ export class DCAPI {
    * 删除频道成员角色
    * *********
    */
-  guildsMembersRolesDelete(guild_id: string, user_id: string, role_id: string) {
+  guildsMembersRolesDelete(guildId: string, userId: string, roleId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/guilds/${guild_id}/members/${user_id}/roles/${role_id}`
+      url: `/guilds/${guildId}/members/${userId}/roles/${roleId}`
     });
   }
   /**
@@ -600,10 +602,10 @@ export class DCAPI {
    * 删除频道角色
    * *********
    */
-  guildsRolesDelete(guild_id: string, role_id: string) {
+  guildsRolesDelete(guildId: string, roleId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/guilds/${guild_id}/roles/${role_id}`
+      url: `/guilds/${guildId}/roles/${roleId}`
     });
   }
   /**
@@ -611,10 +613,10 @@ export class DCAPI {
    * 删除频道成员
    * *********
    */
-  guildsMembersDelete(guild_id: string, user_id: string) {
+  guildsMembersDelete(guildId: string, userId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/guilds/${guild_id}/members/${user_id}`
+      url: `/guilds/${guildId}/members/${userId}`
     });
   }
   /**
@@ -622,10 +624,10 @@ export class DCAPI {
    * 获取频道禁令
    * *********
    */
-  guildsBans(guild_id: string) {
+  guildsBans(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/bans`
+      url: `/guilds/${guildId}/bans`
     });
   }
   /**
@@ -633,10 +635,10 @@ export class DCAPI {
    * 获得频道禁令
    * *********
    */
-  guildsBansDelete(guild_id: string, user_id: string) {
+  guildsBansDelete(guildId: string, userId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/guilds/${guild_id}/bans/${user_id}`
+      url: `/guilds/${guildId}/bans/${userId}`
     });
   }
 
@@ -645,10 +647,10 @@ export class DCAPI {
    * 创建频道禁令
    * *********
    */
-  guildsBansCreateByUserId(guild_id: string, user_id: string) {
+  guildsBansCreateByUserId(guildId: string, userId: string) {
     return this.request({
       method: 'PUT',
-      url: `/guilds/${guild_id}/bans/${user_id}`
+      url: `/guilds/${guildId}/bans/${userId}`
     });
   }
   /**
@@ -656,10 +658,10 @@ export class DCAPI {
    * 解除频道禁令
    * *********
    */
-  guildsBansDeleteByUserId(guild_id: string, user_id: string) {
+  guildsBansDeleteByUserId(guildId: string, userId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/guilds/${guild_id}/bans/${user_id}`
+      url: `/guilds/${guildId}/bans/${userId}`
     });
   }
   /**
@@ -667,10 +669,10 @@ export class DCAPI {
    * 修改频道MFA级别
    * *********
    */
-  guildsMfa(guild_id: string) {
+  guildsMfa(guildId: string) {
     return this.request({
       method: 'post',
-      url: `/guilds/${guild_id}/mfa`
+      url: `/guilds/${guildId}/mfa`
     });
   }
   /**
@@ -678,10 +680,10 @@ export class DCAPI {
    * 获取频道修剪数量
    * *********
    */
-  guildsPrune(guild_id: string) {
+  guildsPrune(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/prune`
+      url: `/guilds/${guildId}/prune`
     });
   }
   /**
@@ -689,10 +691,10 @@ export class DCAPI {
    * 开始频道修剪
    * *********
    */
-  guildsPruneUpdate(guild_id: string) {
+  guildsPruneUpdate(guildId: string) {
     return this.request({
       method: 'post',
-      url: `/guilds/${guild_id}/prune`
+      url: `/guilds/${guildId}/prune`
     });
   }
   /**
@@ -700,10 +702,10 @@ export class DCAPI {
    * 获取频道邀请
    * *********
    */
-  guildsInvites(guild_id: string) {
+  guildsInvites(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/invites`
+      url: `/guilds/${guildId}/invites`
     });
   }
   /**
@@ -711,10 +713,10 @@ export class DCAPI {
    * 获取频道集成
    * *********
    */
-  guildsIntegrations(guild_id: string) {
+  guildsIntegrations(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/integrations`
+      url: `/guilds/${guildId}/integrations`
     });
   }
   /**
@@ -722,10 +724,10 @@ export class DCAPI {
    * 删除频道集成
    * *********
    */
-  guildsDeleteByIntegrationsId(guild_id: string, integration_id: string) {
+  guildsDeleteByIntegrationsId(guildId: string, integrationId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/guilds/${guild_id}/${integration_id}`
+      url: `/guilds/${guildId}/${integrationId}`
     });
   }
   /**
@@ -733,10 +735,10 @@ export class DCAPI {
    * 获取频道小部件设置
    * *********
    */
-  guildsWidget(guild_id: string) {
+  guildsWidget(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/widget`
+      url: `/guilds/${guildId}/widget`
     });
   }
   /**
@@ -744,10 +746,10 @@ export class DCAPI {
    * 修改频道小部件
    * *********
    */
-  guildsWidgetUpdate(guild_id: string) {
+  guildsWidgetUpdate(guildId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/widget`
+      url: `/guilds/${guildId}/widget`
     });
   }
   /**
@@ -755,10 +757,10 @@ export class DCAPI {
    * 获取频道小部件
    * *********
    */
-  guildsWidgetJSON(guild_id: string) {
+  guildsWidgetJSON(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/widget.json`
+      url: `/guilds/${guildId}/widget.json`
     });
   }
   /**
@@ -766,10 +768,10 @@ export class DCAPI {
    * 获取频道个性网址
    * *********
    */
-  guildVanityUrl(guild_id: string) {
+  guildVanityUrl(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/vanity-url`
+      url: `/guilds/${guildId}/vanity-url`
     });
   }
   /**
@@ -777,10 +779,10 @@ export class DCAPI {
    * 获取频道小部件图像
    * *********
    */
-  guildsWidgetPNG(guild_id: string) {
+  guildsWidgetPNG(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/widget.png`
+      url: `/guilds/${guildId}/widget.png`
     });
   }
   /**
@@ -788,10 +790,10 @@ export class DCAPI {
    * 获取频道欢迎屏幕
    * *********
    */
-  guildsWelconScreen(guild_id: string) {
+  guildsWelconScreen(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/welcome-screen`
+      url: `/guilds/${guildId}/welcome-screen`
     });
   }
   /**
@@ -799,10 +801,10 @@ export class DCAPI {
    * 修改频道欢迎界面
    * *********
    */
-  guildsWelconmeScreen(guild_id: string) {
+  guildsWelconmeScreen(guildId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/welcome-screen`
+      url: `/guilds/${guildId}/welcome-screen`
     });
   }
   /**
@@ -810,10 +812,10 @@ export class DCAPI {
    * 获取频道入职
    * *********
    */
-  guildsOnboarding(guild_id: string) {
+  guildsOnboarding(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/onboarding`
+      url: `/guilds/${guildId}/onboarding`
     });
   }
   /**
@@ -821,10 +823,10 @@ export class DCAPI {
    * 修改频道入职
    * *********
    */
-  guildsOnboardingUpdate(guild_id: string) {
+  guildsOnboardingUpdate(guildId: string) {
     return this.request({
       method: 'PUT',
-      url: `/guilds/${guild_id}/onboarding`
+      url: `/guilds/${guildId}/onboarding`
     });
   }
   /**
@@ -832,10 +834,10 @@ export class DCAPI {
    * 获取公会审核日志
    * *********
    */
-  guildsAuditLogs(guild_id: string) {
+  guildsAuditLogs(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/audit-logs`
+      url: `/guilds/${guildId}/audit-logs`
     });
   }
   /**
@@ -843,10 +845,10 @@ export class DCAPI {
    * 获取自动审核规则
    * *********
    */
-  guildsAutoModerationsRules(guild_id: string, auto_moderation_rule_id: string) {
+  guildsAutoModerationsRules(guildId: string, autoModerationRuleId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/auto-moderation/rules/${auto_moderation_rule_id}`
+      url: `/guilds/${guildId}/auto-moderation/rules/${autoModerationRuleId}`
     });
   }
   /**
@@ -854,10 +856,10 @@ export class DCAPI {
    * 创建自动审核规则
    * *********
    */
-  guildsAutoModerationRulesCreate(guild_id: string) {
+  guildsAutoModerationRulesCreate(guildId: string) {
     return this.request({
       method: 'POST',
-      url: `/guilds/${guild_id}/auto-moderation/rules`
+      url: `/guilds/${guildId}/auto-moderation/rules`
     });
   }
   /**
@@ -865,10 +867,10 @@ export class DCAPI {
    * 修改自动审核规则
    * *********
    */
-  guildsAutoModerationsRulesUpdate(guild_id: string, auto_moderation_rule_id: string) {
+  guildsAutoModerationsRulesUpdate(guildId: string, autoModerationRuleId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/auto-moderation/rules/${auto_moderation_rule_id}`
+      url: `/guilds/${guildId}/auto-moderation/rules/${autoModerationRuleId}`
     });
   }
   /**
@@ -876,10 +878,10 @@ export class DCAPI {
    * 删除自动审核规则
    * *********
    */
-  guildsAutoModerationsRulesDelete(guild_id: string, auto_moderation_rule_id: string) {
+  guildsAutoModerationsRulesDelete(guildId: string, autoModerationRuleId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/guilds/${guild_id}/auto-moderation/rules/${auto_moderation_rule_id}`
+      url: `/guilds/${guildId}/auto-moderation/rules/${autoModerationRuleId}`
     });
   }
   /**
@@ -893,10 +895,10 @@ export class DCAPI {
    * 获取所有子频道
    * *********
    */
-  guildsanyChannels(guild_id: string) {
+  guildsanyChannels(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/channels`
+      url: `/guilds/${guildId}/channels`
     });
   }
   /**
@@ -904,10 +906,10 @@ export class DCAPI {
    * 获取子频道
    * *********
    */
-  guildsChannels(channel_id: string) {
+  guildsChannels(channelId: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}`
+      url: `/channels/${channelId}`
     });
   }
   /**
@@ -915,10 +917,10 @@ export class DCAPI {
    * 修改子频道
    * *********
    */
-  guildsChannelsUpdate(channel_id: string, data?: any) {
+  guildsChannelsUpdate(channelId: string, data?: any) {
     return this.request({
       method: 'PATCH',
-      url: `/channels/${channel_id}`,
+      url: `/channels/${channelId}`,
       data
     });
   }
@@ -927,10 +929,10 @@ export class DCAPI {
    * 删除子频道
    * *********
    */
-  guildsChannelsDELETE(channel_id: string) {
+  guildsChannelsDELETE(channelId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/channels/${channel_id}`
+      url: `/channels/${channelId}`
     });
   }
   /**
@@ -938,10 +940,10 @@ export class DCAPI {
    * 创建子频道
    * *********
    */
-  guildsChannelsCreate(guild_id: string, data?: any) {
+  guildsChannelsCreate(guildId: string, data?: any) {
     return this.request({
       method: 'post',
-      url: `/guilds/${guild_id}/channels`,
+      url: `/guilds/${guildId}/channels`,
       data
     });
   }
@@ -950,10 +952,10 @@ export class DCAPI {
    * 修改子频道位置
    * *********
    */
-  guildsChannelsUpdateposi(guild_id: string) {
+  guildsChannelsUpdateposi(guildId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/channels`
+      url: `/guilds/${guildId}/channels`
     });
   }
 
@@ -962,10 +964,10 @@ export class DCAPI {
    * 获取频道邀请
    * *********
    */
-  getChannelInvites(channel_id: string) {
+  getChannelInvites(channelId: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}/invites`
+      url: `/channels/${channelId}/invites`
     });
   }
   /**
@@ -973,10 +975,10 @@ export class DCAPI {
    * 创建频道邀请
    * *********
    */
-  createChannelInvites(channel_id: string) {
+  createChannelInvites(channelId: string) {
     return this.request({
       method: 'POST',
-      url: `/channels/${channel_id}/invites`
+      url: `/channels/${channelId}/invites`
     });
   }
   /**
@@ -984,10 +986,10 @@ export class DCAPI {
    * 删除频道邀请
    * *********
    */
-  deleteChannelInvites(channel_id: string) {
+  deleteChannelInvites(channelId: string) {
     return this.request({
       method: 'POST',
-      url: `/channels/${channel_id}/invites`
+      url: `/channels/${channelId}/invites`
     });
   }
 
@@ -996,10 +998,10 @@ export class DCAPI {
    *触发输入指示器
    * *********
    */
-  triggerTypingIndicator(channel_id: string) {
+  triggerTypingIndicator(channelId: string) {
     return this.request({
       method: 'POST',
-      url: `/channels/${channel_id}/typing`
+      url: `/channels/${channelId}/typing`
     });
   }
 
@@ -1008,10 +1010,10 @@ export class DCAPI {
    *群组 DM 添加收件人
    * *********
    */
-  groupDMAddRecipient(channel_id: string, user_id: string) {
+  groupDMAddRecipient(channelId: string, userId: string) {
     return this.request({
       method: 'put',
-      url: `/channels/${channel_id}/recipients/${user_id}`
+      url: `/channels/${channelId}/recipients/${userId}`
     });
   }
   /**
@@ -1019,10 +1021,10 @@ export class DCAPI {
    *群组DM删除收件人
    * *********
    */
-  groupDMdeleteRecipient(channel_id: string, user_id: string) {
+  groupDMdeleteRecipient(channelId: string, userId: string) {
     return this.request({
       method: 'delete',
-      url: `/channels/${channel_id}/recipients/${user_id}`
+      url: `/channels/${channelId}/recipients/${userId}`
     });
   }
   /**
@@ -1030,10 +1032,10 @@ export class DCAPI {
    *启动消息开始线程
    * *********
    */
-  startThreadfromMessage(channel_id: string, message_id: string) {
+  startThreadfromMessage(channelId: string, messageId: string) {
     return this.request({
       method: 'post',
-      url: `/channels/${channel_id}/messages/${message_id}/threads`
+      url: `/channels/${channelId}/messages/${messageId}/threads`
     });
   }
   /**
@@ -1041,10 +1043,10 @@ export class DCAPI {
    *启动没有消息的线程
    * *********
    */
-  startThreadwithoutMessag(channel_id: string) {
+  startThreadwithoutMessag(channelId: string) {
     return this.request({
       method: 'post',
-      url: `/channels/${channel_id}/threads`
+      url: `/channels/${channelId}/threads`
     });
   }
   /**
@@ -1052,10 +1054,10 @@ export class DCAPI {
    *在论坛或媒体频道中启动话题
    * *********
    */
-  startThreadinForum(channel_id: string) {
+  startThreadinForum(channelId: string) {
     return this.request({
       method: 'post',
-      url: `/channels/${channel_id}/threads`
+      url: `/channels/${channelId}/threads`
     });
   }
   /**
@@ -1063,10 +1065,10 @@ export class DCAPI {
    *加入话题
    * *********
    */
-  joinThread(channel_id: string) {
+  joinThread(channelId: string) {
     return this.request({
       method: 'PUT',
-      url: `/channels/${channel_id}/thread-members/@me`
+      url: `/channels/${channelId}/thread-members/@me`
     });
   }
   /**
@@ -1074,10 +1076,10 @@ export class DCAPI {
    *添加话题成员
    * *********
    */
-  addThreadMember(channel_id: string, user_id: string) {
+  addThreadMember(channelId: string, userId: string) {
     return this.request({
       method: 'PUT',
-      url: `/channels/${channel_id}/thread-members/${user_id}`
+      url: `/channels/${channelId}/thread-members/${userId}`
     });
   }
   /**
@@ -1085,10 +1087,10 @@ export class DCAPI {
    *删除话题
    * *********
    */
-  leavethread(channel_id: string) {
+  leavethread(channelId: string) {
     return this.request({
       method: 'delete',
-      url: `/channels/${channel_id}/thread-members/@me`
+      url: `/channels/${channelId}/thread-members/@me`
     });
   }
   /**
@@ -1096,10 +1098,10 @@ export class DCAPI {
    *删除线程成员
    * *********
    */
-  removeThreadMember(channel_id: string, user_id: string) {
+  removeThreadMember(channelId: string, userId: string) {
     return this.request({
       method: 'delete',
-      url: `/channels/${channel_id}/thread-members/${user_id}`
+      url: `/channels/${channelId}/thread-members/${userId}`
     });
   }
   /**
@@ -1107,10 +1109,10 @@ export class DCAPI {
    *获取线程成员
    * *********
    */
-  getThreadMember(channel_id: string, user_id: string) {
+  getThreadMember(channelId: string, userId: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}/thread-members/${user_id}`
+      url: `/channels/${channelId}/thread-members/${userId}`
     });
   }
   /**
@@ -1118,10 +1120,10 @@ export class DCAPI {
    *列出线程成员
    * *********
    */
-  listThreadMembers(channel_id: string) {
+  listThreadMembers(channelId: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}/thread-members`
+      url: `/channels/${channelId}/thread-members`
     });
   }
   /**
@@ -1129,10 +1131,10 @@ export class DCAPI {
    *列出公共存档主题
    * *********
    */
-  listPublicArchivedThread(channel_id: string) {
+  listPublicArchivedThread(channelId: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}/threads/archived/public`
+      url: `/channels/${channelId}/threads/archived/public`
     });
   }
   /**
@@ -1140,10 +1142,10 @@ export class DCAPI {
    *列出私有存档线程
    * *********
    */
-  listPrivateArchivedThreads(channel_id: string) {
+  listPrivateArchivedThreads(channelId: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}/threads/archived/private`
+      url: `/channels/${channelId}/threads/archived/private`
     });
   }
   /**
@@ -1151,10 +1153,10 @@ export class DCAPI {
    *列出已加入的私人存档主题
    * *********
    */
-  listoinedPrivateThreads(channel_id: string) {
+  listoinedPrivateThreads(channelId: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}/users/@me/threads/archived/private`
+      url: `/channels/${channelId}/users/@me/threads/archived/private`
     });
   }
 
@@ -1175,10 +1177,10 @@ export class DCAPI {
    * 编辑频道权限
    * *********
    */
-  editChannelPermissions(channel_id: string, overwrite_id: string) {
+  editChannelPermissions(channelId: string, overwriteId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/channels/${channel_id}/permissions/${overwrite_id}`
+      url: `/channels/${channelId}/permissions/${overwriteId}`
     });
   }
   /**
@@ -1186,10 +1188,10 @@ export class DCAPI {
    * 删除频道权限
    * *********
    */
-  deleteChannelPermissions(channel_id: string, overwrite_id: string) {
+  deleteChannelPermissions(channelId: string, overwriteId: string) {
     return this.request({
       method: 'delete',
-      url: `/channels/${channel_id}/permissions/${overwrite_id}`
+      url: `/channels/${channelId}/permissions/${overwriteId}`
     });
   }
   /**
@@ -1203,10 +1205,10 @@ export class DCAPI {
    * 获取子频道消息
    * *********
    */
-  guildsChannelsanymessages(channel_id: string) {
+  guildsChannelsanymessages(channelId: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}/messages`
+      url: `/channels/${channelId}/messages`
     });
   }
   /**
@@ -1214,10 +1216,10 @@ export class DCAPI {
    * 获取单条子频道消息
    * *********
    */
-  guildsChannelsmessages(channel_id: string, message_id: string) {
+  guildsChannelsmessages(channelId: string, messageId: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}/messages/${message_id}`
+      url: `/channels/${channelId}/messages/${messageId}`
     });
   }
   /**
@@ -1225,10 +1227,10 @@ export class DCAPI {
    * 创建子频道消息
    * *********
    */
-  guildsChannelscreatmess(channel_id: string) {
+  guildsChannelscreatmess(channelId: string) {
     return this.request({
       method: 'post',
-      url: `/channels/${channel_id}/messages`
+      url: `/channels/${channelId}/messages`
     });
   }
   /**
@@ -1236,10 +1238,10 @@ export class DCAPI {
    * 交叉发布消息
    * *********
    */
-  crosspostmessages(channel_id: string, message_id: string) {
+  crosspostmessages(channelId: string, messageId: string) {
     return this.request({
       method: 'POST',
-      url: `/channels/${channel_id}/messages/${message_id}/crosspost`
+      url: `/channels/${channelId}/messages/${messageId}/crosspost`
     });
   }
 
@@ -1248,10 +1250,10 @@ export class DCAPI {
    * 创造反应
    * *********
    */
-  createareaction(channel_id: string, message_id: string, emoji: string) {
+  createareaction(channelId: string, messageId: string, emoji: string) {
     return this.request({
       method: 'PUT',
-      url: `/channels/${channel_id}/messages/${message_id}/reactions/${emoji}/@me`
+      url: `/channels/${channelId}/messages/${messageId}/reactions/${emoji}/@me`
     });
   }
   /**
@@ -1259,10 +1261,10 @@ export class DCAPI {
    * 删除自己的反应
    * *********
    */
-  deleteownreaction(channel_id: string, message_id: string, emoji: string) {
+  deleteownreaction(channelId: string, messageId: string, emoji: string) {
     return this.request({
       method: 'DELETE',
-      url: `/channels/${channel_id}/messages/${message_id}/reactions/${emoji}/@me`
+      url: `/channels/${channelId}/messages/${messageId}/reactions/${emoji}/@me`
     });
   }
   /**
@@ -1270,10 +1272,10 @@ export class DCAPI {
    * 删除别人的反应
    * *********
    */
-  deleteareuserction(channel_id: string, message_id: string, emoji: string, user_id: string) {
+  deleteareuserction(channelId: string, messageId: string, emoji: string, userId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/channels/${channel_id}/messages/${message_id}/reactions/${emoji}/${user_id}`
+      url: `/channels/${channelId}/messages/${messageId}/reactions/${emoji}/${userId}`
     });
   }
   /**
@@ -1281,10 +1283,10 @@ export class DCAPI {
    * 获取反应
    * *********
    */
-  getownreaction(channel_id: string, message_id: string, emoji: string) {
+  getownreaction(channelId: string, messageId: string, emoji: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}/messages/${message_id}/reactions/${emoji}`
+      url: `/channels/${channelId}/messages/${messageId}/reactions/${emoji}`
     });
   }
   /**
@@ -1292,10 +1294,10 @@ export class DCAPI {
    * 删除所有反应
    * *********
    */
-  deleteAllreaction(channel_id: string, message_id: string) {
+  deleteAllreaction(channelId: string, messageId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/channels/${channel_id}/messages/${message_id}/reactions`
+      url: `/channels/${channelId}/messages/${messageId}/reactions`
     });
   }
   /**
@@ -1303,10 +1305,10 @@ export class DCAPI {
    * 删除表情符号的所有反应
    * *********
    */
-  deleteAllreactionforEmoji(channel_id: string, message_id: string, emoji: string) {
+  deleteAllreactionforEmoji(channelId: string, messageId: string, emoji: string) {
     return this.request({
       method: 'DELETE',
-      url: `/channels/${channel_id}/messages/${message_id}/reactions/${emoji}`
+      url: `/channels/${channelId}/messages/${messageId}/reactions/${emoji}`
     });
   }
   /**
@@ -1314,10 +1316,10 @@ export class DCAPI {
    * 编辑消息
    * *********
    */
-  editMessage(channel_id: string, message_id: string, data?: any) {
+  editMessage(channelId: string, messageId: string, data?: any) {
     return this.request({
       method: 'PATCH',
-      url: `/channels/${channel_id}/messages/${message_id}`,
+      url: `/channels/${channelId}/messages/${messageId}`,
       data
     });
   }
@@ -1326,10 +1328,10 @@ export class DCAPI {
    * 撤回消息
    * *********
    */
-  deleteMessage(channel_id: string, message_id: string) {
+  deleteMessage(channelId: string, messageId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/channels/${channel_id}/messages/${message_id}`
+      url: `/channels/${channelId}/messages/${messageId}`
     });
   }
   /**
@@ -1337,10 +1339,10 @@ export class DCAPI {
    * 批量删除消息
    * *********
    */
-  bulkdeleteMessage(channel_id: string) {
+  bulkdeleteMessage(channelId: string) {
     return this.request({
       method: 'post',
-      url: `/channels/${channel_id}/messages/bulk-delete`
+      url: `/channels/${channelId}/messages/bulk-delete`
     });
   }
 
@@ -1372,10 +1374,10 @@ export class DCAPI {
    * 关注公告频道
    * *********
    */
-  followAnnouncementChannel(channel_id: string) {
+  followAnnouncementChannel(channelId: string) {
     return this.request({
       method: 'POST',
-      url: `/channels/${channel_id}/followers`
+      url: `/channels/${channelId}/followers`
     });
   }
   /**
@@ -1389,10 +1391,10 @@ export class DCAPI {
    *获取置顶消息
    * *********
    */
-  getPinnedMessages(channel_id: string) {
+  getPinnedMessages(channelId: string) {
     return this.request({
       method: 'get',
-      url: `/channels/${channel_id}/pins`
+      url: `/channels/${channelId}/pins`
     });
   }
 
@@ -1401,10 +1403,10 @@ export class DCAPI {
    *置顶消息
    * *********
    */
-  pinMessage(channel_id: string, message_id: string) {
+  pinMessage(channelId: string, messageId: string) {
     return this.request({
       method: 'put',
-      url: `/channels/${channel_id}/${message_id}`
+      url: `/channels/${channelId}/${messageId}`
     });
   }
   /**
@@ -1412,10 +1414,10 @@ export class DCAPI {
    *取消置顶消息
    * *********
    */
-  deletepinMessage(channel_id: string, message_id: string) {
+  deletepinMessage(channelId: string, messageId: string) {
     return this.request({
       method: 'delete',
-      url: `/channels/${channel_id}/${message_id}`
+      url: `/channels/${channelId}/${messageId}`
     });
   }
 
@@ -1436,10 +1438,10 @@ export class DCAPI {
    *获取贴纸
    * *********
    */
-  getsticker(sticker_id: string) {
+  getsticker(stickerId: string) {
     return this.request({
       method: 'get',
-      url: `/stickers/${sticker_id}`
+      url: `/stickers/${stickerId}`
     });
   }
   /**
@@ -1458,10 +1460,10 @@ export class DCAPI {
    *列出公会贴纸
    * *********
    */
-  listGuildStickers(sticker_id: string) {
+  listGuildStickers(stickerId: string) {
     return this.request({
       method: 'get',
-      url: `/stickers/${sticker_id}/stickers`
+      url: `/stickers/${stickerId}/stickers`
     });
   }
   /**
@@ -1469,10 +1471,10 @@ export class DCAPI {
    *获取公会贴纸
    * *********
    */
-  getGuildSticker(guild_id: string, sticker_id: string) {
+  getGuildSticker(guildId: string, stickerId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/stickers/${sticker_id}`
+      url: `/guilds/${guildId}/stickers/${stickerId}`
     });
   }
   /**
@@ -1480,10 +1482,10 @@ export class DCAPI {
    *创建公会贴纸
    * *********
    */
-  createGuildSticker(guild_id: string) {
+  createGuildSticker(guildId: string) {
     return this.request({
       method: 'post',
-      url: `/guilds/${guild_id}/stickers`
+      url: `/guilds/${guildId}/stickers`
     });
   }
   /**
@@ -1491,10 +1493,10 @@ export class DCAPI {
    *修改公会贴纸
    * *********
    */
-  modifyGuildSticker(guild_id: string, sticker_id: string) {
+  modifyGuildSticker(guildId: string, stickerId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/stickers/${sticker_id}`
+      url: `/guilds/${guildId}/stickers/${stickerId}`
     });
   }
   /**
@@ -1502,10 +1504,10 @@ export class DCAPI {
    *删除公会贴纸
    * *********
    */
-  deleteGuildSticker(guild_id: string, sticker_id: string) {
+  deleteGuildSticker(guildId: string, stickerId: string) {
     return this.request({
       method: 'delete',
-      url: `/guilds/${guild_id}/stickers/${sticker_id}`
+      url: `/guilds/${guildId}/stickers/${stickerId}`
     });
   }
   /**
@@ -1513,10 +1515,10 @@ export class DCAPI {
    *列出公会表情符号
    * *********
    */
-  listGuildEmojis(guild_id: string) {
+  listGuildEmojis(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/emojis`
+      url: `/guilds/${guildId}/emojis`
     });
   }
   /**
@@ -1524,10 +1526,10 @@ export class DCAPI {
    *获取公会表情符号
    * *********
    */
-  getGuildEmoji(guild_id: string, emoji_id: string) {
+  getGuildEmoji(guildId: string, emojiId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/emojis/${emoji_id}`
+      url: `/guilds/${guildId}/emojis/${emojiId}`
     });
   }
   /**
@@ -1535,10 +1537,10 @@ export class DCAPI {
    *创建公会表情符号
    * *********
    */
-  createGuildEmoji(guild_id: string) {
+  createGuildEmoji(guildId: string) {
     return this.request({
       method: 'post',
-      url: `/guilds/${guild_id}/emojis`
+      url: `/guilds/${guildId}/emojis`
     });
   }
   /**
@@ -1546,10 +1548,10 @@ export class DCAPI {
    *修改公会表情
    * *********
    */
-  modifyGuildEmoji(guild_id: string, emoji_id: string) {
+  modifyGuildEmoji(guildId: string, emojiId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/emojis/${emoji_id}`
+      url: `/guilds/${guildId}/emojis/${emojiId}`
     });
   }
   /**
@@ -1557,10 +1559,10 @@ export class DCAPI {
    *删除公会表情符号
    * *********
    */
-  deleteGuildEmoji(guild_id: string, emoji_id: string) {
+  deleteGuildEmoji(guildId: string, emojiId: string) {
     return this.request({
       method: 'delete',
-      url: `/guilds/${guild_id}/emojis/${emoji_id}`
+      url: `/guilds/${guildId}/emojis/${emojiId}`
     });
   }
 
@@ -1587,10 +1589,10 @@ export class DCAPI {
    * 获取频道语音区域
    * *********
    */
-  guildsRegions(guild_id: string) {
+  guildsRegions(guildId: string) {
     return this.request({
       method: 'get',
-      url: `/guilds/${guild_id}/regions`
+      url: `/guilds/${guildId}/regions`
     });
   }
   /**
@@ -1598,10 +1600,10 @@ export class DCAPI {
    * 修改当前用户语音状态
    * *********
    */
-  guildsVoiveStatesMe(guild_id: string) {
+  guildsVoiveStatesMe(guildId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/voice-states/@me`
+      url: `/guilds/${guildId}/voice-states/@me`
     });
   }
   /**
@@ -1609,10 +1611,10 @@ export class DCAPI {
    * 修改用户语音状态
    * *********
    */
-  guildsVoiceStatesUpdate(guild_id: string, user_id: string) {
+  guildsVoiceStatesUpdate(guildId: string, userId: string) {
     return this.request({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/voice-states/${user_id}`
+      url: `/guilds/${guildId}/voice-states/${userId}`
     });
   }
 
@@ -1634,8 +1636,9 @@ export class DCAPI {
    * *********
    */
 
-  gateway() {
+  gateway(signal?: AbortSignal) {
     return this.request({
+      signal,
       method: 'get',
       url: '/gateway'
     }) as Promise<{
@@ -1751,10 +1754,10 @@ export class DCAPI {
   /**
    * 交互后续消息（用于已回调后追加消息）
    */
-  interactionsFollowup(application_id: string, token: string, messageData: any) {
+  interactionsFollowup(applicationId: string, token: string, messageData: any) {
     return this.request({
       method: 'POST',
-      url: `/webhooks/${application_id}/${token}`,
+      url: `/webhooks/${applicationId}/${token}`,
       data: messageData
     });
   }
@@ -1762,10 +1765,10 @@ export class DCAPI {
   /**
    * 交互后续消息（FormData，支持图片附件）
    */
-  interactionsFollowupForm(application_id: string, token: string, formData: any) {
+  interactionsFollowupForm(applicationId: string, token: string, formData: any) {
     return this.request({
       method: 'POST',
-      url: `/webhooks/${application_id}/${token}`,
+      url: `/webhooks/${applicationId}/${token}`,
       data: formData,
       headers: {
         'Content-Type': 'multipart/form-data'
@@ -1784,10 +1787,10 @@ export class DCAPI {
    * 获取全局应用命令列表
    * *********
    */
-  getGlobalApplicationCommands(application_id: string, params?: { with_localizations?: boolean }) {
+  getGlobalApplicationCommands(applicationId: string, params?: { with_localizations?: boolean }) {
     return this.request({
       method: 'GET',
-      url: `/applications/${application_id}/commands`,
+      url: `/applications/${applicationId}/commands`,
       params
     });
   }
@@ -1796,10 +1799,10 @@ export class DCAPI {
    * 创建全局应用命令
    * *********
    */
-  createGlobalApplicationCommand(application_id: string, data: any) {
+  createGlobalApplicationCommand(applicationId: string, data: any) {
     return this.request({
       method: 'POST',
-      url: `/applications/${application_id}/commands`,
+      url: `/applications/${applicationId}/commands`,
       data
     });
   }
@@ -1808,10 +1811,10 @@ export class DCAPI {
    * 获取单个全局应用命令
    * *********
    */
-  getGlobalApplicationCommand(application_id: string, command_id: string) {
+  getGlobalApplicationCommand(applicationId: string, commandId: string) {
     return this.request({
       method: 'GET',
-      url: `/applications/${application_id}/commands/${command_id}`
+      url: `/applications/${applicationId}/commands/${commandId}`
     });
   }
   /**
@@ -1819,10 +1822,10 @@ export class DCAPI {
    * 编辑全局应用命令
    * *********
    */
-  editGlobalApplicationCommand(application_id: string, command_id: string, data: any) {
+  editGlobalApplicationCommand(applicationId: string, commandId: string, data: any) {
     return this.request({
       method: 'PATCH',
-      url: `/applications/${application_id}/commands/${command_id}`,
+      url: `/applications/${applicationId}/commands/${commandId}`,
       data
     });
   }
@@ -1831,10 +1834,10 @@ export class DCAPI {
    * 删除全局应用命令
    * *********
    */
-  deleteGlobalApplicationCommand(application_id: string, command_id: string) {
+  deleteGlobalApplicationCommand(applicationId: string, commandId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/applications/${application_id}/commands/${command_id}`
+      url: `/applications/${applicationId}/commands/${commandId}`
     });
   }
   /**
@@ -1842,10 +1845,10 @@ export class DCAPI {
    * 批量覆盖全局应用命令
    * *********
    */
-  bulkOverwriteGlobalApplicationCommands(application_id: string, data: any[]) {
+  bulkOverwriteGlobalApplicationCommands(applicationId: string, data: any[]) {
     return this.request({
       method: 'PUT',
-      url: `/applications/${application_id}/commands`,
+      url: `/applications/${applicationId}/commands`,
       data
     });
   }
@@ -1854,10 +1857,10 @@ export class DCAPI {
    * 获取公会应用命令列表
    * *********
    */
-  getGuildApplicationCommands(application_id: string, guild_id: string, params?: { with_localizations?: boolean }) {
+  getGuildApplicationCommands(applicationId: string, guildId: string, params?: { with_localizations?: boolean }) {
     return this.request({
       method: 'GET',
-      url: `/applications/${application_id}/guilds/${guild_id}/commands`,
+      url: `/applications/${applicationId}/guilds/${guildId}/commands`,
       params
     });
   }
@@ -1866,10 +1869,10 @@ export class DCAPI {
    * 创建公会应用命令
    * *********
    */
-  createGuildApplicationCommand(application_id: string, guild_id: string, data: any) {
+  createGuildApplicationCommand(applicationId: string, guildId: string, data: any) {
     return this.request({
       method: 'POST',
-      url: `/applications/${application_id}/guilds/${guild_id}/commands`,
+      url: `/applications/${applicationId}/guilds/${guildId}/commands`,
       data
     });
   }
@@ -1878,10 +1881,10 @@ export class DCAPI {
    * 获取单个公会应用命令
    * *********
    */
-  getGuildApplicationCommand(application_id: string, guild_id: string, command_id: string) {
+  getGuildApplicationCommand(applicationId: string, guildId: string, commandId: string) {
     return this.request({
       method: 'GET',
-      url: `/applications/${application_id}/guilds/${guild_id}/commands/${command_id}`
+      url: `/applications/${applicationId}/guilds/${guildId}/commands/${commandId}`
     });
   }
   /**
@@ -1889,10 +1892,10 @@ export class DCAPI {
    * 编辑公会应用命令
    * *********
    */
-  editGuildApplicationCommand(application_id: string, guild_id: string, command_id: string, data: any) {
+  editGuildApplicationCommand(applicationId: string, guildId: string, commandId: string, data: any) {
     return this.request({
       method: 'PATCH',
-      url: `/applications/${application_id}/guilds/${guild_id}/commands/${command_id}`,
+      url: `/applications/${applicationId}/guilds/${guildId}/commands/${commandId}`,
       data
     });
   }
@@ -1901,10 +1904,10 @@ export class DCAPI {
    * 删除公会应用命令
    * *********
    */
-  deleteGuildApplicationCommand(application_id: string, guild_id: string, command_id: string) {
+  deleteGuildApplicationCommand(applicationId: string, guildId: string, commandId: string) {
     return this.request({
       method: 'DELETE',
-      url: `/applications/${application_id}/guilds/${guild_id}/commands/${command_id}`
+      url: `/applications/${applicationId}/guilds/${guildId}/commands/${commandId}`
     });
   }
   /**
@@ -1912,10 +1915,10 @@ export class DCAPI {
    * 批量覆盖公会应用命令
    * *********
    */
-  bulkOverwriteGuildApplicationCommands(application_id: string, guild_id: string, data: any[]) {
+  bulkOverwriteGuildApplicationCommands(applicationId: string, guildId: string, data: any[]) {
     return this.request({
       method: 'PUT',
-      url: `/applications/${application_id}/guilds/${guild_id}/commands`,
+      url: `/applications/${applicationId}/guilds/${guildId}/commands`,
       data
     });
   }
@@ -1924,10 +1927,10 @@ export class DCAPI {
    * 获取公会应用命令权限列表
    * *********
    */
-  getGuildApplicationCommandPermissions(application_id: string, guild_id: string) {
+  getGuildApplicationCommandPermissions(applicationId: string, guildId: string) {
     return this.request({
       method: 'GET',
-      url: `/applications/${application_id}/guilds/${guild_id}/commands/permissions`
+      url: `/applications/${applicationId}/guilds/${guildId}/commands/permissions`
     });
   }
   /**
@@ -1935,10 +1938,10 @@ export class DCAPI {
    * 获取应用命令权限
    * *********
    */
-  getApplicationCommandPermissions(application_id: string, guild_id: string, command_id: string) {
+  getApplicationCommandPermissions(applicationId: string, guildId: string, commandId: string) {
     return this.request({
       method: 'GET',
-      url: `/applications/${application_id}/guilds/${guild_id}/commands/${command_id}/permissions`
+      url: `/applications/${applicationId}/guilds/${guildId}/commands/${commandId}/permissions`
     });
   }
   /**
@@ -1946,10 +1949,10 @@ export class DCAPI {
    * 编辑应用命令权限
    * *********
    */
-  editApplicationCommandPermissions(application_id: string, guild_id: string, command_id: string, data: any) {
+  editApplicationCommandPermissions(applicationId: string, guildId: string, commandId: string, data: any) {
     return this.request({
       method: 'PUT',
-      url: `/applications/${application_id}/guilds/${guild_id}/commands/${command_id}/permissions`,
+      url: `/applications/${applicationId}/guilds/${guildId}/commands/${commandId}/permissions`,
       data
     });
   }

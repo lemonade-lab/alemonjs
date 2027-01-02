@@ -1,3 +1,5 @@
+import { ExponentialBackoff, noJitterGenerator, type IBackoff } from 'cockatiel';
+import timers from 'node:timers/promises';
 import { createCipheriv } from 'node:crypto';
 import { mkdir, readFile, rm } from 'node:fs/promises';
 import { retryFileOperation, withFileQueue, writeAtomicFile } from 'alemonjs/file-storage';
@@ -58,10 +60,10 @@ export class WeChatClient {
   public token: string | null;
   public syncBuf: string;
   public contextToken: string;
-  private isRunning: boolean;
-  private messageHandlers: ((msg: WeChatMessage) => Promise<void>)[];
+  private polling?: AbortController;
+  private messageHandlers: ((msg: WeChatMessage) => void | Promise<void>)[];
   private errorHandlers: ((error: Error) => void)[];
-  private sessionExpiredHandlers: (() => void)[];
+  private sessionExpiredHandlers: (() => void | Promise<void>)[];
   private logger: Logger;
   // Fixed per-client UIN (weclaw generates one per client instance, not per request)
   private wechatUIN: string;
@@ -77,7 +79,6 @@ export class WeChatClient {
     this.token = options.token || null;
     this.syncBuf = '';
     this.contextToken = '';
-    this.isRunning = false;
     this.messageHandlers = [];
     this.errorHandlers = [];
     this.sessionExpiredHandlers = [];
@@ -103,10 +104,11 @@ export class WeChatClient {
     let url = `${this.baseUrl}/${endpoint.replace(/^\//, '')}`;
     const headers = { ...this.buildHeaders(options.tokenRequired), ...options.headers };
 
+    const timeout = AbortSignal.timeout(options.timeout || this.apiTimeout);
     const fetchOptions: RequestInit = {
       method,
       headers,
-      signal: AbortSignal.timeout(options.timeout || this.apiTimeout)
+      signal: options.signal ? AbortSignal.any([timeout, options.signal]) : timeout
     };
 
     if (options.params) {
@@ -151,23 +153,26 @@ export class WeChatClient {
     return json;
   }
 
-  async getQRCode(): Promise<any> {
-    return this.request('GET', 'ilink/bot/get_bot_qrcode', {
+  async getQRCode(signal?: AbortSignal): Promise<any> {
+    return await this.request('GET', 'ilink/bot/get_bot_qrcode', {
+      signal,
       params: { bot_type: '3' },
       timeout: 15000
     });
   }
 
-  async pollQRStatus(qrcode: string): Promise<any> {
-    return this.request('GET', 'ilink/bot/get_qrcode_status', {
+  async pollQRStatus(qrcode: string, signal?: AbortSignal): Promise<any> {
+    return await this.request('GET', 'ilink/bot/get_qrcode_status', {
+      signal,
       params: { qrcode },
       timeout: this.longPollTimeout,
       headers: { 'iLink-App-ClientVersion': '1' }
     });
   }
 
-  async getUpdates(syncBuf?: string): Promise<any> {
-    return this.request('POST', 'ilink/bot/getupdates', {
+  async getUpdates(syncBuf?: string, signal?: AbortSignal): Promise<any> {
+    return await this.request('POST', 'ilink/bot/getupdates', {
+      signal,
       body: {
         base_info: { channel_version: '1.0.0' },
         get_updates_buf: syncBuf || ''
@@ -178,7 +183,7 @@ export class WeChatClient {
   }
 
   async sendMessage(toUserId: string, itemList: any[], contextToken: string): Promise<any> {
-    return this.request('POST', 'ilink/bot/sendmessage', {
+    return await this.request('POST', 'ilink/bot/sendmessage', {
       body: {
         base_info: {},
         msg: {
@@ -196,7 +201,7 @@ export class WeChatClient {
   }
 
   async getUploadUrl(params: any): Promise<any> {
-    return this.request('POST', 'ilink/bot/getuploadurl', {
+    return await this.request('POST', 'ilink/bot/getuploadurl', {
       body: {
         ...params,
         base_info: {}
@@ -244,7 +249,7 @@ export class WeChatClient {
     return response.headers.get('x-encrypted-param') || '';
   }
 
-  onMessage(handler: (msg: WeChatMessage) => Promise<void>): void {
+  onMessage(handler: (msg: WeChatMessage) => void | Promise<void>): void {
     this.messageHandlers.push(handler);
   }
 
@@ -252,7 +257,7 @@ export class WeChatClient {
     this.errorHandlers.push(handler);
   }
 
-  onSessionExpired(handler: () => void): void {
+  onSessionExpired(handler: () => void | Promise<void>): void {
     this.sessionExpiredHandlers.push(handler);
   }
 
@@ -262,23 +267,28 @@ export class WeChatClient {
     }
   }
 
-  private emitError(error: Error): void {
-    for (const handler of this.errorHandlers) {
-      handler(error);
-    }
-  }
-
-  private emitSessionExpired(): void {
-    for (const handler of this.sessionExpiredHandlers) {
-      handler();
+  #notify(callback: () => void | Promise<void>): void {
+    try {
+      Promise.resolve(callback()).catch(error => this.logger.error('Client callback failed:', error));
+    } catch (error) {
+      this.logger.error('Client callback failed:', error);
     }
   }
 
   async startPolling(): Promise<void> {
-    if (this.isRunning) {
-      return;
+    if (this.polling) { return; }
+    const controller = new AbortController();
+
+    this.polling = controller;
+    try {
+      await this.#poll(controller.signal);
+    } finally {
+      if (this.polling === controller) { this.polling = undefined; }
     }
-    this.isRunning = true;
+  }
+
+  async #poll(signal: AbortSignal): Promise<void> {
+    let retry: IBackoff<unknown> | undefined;
     let failures = 0;
     let bufResets = 0;
 
@@ -292,21 +302,22 @@ export class WeChatClient {
 
     this.logger.info('Starting message polling...');
 
-    const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
+    const sleep = (ms: number) => timers.setTimeout(ms, undefined, { signal }).catch(error => {
+      if (!signal.aborted) { throw error; }
+    });
 
-    while (this.isRunning) {
+    while (!signal.aborted) {
       try {
-        const result = await this.getUpdates(this.syncBuf);
+        const result = await this.getUpdates(this.syncBuf, signal);
+
+        if (signal.aborted) { return; }
+        retry = undefined;
 
         failures = 0;
 
         if (result.get_updates_buf && result.get_updates_buf !== this.syncBuf) {
           this.syncBuf = result.get_updates_buf;
-          try {
-            this.onSyncBufPersist?.(this.syncBuf);
-          } catch (err) {
-            this.logger.warn('Failed to persist sync buf:', err);
-          }
+          this.#notify(() => this.onSyncBufPersist?.(this.syncBuf));
         }
 
         const msgs = result.msgs || [];
@@ -317,7 +328,7 @@ export class WeChatClient {
 
         // Dispatch concurrently — a slow handler must never stall the poll loop
         for (const msg of msgs) {
-          if (!this.isRunning) {
+          if (signal.aborted) {
             break;
           }
           void this.emitMessage(msg).catch(err => {
@@ -325,6 +336,7 @@ export class WeChatClient {
           });
         }
       } catch (error: any) {
+        if (signal.aborted) { return; }
         const errcode = Number(error?.errcode ?? 0);
         const ret = Number(error?.ret ?? 0);
         const message = String(error?.message ?? error);
@@ -337,17 +349,15 @@ export class WeChatClient {
             bufResets++;
             this.logger.warn(`Session issue (errcode=${errcode}), resetting sync buf and retrying (${bufResets}/${maxBufResets})`);
             this.syncBuf = '';
-            try {
-              this.onSyncBufPersist?.('');
-            } catch {
-              // Persistence failure is non-fatal here
-            }
+            this.#notify(() => this.onSyncBufPersist?.(''));
             await sleep(sessionExpiredBackoff);
             continue;
           }
 
           this.logger.error('Session expired (token invalid):', message);
-          this.emitSessionExpired();
+          // A re-login handler may immediately start a new poll.
+          this.polling = undefined;
+          for (const handler of this.sessionExpiredHandlers) { this.#notify(handler); }
 
           return;
         }
@@ -364,10 +374,13 @@ export class WeChatClient {
         }
 
         failures++;
-        const backoff = Math.min(initialBackoff * 2 ** (failures - 1), maxBackoff);
+        retry = retry?.next(undefined) ?? new ExponentialBackoff({
+          initialDelay: initialBackoff, maxDelay: maxBackoff, generator: noJitterGenerator
+        }).next();
+        const backoff = retry.duration;
 
         this.logger.warn(`Polling error (attempt ${failures}), retrying in ${backoff / 1000}s:`, message);
-        this.emitError(error);
+        for (const handler of this.errorHandlers) { this.#notify(() => handler(error)); }
         await sleep(backoff);
       }
     }
@@ -376,7 +389,10 @@ export class WeChatClient {
   }
 
   stopPolling(): void {
-    this.isRunning = false;
+    const controller = this.polling;
+
+    this.polling = undefined;
+    controller?.abort();
   }
 
   setCredentials(credentials: Credentials): void {
@@ -454,7 +470,8 @@ export class ContextStorage {
 
       return JSON.parse(raw);
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { throw error; }
+
       return { syncBuf: '', contextToken: '' };
     }
   }
@@ -465,9 +482,11 @@ export class ContextStorage {
 
     if (active) {
       active.next = { ...active.next, ...data };
+
       return;
     }
-    const batch = { next: data as ContextUpdate | undefined };
+    const batch: { next?: ContextUpdate } = { next: data };
+
     this.pending.set(botId, batch);
     const drain = async () => {
       while (batch.next) {
@@ -479,7 +498,8 @@ export class ContextStorage {
         } catch (error) {
           warn(error);
           batch.next = { ...update, ...batch.next };
-          setTimeout(drain, 30_000).unref();
+          setTimeout(() => void drain(), 30_000).unref();
+
           return;
         }
       }

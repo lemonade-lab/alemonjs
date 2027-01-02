@@ -1,3 +1,5 @@
+import { ExponentialBackoff, noJitterGenerator, type IBackoff } from 'cockatiel';
+import https from 'https';
 import WebSocket from 'ws';
 import http from 'http';
 import { logger } from 'alemonjs';
@@ -36,6 +38,8 @@ export class MilkyClient extends MilkyAPI {
   #heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   #reconnectTimer: ReturnType<typeof setTimeout> | null = null;
   #reconnectAttempts = 0;
+  #backoff?: IBackoff<unknown>;
+  #handshake?: NodeJS.Timeout;
   #closedByUser = false;
 
   constructor(options: MilkyClientOptions) {
@@ -98,7 +102,7 @@ export class MilkyClient extends MilkyAPI {
   }
 
   #emit(name: string, event: any) {
-    this.#events[name as keyof MilkyEventMap]?.(event);
+    Promise.resolve(this.#events[name as keyof MilkyEventMap]?.(event)).catch(error => logger.error('[Milky] 事件处理失败', error));
   }
 
   on<T extends keyof MilkyEventMap>(key: T, val: (event: MilkyEventMap[T]) => any) {
@@ -127,25 +131,52 @@ export class MilkyClient extends MilkyAPI {
 
   #startHeartbeat(ws: WebSocket) {
     this.#clearHeartbeat();
+    let waiting = false;
+
+    ws.on('pong', () => { waiting = false; });
+    // Active event streams also prove liveness, even on gateways without pong.
+    ws.on('message', () => {
+      if (ws !== this.#ws) { return; }
+      waiting = false;
+      this.#heartbeatTimer?.refresh();
+    });
     this.#heartbeatTimer = setInterval(() => {
-      if (ws.readyState === WebSocket.OPEN) {
-        try {
-          ws.ping();
-        } catch (error: any) {
-          logger.warn(`[Milky] WebSocket 心跳失败: ${error?.message ?? error}`);
-        }
+      if (ws !== this.#ws || ws.readyState !== WebSocket.OPEN) { return; }
+      if (waiting) { return this.#scheduleReconnect('WebSocket 心跳超时'); }
+      waiting = true;
+      try {
+        ws.ping(error => {
+          if (error && ws === this.#ws) { this.#scheduleReconnect('WebSocket 心跳失败'); }
+        });
+      } catch {
+        this.#scheduleReconnect('WebSocket 心跳失败');
       }
     }, this.#options.heartbeat ?? defaultHeartbeat);
   }
 
-  #resetReconnectAttempts() {
-    this.#reconnectAttempts = 0;
+  #release() {
+    clearTimeout(this.#handshake);
+    this.#clearHeartbeat();
+    const ws = this.#ws;
+    const req = this.#sseRequest;
+
+    this.#ws = null;
+    this.#sseRequest = null;
+    req?.destroy();
+    ws?.terminate();
   }
 
   #getReconnectDelay() {
     const base = this.#options.reconnect_interval ?? defaultReconnect;
 
-    return Math.min(base * 2 ** Math.min(this.#reconnectAttempts, 5), 30_000);
+    // Preserve the original 2x first delay, 32x multiplier cap and 30s ceiling.
+    this.#backoff = this.#backoff?.next(undefined) ?? new ExponentialBackoff({
+      initialDelay: base * 2,
+      maxDelay: Math.min(base * 32, 30_000),
+      generator: noJitterGenerator
+    }).next();
+
+    return this.#backoff.duration;
   }
 
   #scheduleReconnect(reason: string) {
@@ -156,46 +187,42 @@ export class MilkyClient extends MilkyAPI {
       return;
     }
 
+    this.#release();
+    if (this.getConnectionStatus().state !== 'failed') { this.updateConnectionStatus({ state: 'offline', reason }); }
     this.#reconnectAttempts++;
     const delay = this.#getReconnectDelay();
 
     logger.info(`[Milky] ${reason}，${delay}ms 后重新连接（第 ${this.#reconnectAttempts} 次）`);
     this.#reconnectTimer = setTimeout(() => {
       this.#reconnectTimer = null;
-      this.connect();
+      if (!this.#closedByUser) { this.connect(); }
     }, delay);
   }
 
-  async #onConnect() {
+  async #onConnect(current: () => boolean) {
     try {
       const loginInfo = await this.getLoginInfo();
 
+      if (!current()) { return; }
       if (loginInfo.retcode !== 0 || !loginInfo.data) {
-        const reason = loginInfo.error || loginInfo.wording || 'unknown error';
-
-        this.updateConnectionStatus({ state: 'failed', reason: `获取登录信息失败: ${reason}` });
-        logger.error(`[Milky] 获取登录信息失败: ${reason}`);
-        if (this.#options.connection !== 'webhook') {
-          this.#ws?.close(1000, 'login failed');
-        }
-        if (this.#options.connection !== 'webhook') {
-          this.#scheduleReconnect('初始化失败');
-        }
-
-        return;
+        throw new Error(`获取登录信息失败: ${loginInfo.error || loginInfo.wording || 'unknown error'}`);
       }
-
       const selfId = String(loginInfo.data.uin ?? loginInfo.data.user_id ?? '');
 
-      this.updateConnectionStatus({ state: 'ready', selfId });
+      this.#reconnectAttempts = 0;
+      this.#backoff = undefined;
+      this.updateConnectionStatus({ state: 'ready', selfId, reason: undefined });
       logger.mark(`[Milky] ${loginInfo.data.nickname ?? 'Bot'}(${selfId}) 已连接`);
-      this.#emit('READY', { self_id: selfId, info: loginInfo.data } as MilkyEventMap['READY']);
-    } catch (error: any) {
-      this.updateConnectionStatus({ state: 'failed', reason: error?.message ?? String(error) });
-      logger.error(`[Milky] 初始化失败: ${error?.stack ?? error?.message ?? error}`);
-      if (this.#options.connection !== 'webhook') {
-        this.#scheduleReconnect('初始化失败');
+      try {
+        this.#emit('READY', { self_id: selfId, info: loginInfo.data } as MilkyEventMap['READY']);
+      } catch (error) {
+        logger.error('[Milky] READY 事件处理失败', error);
       }
+    } catch (error: any) {
+      if (!current()) { return; }
+      this.updateConnectionStatus({ state: 'failed', reason: error?.message ?? String(error) });
+      logger.error(`[Milky] 初始化失败: ${error?.message ?? error}`);
+      this.#scheduleReconnect('初始化失败');
     }
   }
 
@@ -211,10 +238,6 @@ export class MilkyClient extends MilkyAPI {
   }
 
   #connectWs() {
-    if (this.#ws && this.#ws.readyState === WebSocket.OPEN) {
-      return;
-    }
-
     const url = this.#buildEventUrl('ws');
 
     if (this.#options.access_token) {
@@ -222,20 +245,20 @@ export class MilkyClient extends MilkyAPI {
     }
 
     const headers = this.#options.access_token ? { Authorization: `Bearer ${this.#options.access_token}` } : undefined;
-    const ws = new WebSocket(url, { headers });
+    const ws = new WebSocket(url, { headers, handshakeTimeout: (this.#options.http_timeout ?? 15) * 1000 });
 
     this.#ws = ws;
     this.updateConnectionStatus({ state: 'connecting', transport: 'ws' });
 
     ws.on('open', () => {
-      logger.info(`[Milky] WebSocket 已连接: ${url}`);
-      this.#resetReconnectAttempts();
+      if (ws !== this.#ws) { return; }
+      logger.info('[Milky] WebSocket 已连接');
       this.#startHeartbeat(ws);
-      void this.#onConnect();
+      void this.#onConnect(() => ws === this.#ws);
     });
 
     ws.on('message', data => {
-      this.#startHeartbeat(ws);
+      if (ws !== this.#ws) { return; }
       try {
         const event = JSON.parse(data.toString());
 
@@ -281,25 +304,28 @@ export class MilkyClient extends MilkyAPI {
       headers.Authorization = `Bearer ${this.#options.access_token}`;
     }
 
-    const req = http.get(url, { headers }, res => {
+    const transport = url.protocol === 'https:' ? https : http;
+    const req = transport.get(url, { headers }, res => {
+      if (this.#sseRequest !== req) { return res.destroy(); }
+      clearTimeout(this.#handshake);
       if (res.statusCode !== 200) {
         this.updateConnectionStatus({ state: 'failed', reason: `SSE HTTP ${res.statusCode}` });
-        req.destroy();
+        res.resume();
         this.#scheduleReconnect('SSE 连接失败');
 
         return;
       }
 
-      this.#resetReconnectAttempts();
       this.updateConnectionStatus({ state: 'connecting', transport: 'sse' });
-      logger.info(`[Milky] SSE 已连接: ${url}`);
-      void this.#onConnect();
+      logger.info('[Milky] SSE 已连接');
+      void this.#onConnect(() => req === this.#sseRequest);
 
       let buffer = '';
 
       res.setEncoding('utf8');
 
       res.on('data', (chunk: string) => {
+        if (req !== this.#sseRequest) { return; }
         buffer += chunk;
 
         // SSE 事件以空行分隔，这里只处理 data: 行。
@@ -308,6 +334,7 @@ export class MilkyClient extends MilkyAPI {
         buffer = events.pop() ?? '';
 
         for (const block of events) {
+          if (req !== this.#sseRequest) { return; }
           const dataLines = block
             .split(/\r?\n/)
             .filter(line => line.startsWith('data:'))
@@ -338,6 +365,7 @@ export class MilkyClient extends MilkyAPI {
       });
 
       res.on('error', (error: Error) => {
+        if (req !== this.#sseRequest) { return; }
         logger.error(`[Milky] SSE 错误: ${error.message}`);
         this.updateConnectionStatus({ state: 'offline', reason: error.message });
         this.#scheduleReconnect('SSE 发生错误');
@@ -345,8 +373,13 @@ export class MilkyClient extends MilkyAPI {
     });
 
     this.#sseRequest = req;
+    this.updateConnectionStatus({ state: 'connecting', transport: 'sse' });
+    this.#handshake = setTimeout(() => {
+      if (req === this.#sseRequest) { this.#scheduleReconnect('SSE 握手超时'); }
+    }, (this.#options.http_timeout ?? 15) * 1000);
 
     req.on('error', (error: Error) => {
+      if (req !== this.#sseRequest) { return; }
       logger.error(`[Milky] SSE 请求错误: ${error.message}`);
       this.updateConnectionStatus({ state: 'offline', reason: error.message });
       this.#scheduleReconnect('SSE 请求错误');
@@ -382,7 +415,9 @@ export class MilkyClient extends MilkyAPI {
         body += chunk;
       });
 
+      req.on('error', () => res.destroy());
       req.on('end', () => {
+        if (server !== this.#server) { return res.writeHead(503).end(); }
         try {
           const event = JSON.parse(body || '{}');
 
@@ -400,20 +435,25 @@ export class MilkyClient extends MilkyAPI {
 
     this.#server = server;
     server.on('error', error => {
+      if (server !== this.#server) { return; }
+      this.updateConnectionStatus({ state: 'failed', reason: error.message });
+      if (!server.listening) { this.#server = null; }
       logger.error(`[Milky] WebHook server error: ${error.message}`);
     });
 
     server.listen(this.#options.webhook_port ?? 17159, () => {
+      if (server !== this.#server) { return; }
       const address = server.address();
       const port = typeof address === 'object' && address ? address.port : this.#options.webhook_port;
 
       logger.info(`[Milky] WebHook 已监听: http://127.0.0.1:${port}${this.#options.webhook_path}`);
       this.updateConnectionStatus({ state: 'connecting', transport: 'webhook' });
-      void this.#onConnect();
+      void this.#onConnect(() => this.#server === server);
     });
   }
 
   connect() {
+    if (this.#ws || this.#sseRequest || this.#server || this.#reconnectTimer) { return; }
     this.#closedByUser = false;
 
     switch (this.#options.connection) {
@@ -437,6 +477,9 @@ export class MilkyClient extends MilkyAPI {
 
   close() {
     this.#closedByUser = true;
+    clearTimeout(this.#handshake);
+    this.#backoff = undefined;
+    this.#reconnectAttempts = 0;
     this.#clearHeartbeat();
     if (this.#reconnectTimer) {
       clearTimeout(this.#reconnectTimer);

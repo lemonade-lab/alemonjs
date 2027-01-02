@@ -22,7 +22,7 @@ const main = () => {
   });
 
   // Register client with CBP and start polling
-  register(client, logger);
+  return register(client, logger);
 };
 
 export default definePlatform({ main });

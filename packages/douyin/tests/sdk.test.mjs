@@ -1,4 +1,4 @@
-/* global Buffer, process, URL, Response, Headers, fetch, AbortController */
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { EventEmitter } from 'node:events';

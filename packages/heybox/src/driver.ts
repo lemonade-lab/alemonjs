@@ -1,3 +1,4 @@
+import { ExponentialBackoff, noJitterGenerator, type IBackoff } from 'cockatiel';
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { messageId, required, RestClient, sendActions, text, type Context } from './utils.js';
@@ -27,33 +28,78 @@ export function createDriver(ctx: Context, Socket: any = WebSocket) {
 
     return r.result;
   };
-  let ws: any;
-  let heartbeat: any;
-  let retry: any;
+  let ws: WebSocket | undefined;
+  let heartbeat: NodeJS.Timeout | undefined;
+  let retry: NodeJS.Timeout | undefined;
+  let backoff: IBackoff<unknown> | undefined;
   let stopped = false;
-  let misses = 0;
+
+  const release = () => {
+    const socket = ws;
+
+    ws = undefined;
+    clearInterval(heartbeat);
+    heartbeat = undefined;
+
+    return socket;
+  };
+  const reconnect = () => {
+    if (stopped || retry) { return; }
+    const socket = release();
+
+    backoff = backoff?.next(undefined) ?? new ExponentialBackoff({
+      initialDelay: 5000, maxDelay: 30000, generator: noJitterGenerator
+    }).next();
+    retry = setTimeout(() => {
+      retry = undefined;
+      if (!stopped) { connect(); }
+    }, backoff.duration);
+    if (socket && socket.readyState !== WebSocket.CLOSED) { socket.terminate?.(); }
+    ctx.state('reconnecting');
+  };
   const connect = () => {
-    ws = new Socket(`wss://chat.xiaoheihe.cn/chatroom/ws/connect?${common}&token=${encodeURIComponent(c.token)}`);
-    ws.on('open', () => {
-      misses = 0;
-      ctx.ready(c.bot_id);
+    if (ws || retry) { return; }
+    stopped = false;
+    let socket: WebSocket;
+
+    try {
+      socket = new Socket(`wss://chat.xiaoheihe.cn/chatroom/ws/connect?${common}&token=${encodeURIComponent(c.token)}`, { handshakeTimeout: 15000 });
+    } catch {
+      reconnect();
+
+      return;
+    }
+    ws = socket;
+    let misses = 0;
+    const fail = () => {
+      if (socket === ws) { reconnect(); }
+    };
+
+    socket.on('open', () => {
+      if (socket !== ws || heartbeat) { return; }
+      backoff = undefined;
       heartbeat = setInterval(() => {
-        if (++misses > 3) {
-          ws.terminate();
-        } else if (ws.readyState === Socket.OPEN) {
-          ws.send('PING');
+        if (socket !== ws) { return; }
+        if (++misses > 3) { return fail(); }
+        if (socket.readyState !== Socket.OPEN) { return; }
+        try {
+          socket.send('PING', error => {
+            if (error) { fail(); }
+          });
+        } catch {
+          fail();
         }
       }, 30_000);
-    });
-    ws.on('error', () => ctx.state('offline'));
-    ws.on('close', () => {
-      clearInterval(heartbeat);
-      ctx.state(stopped ? 'stopped' : 'reconnecting');
-      if (!stopped) {
-        retry = setTimeout(connect, 5000);
+      try {
+        ctx.ready(c.bot_id);
+      } catch {
+        fail();
       }
     });
-    ws.on('message', (raw: any) => {
+    socket.on('error', fail);
+    socket.on('close', fail);
+    socket.on('message', raw => {
+      if (socket !== ws) { return; }
       if (raw.toString() === 'PONG') {
         misses = 0;
 
@@ -124,7 +170,8 @@ export function createDriver(ctx: Context, Socket: any = WebSocket) {
           });
         }
       } catch {
-        ctx.state('ready');
+        // Ignore a malformed frame without changing connection state.
+
       }
     });
   };
@@ -139,11 +186,12 @@ export function createDriver(ctx: Context, Socket: any = WebSocket) {
   };
   const actions = {
     'social.directory': async ({ params: { kind, after } }: any) => {
-      if (kind !== 'groups') throw Error('Expected rooms');
+      if (kind !== 'groups') { throw Error('Expected rooms'); }
       const offset = Number(after || 0);
       const r = await request('v2/room/joined?offset=' + offset + '&limit=50');
       const data = r.result ?? r.data ?? r;
       const rooms = Array.isArray(data) ? data : data.rooms ?? data.items ?? data.list;
+
       return {
         items: rooms.map((x: any) => ({ id: x.room_id ?? x.id, name: x.room_name ?? x.name })),
         next: rooms.length === 50 ? String(offset + 50) : undefined
@@ -172,8 +220,7 @@ export function createDriver(ctx: Context, Socket: any = WebSocket) {
     }),
     'guild.list': () => request('v2/room/joined?offset=0&limit=50'),
     'guild.info': (p: any) => request(`v2/room/view?room_id=${encodeURIComponent(p.GuildId)}`),
-    'member.list': (p: any) =>
-      request(
+    'member.list': (p: any) => request(
         `v2/room/users?room_id=${encodeURIComponent(p.GuildId)}&heybox_id=${encodeURIComponent(c.bot_id ?? '')}&offset=${Number(p.params?.after || 0)}&limit=${
           p.params?.limit ?? 50
         }`
@@ -182,8 +229,7 @@ export function createDriver(ctx: Context, Socket: any = WebSocket) {
     'role.list': (p: any) => request(`v2/room_role/roles?room_id=${encodeURIComponent(p.GuildId)}`),
     'role.assign': (p: any) => request('v2/room_role/grant', 'POST', { room_id: p.GuildId, user_id: Number(p.UserId), role_id: p.RoleId }),
     'role.remove': (p: any) => request('v2/room_role/revoke', 'POST', { room_id: p.GuildId, user_id: Number(p.UserId), role_id: p.RoleId }),
-    'message.edit': (p: any) =>
-      request('v2/channel_msg/update', 'POST', {
+    'message.edit': (p: any) => request('v2/channel_msg/update', 'POST', {
         msg_id: p.MessageId,
         room_id: room(p),
         channel_id: p.ChannelId,
@@ -192,16 +238,14 @@ export function createDriver(ctx: Context, Socket: any = WebSocket) {
         addition: '{}'
       }),
     'message.delete': (p: any) => request('v2/channel_msg/delete', 'POST', { msg_id: p.MessageId, room_id: room(p), channel_id: p.ChannelId }),
-    'reaction.add': (p: any) =>
-      request('v2/channel_msg/emoji/reply', 'POST', {
+    'reaction.add': (p: any) => request('v2/channel_msg/emoji/reply', 'POST', {
         msg_id: p.MessageId,
         room_id: room(p),
         channel_id: p.ChannelId,
         emoji: p.EmojiId,
         is_add: 1
       }),
-    'reaction.remove': (p: any) =>
-      request('v2/channel_msg/emoji/reply', 'POST', {
+    'reaction.remove': (p: any) => request('v2/channel_msg/emoji/reply', 'POST', {
         msg_id: p.MessageId,
         room_id: room(p),
         channel_id: p.ChannelId,
@@ -215,10 +259,13 @@ export function createDriver(ctx: Context, Socket: any = WebSocket) {
     actions,
     start: connect,
     stop: () => {
+      if (stopped) { return; }
       stopped = true;
-      clearInterval(heartbeat);
       clearTimeout(retry);
-      ws?.close();
+      retry = undefined;
+      backoff = undefined;
+      release()?.close();
+      ctx.state('stopped');
     }
   };
 }

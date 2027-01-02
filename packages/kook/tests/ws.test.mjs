@@ -1,0 +1,205 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { once } from 'node:events';
+import { setTimeout as wait } from 'node:timers/promises';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import WebSocket, { WebSocketServer } from 'ws';
+
+async function until(condition) {
+  for (let i = 0; i < 200; i++) {
+    if (condition()) return;
+    await wait(5);
+  }
+  assert.fail(String(condition));
+}
+
+test('kook gateway lifecycle', { timeout: 15000 }, async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'kook-ws-'));
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0 });
+  await once(server, 'listening');
+  const url = 'ws://127.0.0.1:' + server.address().port + '/gateway?custom=1';
+  process.env.CFG_PATH = join(dir, 'config.yaml');
+  writeFileSync(process.env.CFG_PATH, JSON.stringify({ kook: { token: 'test' } }));
+  const { KOOKClient } = await import('../lib/sdk/wss.js');
+  const { getConfig, shutdownLogger } = await import('alemonjs');
+  const client = new KOOKClient({ token: 'test' });
+  const peers = [];
+  const sockets = [];
+  const emit = WebSocket.prototype.emit;
+  t.mock.method(WebSocket.prototype, 'emit', function (name, ...args) {
+    if (name === 'open' && this.url) sockets.push(this);
+    return emit.call(this, name, ...args);
+  });
+  server.on('connection', (ws, req) => {
+    const frames = [];
+    ws.on('message', raw => frames.push(JSON.parse(raw.toString())));
+    ws.on('error', () => {});
+    peers.push({ ws, frames, req, send: frame => ws.send(JSON.stringify(frame)) });
+  });
+  t.after(async () => {
+    client.stop();
+    for (const ws of server.clients) ws.terminate();
+    await new Promise(resolve => server.close(resolve));
+    getConfig().dispose();
+    await shutdownLogger();
+    rmSync(dir, { recursive: true, force: true });
+  });
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const tick = async ms => {
+    t.mock.timers.tick(ms);
+    await wait(15);
+  };
+  let calls = 0;
+  const gateway = async () => {
+    calls++;
+    return { data: { url } };
+  };
+  let complete;
+  client.gateway = signal => new Promise(resolve => {
+    complete = () => resolve({ data: { url } });
+    signal.addEventListener('abort', () => { calls++; });
+  });
+  const abandoned = client.connect();
+  await Promise.resolve();
+  client.stop();
+  complete();
+  await abandoned;
+  assert.equal(calls, 1);
+  calls = 0;
+  client.gateway = gateway;
+  const burst = () => Promise.all(Array.from({ length: 32 }, () => client.connect()));
+  await burst();
+  await until(() => sockets.length === 1);
+  await burst();
+  await wait(10);
+  assert.equal(peers.length, 1);
+  const first = peers[0];
+  first.ws.send('malformed');
+  assert.equal(calls, 1);
+  const errors = [];
+  const received = [];
+  client.on('ERROR', async error => { errors.push(error); });
+  let release;
+  const blocked = new Promise(resolve => { release = resolve; });
+  client.on('MESSAGES_PUBLIC', async event => {
+    received.push(event.id);
+    if (event.id === 1) await blocked;
+    if (event.id === 2) throw Error('handler');
+  });
+  const message = (peer, sn, id = sn) => peer.send({ s: 0, sn, d: { id, type: 1, channel_type: 'GROUP' } });
+  first.send({ s: 1, d: { code: 0, session_id: 'one' } });
+  for (const sn of [1, 3, 3, 2, 1, 4]) message(first, sn);
+  await until(() => received.length === 4);
+  assert.deepEqual(received, [1, 2, 3, 4]);
+  assert(errors.some(e => e.message === 'handler'));
+  message(first, 6);
+  first.send({ s: 2 });
+  await until(() => first.frames.some(f => f.s === 3));
+  await tick(6000);
+  await tick(8000);
+  await until(() => sockets.length === 2);
+  const second = peers[1];
+  const params = new URL(second.req.url, url).searchParams;
+  assert.equal(params.get('resume'), '1');
+  assert.equal(params.get('sn'), '4');
+  assert.equal(params.get('session_id'), 'one');
+  assert.equal(params.get('custom'), '1');
+  second.send({ s: 1, d: { code: 0, session_id: 'one' } });
+  message(second, 5);
+  second.send({ s: 6, d: { session_id: 'two' } });
+  await until(() => received.length === 6);
+  assert.deepEqual(received, [1, 2, 3, 4, 5, 6]);
+  release();
+  sockets[0].emit('close', 1006);
+  sockets[0].emit('message', Buffer.from('{"s":5}'));
+  await tick(30000);
+  await until(() => second.frames.some(f => f.s === 2 && f.sn === 6));
+  second.send({ s: 3 });
+  second.send({ s: 5 });
+  await until(() => sockets[1].readyState === WebSocket.CLOSED);
+  await tick(2000);
+  await until(() => sockets.length === 3);
+  assert.equal(calls, 2);
+  const third = peers[2];
+  assert(!third.req.url.includes('resume'));
+  third.send({ s: 1, d: { code: 0, session_id: 'new' } });
+  message(third, 1, 101);
+  await until(() => received.at(-1) === 101);
+  await tick(30000);
+  await until(() => third.frames.length === 1);
+  await tick(6000);
+  await tick(2000);
+  await tick(6000);
+  await tick(4000);
+  await until(() => third.frames.length === 3);
+  await tick(6000);
+  await until(() => sockets[2].readyState === WebSocket.CLOSED);
+  client.stop();
+  client.stop();
+  const count = peers.length;
+  await tick(120000);
+  assert.equal(peers.length, count);
+  await burst();
+  await until(() => sockets.length === count + 1);
+  // A TCP/WebSocket handshake without a gateway Hello must not hang forever.
+  await tick(6000);
+  await until(() => sockets.at(-1).readyState === WebSocket.CLOSED);
+  client.stop();
+  await tick(120000);
+  assert.equal(peers.length, count + 1);
+  // Discovery failures back off; an obsolete lookup cannot replace a new live socket.
+  client.gateway = async () => { throw new Error('gateway unavailable'); };
+  await burst();
+  client.gateway = gateway;
+  await tick(2000);
+  await until(() => sockets.length === count + 2);
+  client.stop();
+  await until(() => sockets.at(-1).readyState === WebSocket.CLOSED);
+  client.gateway = () => new Promise(resolve => { complete = () => resolve({ data: { url } }); });
+  const old = client.connect();
+  await Promise.resolve();
+  client.stop();
+  client.gateway = gateway;
+  await burst();
+  await until(() => sockets.length === count + 3);
+  complete();
+  await old;
+  await wait(15);
+  assert.equal(peers.length, count + 3);
+  const final = peers.at(-1);
+  final.send({ s: 1, d: { code: 0, session_id: 'overflow' } });
+  for (let sn = 2; sn <= 1026; sn++) message(final, sn);
+  await until(() => sockets.at(-1).readyState === WebSocket.CLOSED);
+  await tick(8000);
+  await until(() => sockets.length === count + 4);
+  assert.equal(new URL(peers.at(-1).req.url, url).searchParams.get('sn'), '0');
+  peers.at(-1).send({ s: 1, d: { code: 40106 } });
+  await until(() => sockets.at(-1).readyState === WebSocket.CLOSED);
+  await tick(4000);
+  await until(() => sockets.length === count + 5);
+  assert(!peers.at(-1).req.url.includes('resume'));
+  // A resumeOK without the missing event must eventually fall back to a fresh session.
+  const gapped = peers.at(-1);
+  gapped.send({ s: 1, d: { code: 0, session_id: 'gap' } });
+  message(gapped, 2);
+  for (const delay of [8000, 16000, 2000]) {
+    const current = peers.at(-1);
+    const socket = sockets.at(-1);
+    const before = sockets.length;
+    if (current !== gapped) current.send({ s: 6, d: { session_id: 'gap' } });
+    current.send({ s: 2 });
+    await until(() => current.frames.some(frame => frame.s === 3));
+    await tick(6000);
+    await until(() => socket.readyState === WebSocket.CLOSED);
+    await tick(delay);
+    await until(() => sockets.length === before + 1);
+    assert.equal(peers.at(-1).req.url.includes('resume'), delay !== 2000);
+  }
+  const fresh = peers.at(-1);
+  fresh.send({ s: 1, d: { code: 0, session_id: 'restarted' } });
+  message(fresh, 1, 201);
+  await until(() => received.at(-1) === 201);
+  assert.deepEqual(received, [1, 2, 3, 4, 5, 6, 101, 201]);
+});

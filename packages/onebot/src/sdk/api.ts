@@ -1,5 +1,5 @@
 import WebSocket from 'ws';
-import { actionResolves, actionTimeouts, generateUniqueId, timeoutTime } from './config';
+import { actionResolves, takeAction, generateUniqueId, timeoutTime } from './config';
 
 export type OneBotConnectionState = 'idle' | 'connecting' | 'ready' | 'offline' | 'failed';
 export type OneBotTransport = 'forward_ws' | 'reverse_ws' | null;
@@ -32,65 +32,35 @@ const send = (
   return new Promise((resolve, reject) => {
     if (ws.readyState !== WebSocket.OPEN) {
       reject(new Error('[OneBot] WebSocket 未连接，动作无法发送'));
+
       return;
     }
     // 设置唯一标识符
     data.echo = id;
-    actionResolves.set(id, {
-      resolve,
-      reject,
-      socket: ws,
-      sending: ['send_message', 'send_private_msg', 'send_group_msg', 'send_msg'].includes(data.action)
-    });
+    const sending = ['send_message', 'send_private_msg', 'send_group_msg', 'send_msg'].includes(data.action);
+    const fail = (error: unknown) => takeAction(id, ws)?.reject(error);
+    const timeout = setTimeout(() => fail(new Error('[OneBot] 动作超时，结果未确认')), timeoutTime);
+
+    actionResolves.set(id, { resolve, reject, socket: ws, sending, timeout });
     try {
       ws.send(JSON.stringify(data), error => {
-        if (!error) return;
-        const timeout = actionTimeouts.get(id);
-        if (timeout) clearTimeout(timeout);
-        actionTimeouts.delete(id);
-        actionResolves.delete(id);
-        reject(error);
+        if (error) { fail(error); }
       });
     } catch (error) {
-      actionResolves.delete(id);
-      reject(error);
-      return;
+      fail(error);
     }
-    // No reply must never be reported as a successful delivery.
-    const timeout = setTimeout(() => {
-      // 被清理了
-      if (!actionResolves.has(id) || !actionTimeouts.has(id)) {
-        return;
-      }
-      // 删除回调
-      actionResolves.delete(id);
-      // 删除超时器
-      actionTimeouts.delete(id);
-      reject(new Error('[OneBot] 动作超时，结果未确认'));
-    }, timeoutTime);
-
-    actionTimeouts.set(id, timeout);
   });
 };
 
-// 消费
 export const consume = (parsedMessage: any, socket: WebSocket) => {
-  // 读取 唯一标识
-  const id = parsedMessage.echo;
-  const pending = actionResolves.get(id);
-  if (!pending || pending.socket !== socket) return;
+  const pending = takeAction(parsedMessage.echo, socket);
+
+  if (!pending) { return; }
   const { resolve, reject, sending } = pending;
 
-  actionResolves.delete(id);
-  // 清除超时器
-  const timeout = actionTimeouts.get(id);
-
-  if (timeout) {
-    actionTimeouts.delete(id);
-    clearTimeout(timeout);
-  }
   if (sending && (parsedMessage.retcode !== 0 || (parsedMessage.status && parsedMessage.status !== 'ok'))) {
     reject(new Error('[OneBot] 发送结果未确认'));
+
     return;
   }
   if (![0, 1].includes(parsedMessage?.retcode)) {

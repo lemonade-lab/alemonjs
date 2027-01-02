@@ -647,11 +647,13 @@ const main = () => {
 
   const onactions = async (data, consume) => {
     const ids = [data.payload?.BotId, data.payload?.event?.BotId, data.payload?.target?.BotId, data.payload?.params?.target?.BotId]
-      .filter(id => id != null && id !== '')
+      .filter(id => id !== null && id !== undefined && id !== '')
       .map(String);
     const botId = ids[0];
-    if (data.action !== 'connection.status' && botId != null && botId !== '') {
+
+    if (data.action !== 'connection.status' && botId !== null && botId !== undefined && botId !== '') {
       const status = client.getConnectionStatus();
+
       if (status.state !== 'ready' || String(botId) !== status.selfId || ids.some(id => id !== botId)) {
         return consume([createResult(ResultCode.FailParams, 'Milky 目标账号与连接不匹配', null)]);
       }
@@ -1067,6 +1069,8 @@ const main = () => {
 
   // 处理 api 调用
   cbp.onapis((data, consume) => void onapis(data, consume));
+
+  return { stop: () => client.close() };
 };
 
 export default definePlatform({ main });

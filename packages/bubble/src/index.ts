@@ -425,6 +425,8 @@ const main = () => {
   };
 
   cbp.onapis((data, consume) => void onapis(data, consume));
+
+  return { stop: () => client.stop() };
 };
 
 export default definePlatform({ main });

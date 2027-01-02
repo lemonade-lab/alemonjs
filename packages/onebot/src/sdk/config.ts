@@ -1,6 +1,7 @@
 import type WebSocket from 'ws';
 type PromiseHandlers = {
   socket: WebSocket;
+  timeout: NodeJS.Timeout;
   sending: boolean;
   resolve: (value: any) => void;
   reject: (reason?: any) => void;
@@ -8,25 +9,27 @@ type PromiseHandlers = {
 
 // 行为回调
 export const actionResolves = new Map<string, PromiseHandlers>();
-// 超时器
-export const actionTimeouts = new Map<string, NodeJS.Timeout>();
-// 生成唯一标识符
-export const generateUniqueId = () => {
-  return Date.now().toString(36) + Math.random().toString(36).substring(2);
+// The first terminal event owns cleanup, including synchronous ws.send callbacks.
+export const takeAction = (id: string, socket: WebSocket) => {
+  const pending = actionResolves.get(id);
+
+  if (!pending) { return; }
+  if (pending.socket !== socket) { return; }
+  actionResolves.delete(id);
+  clearTimeout(pending.timeout);
+
+  return pending;
 };
+// Keep echo unique across sockets even when several actions start in the same tick.
+let sequence = 0;
+
+export const generateUniqueId = () => Date.now().toString(36) + (++sequence).toString(36).padStart(11, '0');
 // 超时时间
 export const timeoutTime = 1000 * 12; // 12秒
 
 /** Reject only requests owned by the disconnected socket. */
 export const rejectPendingActions = (reason: Error, socket: WebSocket) => {
-  for (const [id, { reject, socket: owner }] of actionResolves) {
-    if (owner !== socket) continue;
-    actionResolves.delete(id);
-    const timeout = actionTimeouts.get(id);
-    actionTimeouts.delete(id);
-    if (timeout) {
-      clearTimeout(timeout);
-    }
-    reject(reason);
+  for (const [id, pending] of actionResolves) {
+    if (pending.socket === socket) { takeAction(id, socket)?.reject(reason); }
   }
 };

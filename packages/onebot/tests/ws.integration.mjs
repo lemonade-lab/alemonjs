@@ -3,7 +3,7 @@ import net from 'node:net';
 import { setTimeout as delay } from 'node:timers/promises';
 import WebSocket, { WebSocketServer } from 'ws';
 import { consume, OneBotAPI } from '../lib/sdk/api.js';
-import { rejectPendingActions, actionResolves, actionTimeouts } from '../lib/sdk/config.js';
+import { rejectPendingActions, actionResolves } from '../lib/sdk/config.js';
 import { OneBotClient } from '../lib/sdk/wss.js';
 
 globalThis.logger = { info() {}, warn() {}, error() {} };
@@ -155,6 +155,23 @@ const v12Roster = async () => {
   await waitFor(() => !online().length, 'disconnected roster');
 };
 
+const handshakeRecovery = async () => {
+  let attempts = 0;
+  const { server, url } = await listen({
+    port: 0,
+    verifyClient(_info, done) {
+      if (++attempts === 1) done(false, 503, 'busy');
+      else done(true);
+    }
+  });
+  server.on('connection', ws => ws.send(JSON.stringify({ post_type: 'meta_event', meta_event_type: 'lifecycle', self_id: '1' })));
+  const client = new OneBotClient({ url, access_token: '', reverse_enable: false, reverse_port: 0, version: 11 });
+  client.connect();
+  await waitFor(() => client.getConnectionStatus().state === 'ready', 'retry after HTTP 503');
+  assert.equal(attempts, 2);
+  await close(client, server);
+};
+
 const v12Fallback = async () => {
   const { server, url } = await listen({ port: 0 });
   server.on('connection', ws => ws.send(JSON.stringify({ post_type: 'meta_event', meta_event_type: 'lifecycle', self_id: '1' })));
@@ -240,15 +257,54 @@ async function isolatedReceipts() {
   await assert.rejects(late, /超时/);
   consume({ echo, retcode: 0, data: 'late' }, socket);
   assert.equal(actionResolves.size, 0);
-  assert.equal(actionTimeouts.size, 0);
+}
+
+async function synchronousSettlement() {
+  const client = new OneBotAPI();
+  const timers = new Set();
+  const schedule = globalThis.setTimeout;
+  const cancel = globalThis.clearTimeout;
+  try {
+    globalThis.setTimeout = fn => {
+      timers.add(fn);
+      return fn;
+    };
+    globalThis.clearTimeout = timer => timers.delete(timer);
+    const socket = { readyState: WebSocket.OPEN };
+    client.__ws = socket;
+    const send = () => client.send({ action: 'get_status' });
+    socket.send = (_, done) => done(Error('failed'));
+    await Promise.all(Array.from({ length: 100 }, () => assert.rejects(send(), /failed/)));
+    socket.send = () => { throw Error('throw'); };
+    await assert.rejects(send(), /throw/);
+    const circular = { action: 'get_status' };
+    circular.self = circular;
+    await assert.rejects(client.send(circular), TypeError);
+    socket.send = (raw, done) => {
+      const { echo } = JSON.parse(raw);
+      consume({ echo, retcode: 0, data: 'first' }, socket);
+      done(Error('late'));
+      consume({ echo, retcode: 0, data: 'second' }, socket);
+    };
+    assert.equal(await send(), 'first');
+    socket.send = () => rejectPendingActions(Error('closed'), socket);
+    await assert.rejects(send(), /closed/);
+    assert.equal(timers.size, 0);
+    assert.equal(actionResolves.size, 0);
+  } finally {
+    globalThis.setTimeout = schedule;
+    globalThis.clearTimeout = cancel;
+  }
 }
 
 try {
+  await synchronousSettlement();
   await isolatedReceipts();
   await v12Roster();
   await v12Forward();
   await v12Fallback();
   await v12Reverse();
+  await handshakeRecovery();
   console.log('OneBot WebSocket integration fixtures passed');
 } catch (error) {
   console.error(error);
