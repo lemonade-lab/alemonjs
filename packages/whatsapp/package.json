@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/whatsapp",
-  "version": "2.1.1",
+  "version": "2.1.2",
   "description": "whatsapp social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",

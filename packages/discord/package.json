@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/discord",
-  "version": "2.1.30",
+  "version": "2.1.31",
   "engines": {
     "node": ">=22.19.0"
   },

@@ -1,14 +1,54 @@
-# 开发版变更
+# 版本变更
+
+## alemonjs 2.2.9 与 30 个平台适配器
+
+核心包优化事件窗口、请求清理、热切换和媒体回收，保留旧插件的路由与事件回调类型兼容。适配器更新依赖，改进连接恢复、消息去重与并发处理。
 
 框架、平台适配器、开发工具和项目模板统一要求 Node.js 22.19.0 或更高版本。升级前请运行 `node --version` 检查运行环境。维护源码时可在仓库根目录执行 `nvm install` 和 `nvm use`。
 
-## HTTP 路由迁移
+### HTTP 路由迁移
 
 核心 HTTP 服务、CBP、QQ Bot Webhook 和开发模板已改用 `@koa/router` 16。插件仍通过 `register()` 返回 `koaRouter`，支持单个路由和路由数组。`onHttpError` 的 `kind` 继续使用 `koa-router`。
 
 默认调用 `getRuntimeAppKoaRouters(name)` 或 `listRuntimeAppKoaRouters()` 可取得支持 `get`、`post` 等注册方法的路由实例。仅提供中间件的包装器仍参与 HTTP 分发。需要同时读取包装器时，使用 `getRuntimeAppKoaRouters(name, true)` 或 `listRuntimeAppKoaRouters(true)`，返回值只保证提供分发接口。
 
 自行创建路由的插件应直接声明路由依赖。迁移时安装 `@koa/router`，使用 `import Router, { type RouterContext } from '@koa/router'`，将 `Router.RouterContext` 改为 `RouterContext`。新版自带类型声明。暂未迁移的插件需在自己的依赖中保留 `koa-router`。
+
+### 本次发布版本
+
+| npm 包 | 原版本 | 新版本 |
+|---|---|---|
+| `alemonjs` | 2.2.8 | 2.2.9 |
+| `@alemonjs/bubble` | 2.1.16 | 2.1.17 |
+| `@alemonjs/dingtalk` | 2.1.2 | 2.1.3 |
+| `@alemonjs/discord` | 2.1.30 | 2.1.31 |
+| `@alemonjs/douyin` | 2.1.4 | 2.1.5 |
+| `@alemonjs/douyinbot` | 2.1.2 | 2.1.3 |
+| `@alemonjs/feishu` | 2.1.2 | 2.1.3 |
+| `@alemonjs/google-chat` | 2.1.2 | 2.1.3 |
+| `@alemonjs/heybox` | 2.1.3 | 2.1.4 |
+| `@alemonjs/icqq` | 2.1.3 | 2.1.4 |
+| `@alemonjs/instagram` | 2.1.1 | 2.1.2 |
+| `@alemonjs/irc` | 2.1.3 | 2.1.4 |
+| `@alemonjs/kook` | 2.1.17 | 2.1.18 |
+| `@alemonjs/line` | 2.1.2 | 2.1.3 |
+| `@alemonjs/matrix` | 2.1.3 | 2.1.4 |
+| `@alemonjs/mattermost` | 2.1.3 | 2.1.4 |
+| `@alemonjs/messenger` | 2.1.1 | 2.1.2 |
+| `@alemonjs/milky` | 2.1.3 | 2.1.4 |
+| `@alemonjs/onebot` | 2.1.27 | 2.1.28 |
+| `@alemonjs/qq-bot` | 2.1.66 | 2.1.67 |
+| `@alemonjs/slack` | 2.1.3 | 2.1.4 |
+| `@alemonjs/teams` | 2.1.1 | 2.1.2 |
+| `@alemonjs/telegram` | 2.1.20 | 2.1.21 |
+| `@alemonjs/twitch` | 2.1.3 | 2.1.4 |
+| `@alemonjs/wechat-clawbot` | 2.1.4 | 2.1.5 |
+| `@alemonjs/wechat-kf` | 2.1.3 | 2.1.4 |
+| `@alemonjs/wechat-official` | 2.1.3 | 2.1.4 |
+| `@alemonjs/wechat` | 2.1.3 | 2.1.4 |
+| `@alemonjs/wecom` | 2.1.2 | 2.1.3 |
+| `@alemonjs/whatsapp` | 2.1.1 | 2.1.2 |
+| `@alemonjs/zulip` | 2.1.3 | 2.1.4 |
 
 ## alemonjs 2.2.8、@alemonjs/db 0.0.29 与 18 个平台适配器
 

@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/qq-bot",
-  "version": "2.1.66",
+  "version": "2.1.67",
   "engines": {
     "node": ">=22.19.0"
   },

@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/kook",
-  "version": "2.1.17",
+  "version": "2.1.18",
   "engines": {
     "node": ">=22.19.0"
   },

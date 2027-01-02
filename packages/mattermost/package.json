@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/mattermost",
-  "version": "2.1.3",
+  "version": "2.1.4",
   "description": "mattermost social adapter for AlemonJS",
   "license": "MIT",
   "type": "module",

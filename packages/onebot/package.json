@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/onebot",
-  "version": "2.1.27",
+  "version": "2.1.28",
   "engines": {
     "node": ">=22.19.0"
   },

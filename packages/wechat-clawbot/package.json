@@ -1,6 +1,6 @@
 {
   "name": "@alemonjs/wechat-clawbot",
-  "version": "2.1.4",
+  "version": "2.1.5",
   "engines": {
     "node": ">=22.19.0"
   },
