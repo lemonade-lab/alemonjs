@@ -11,7 +11,7 @@
   "scripts": {
     "docs:check": "node scripts/check-docs.mjs && yarn audit:social",
     "build": "lerna run build",
-    "test": "jest",
+    "test": "tsc -p tsconfig.jest.json && node --experimental-vm-modules node_modules/jest/bin/jest.js",
     "test:command-policy": "yarn workspace alemonjs build && node --test packages/alemonjs/tests/command-policy.test.mjs packages/alemonjs/tests/router-control-flow.test.mjs",
     "bench:generations": "yarn workspace alemonjs build && node packages/alemonjs/tests/generation-promises.bench.mjs",
     "bench:api-router:isolated": "yarn workspace alemonjs build && ALEMON_ISOLATED=1 node --expose-gc packages/alemonjs/tests/api-router.soak.mjs",
@@ -55,6 +55,7 @@
     "@babel/preset-env": "^7.25.7",
     "@babel/preset-typescript": "^7.25.7",
     "@eslint/js": "^9.18.0",
+    "@jest/globals": "^29.7.0",
     "@types/node": "^22.20.8",
     "eslint": "^9.18.0",
     "eslint-config-prettier": "^10.1.8",

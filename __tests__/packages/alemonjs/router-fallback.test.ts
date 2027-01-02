@@ -1,3 +1,4 @@
+import { describe, expect, it } from '@jest/globals';
 import { checkFallbackHint } from '../../../packages/alemonjs/src/application/router/fallback';
 
 describe('checkFallbackHint', () => {

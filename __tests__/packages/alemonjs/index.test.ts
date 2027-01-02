@@ -1,122 +1,106 @@
-import * as alemonjs from 'alemonjs';
-import { existsSync, readFileSync, watch } from 'fs';
-import { parse } from 'yaml';
+import { afterEach, beforeEach, describe, expect, it, jest } from '@jest/globals';
+import * as fs from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { logger } from '../../../packages/alemonjs/src/common/logger';
 
-jest.mock('fs', () => ({
-  existsSync: jest.fn(),
-  readFileSync: jest.fn(),
-  watch: jest.fn()
-}));
+// Drive the directory notification explicitly. Reads and YAML parsing use real files.
+let notify: (event: string, file: string) => void;
+const close = jest.fn();
+const watch = jest.fn((_dir: string, listener: typeof notify) => {
+  notify = listener;
+  return { close, unref: jest.fn() };
+});
+jest.unstable_mockModule('fs', () => ({ ...fs, watch }));
+const { getConfig } = await import('../../../packages/alemonjs/src/common/config');
 
-jest.mock('yaml', () => ({
-  parse: jest.fn()
-}));
-
-describe('ConfigCore', () => {
-  let config;
+describe('getConfig', () => {
+  const original = { argv: process.argv, env: process.env };
+  let dir: string;
+  let path: string;
+  let pkg: string;
 
   beforeEach(() => {
-    // 初始化配置对象
-    config = new alemonjs.ConfigCore('alemon.config.yaml');
+    dir = fs.mkdtempSync(join(tmpdir(), 'alemon-config-'));
+    path = join(dir, 'alemon.config.yaml');
+    pkg = join(dir, 'package.json');
+    process.env = { ...original.env, CFG_PATH: path, PKG_PATH: pkg };
   });
 
   afterEach(() => {
-    jest.clearAllMocks(); // 清除所有模拟的调用
+    getConfig().dispose();
+    Reflect.deleteProperty(globalThis, '__config');
+    process.argv = original.argv;
+    process.env = original.env;
+    jest.useRealTimers();
+    jest.restoreAllMocks();
+    jest.clearAllMocks();
+    fs.rmSync(dir, { recursive: true, force: true });
   });
 
-  it('should read config file correctly', () => {
-    // 模拟文件存在并返回内容
-    const mockData = `
-      key: value
-    `;
-    (existsSync as jest.Mock).mockReturnValue(true);
-    (readFileSync as jest.Mock).mockReturnValue(mockData);
-    (parse as jest.Mock).mockReturnValue({ key: 'value' });
-
-    const value = config.value;
-
-    expect(value).toEqual({ key: 'value' });
-    expect(existsSync).toHaveBeenCalledWith(expect.any(String)); // 不关心路径
-    expect(readFileSync).toHaveBeenCalledWith(expect.any(String), 'utf-8');
-    expect(parse).toHaveBeenCalledWith(mockData);
+  it('reads YAML and reuses the configuration instance', () => {
+    fs.writeFileSync(path, 'key: value');
+    const config = getConfig();
+    expect(config.value).toEqual({ key: 'value' });
+    expect(getConfig()).toBe(config);
   });
 
-  it('should return default value when config file does not exist', () => {
-    (existsSync as jest.Mock).mockReturnValue(false);
-
-    const value = config.value;
-
-    expect(value).toBeNull(); // 默认值为空
+  it('returns an empty mapping when the file is missing', () => {
+    expect(getConfig().value).toEqual({});
   });
 
-  it('should handle error in YAML parsing', () => {
-    const mockData = `
-      key: value
-    `;
-    (existsSync as jest.Mock).mockReturnValue(true);
-    (readFileSync as jest.Mock).mockReturnValue(mockData);
-    (parse as jest.Mock).mockImplementation(() => {
-      throw new Error('Invalid YAML');
-    });
-
-    const value = config.value;
-
-    expect(value).toBeNull(); // 如果解析出错，应该返回 null
+  it('rejects malformed YAML on initial load', () => {
+    fs.writeFileSync(path, 'key: [');
+    expect(() => getConfig().value).toThrow(/YAML/);
   });
 
-  it('should watch config file for changes', () => {
-    const mockData = `
-      key: value
-    `;
-    (existsSync as jest.Mock).mockReturnValue(true);
-    (readFileSync as jest.Mock).mockReturnValue(mockData);
-    (parse as jest.Mock).mockReturnValue({ key: 'value' });
-
-    // 调用 update 方法后，模拟 watch 事件
-    config.value; // 触发更新
-    expect(watch).toHaveBeenCalled();
-    expect(watch).toHaveBeenCalledWith(expect.any(String), expect.any(Function));
+  it('watches the directory, keeps the last valid value and notifies after recovery', () => {
+    jest.useFakeTimers();
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => {});
+    fs.writeFileSync(path, 'key: initial');
+    const config = getConfig();
+    const listener = jest.fn();
+    config.onWatch(listener);
+    expect(watch).toHaveBeenCalledWith(dir, expect.any(Function));
+    fs.writeFileSync(path, 'key: [');
+    notify('change', 'alemon.config.yaml');
+    expect(config.value).toEqual({ key: 'initial' });
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ message: 'Config reload rejected' }));
+    fs.writeFileSync(path, 'key: updated');
+    notify('rename', 'alemon.config.yaml');
+    jest.runOnlyPendingTimers();
+    expect(listener).toHaveBeenCalledTimes(1);
+    expect(listener).toHaveBeenCalledWith({ key: 'updated' });
+    config.dispose();
+    expect(close).toHaveBeenCalledTimes(1);
   });
 
-  it('should parse command line arguments correctly', () => {
-    // 模拟 process.argv
+  it('reads CLI values and distinguishes missing arguments from trailing flags', () => {
     process.argv = ['node', 'index.js', '--key', 'value', '--flag'];
-
-    const argv = config.argv;
-
-    expect(argv).toEqual({
-      key: 'value',
-      flag: true
-    });
+    const { argv } = getConfig();
+    expect(argv.key).toBe('value');
+    expect(argv.flag).toBeUndefined();
+    expect(argv.absent).toBeNull();
   });
 
-  it('should return package.json contents', () => {
-    const mockPackageData = '{"name": "test-package", "version": "1.0.0"}';
-    (existsSync as jest.Mock).mockReturnValue(true);
-    (readFileSync as jest.Mock).mockReturnValue(mockPackageData);
-
-    const packageData = config.package;
-
-    expect(packageData).toEqual(JSON.parse(mockPackageData));
-    expect(existsSync).toHaveBeenCalledWith(expect.any(String));
-    expect(readFileSync).toHaveBeenCalledWith(expect.any(String), 'utf-8');
+  it('reads package metadata from PKG_PATH', () => {
+    const data = { name: 'test-package', version: '1.0.0' };
+    fs.writeFileSync(pkg, JSON.stringify(data));
+    expect(getConfig().package).toEqual(data);
   });
 
-  it('should return null if package.json does not exist', () => {
-    (existsSync as jest.Mock).mockReturnValue(false);
-
-    const packageData = config.package;
-
-    expect(packageData).toBeNull();
+  it('returns null and warns for missing package metadata', () => {
+    const warning = jest.spyOn(logger, 'warn').mockImplementation(() => {});
+    expect(getConfig().package).toBeNull();
+    expect(warning).toHaveBeenCalledWith(expect.objectContaining({ message: 'package.json not found' }));
   });
 
-  it('should log a warning if package.json is not found', () => {
-    const mockWarn = jest.fn();
-    console.warn = mockWarn;
-    (existsSync as jest.Mock).mockReturnValue(false);
-
-    config.package;
-
-    expect(mockWarn).toHaveBeenCalledWith('package.json not found');
+  it('reports malformed package metadata and allows a later retry', () => {
+    const error = jest.spyOn(logger, 'error').mockImplementation(() => {});
+    fs.writeFileSync(pkg, '{');
+    expect(getConfig().package).toBeNull();
+    expect(error).toHaveBeenCalledWith(expect.objectContaining({ message: 'package.json parse error' }));
+    fs.writeFileSync(pkg, '{"name":"recovered"}');
+    expect(getConfig().package?.name).toBe('recovered');
   });
 });

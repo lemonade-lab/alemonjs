@@ -12,7 +12,7 @@ npm --version
 yarn --version
 ```
 
-命令不存在时按下一节安装。本文新项目使用 Node.js 22 系列的最新补丁版、随 Node.js 安装的 npm，以及 Yarn Classic 1.22.22。框架仓库的 `.nvmrc` 固定为 `22.14.0`，维护框架源码时应按该文件切换；不要把仓库版本锁定误认为所有新项目的最低版本声明。
+框架、平台适配器和新项目均要求 Node.js 22.19.0 或更高版本。命令不存在或版本过低时，按下一节安装。新项目建议使用 Node.js 22 系列的最新补丁版、随附的 npm 和 Yarn Classic 1.22.22。维护框架源码时，使用仓库的 `.nvmrc` 切换到最低支持版本 `22.19.0`。
 
 检查父目录中是否已经有 `alemonjs/` 或 `alemonb/`。目录已存在时先读取其 `package.json`，确定是继续已有项目还是换父目录；不要删除、覆盖已有项目。
 
@@ -143,5 +143,13 @@ yarn build
 ```
 
 这里 `nvm install` / `nvm use` 读取根目录 `.nvmrc`；Windows 使用匹配版本的 Node.js 安装方式。源码仓库使用 Yarn workspaces，根目录没有 `dev` 脚本；不要在仓库根目录执行新机器人项目的 `yarn dev`。
+
+### 最低版本回归
+
+在仓库根目录执行 `nvm use`、`yarn install --frozen-lockfile` 和 `yarn test:node-min`。该命令要求当前 Node.js 版本与 `.nvmrc` 完全一致，检查各工作区和模板的版本声明，再构建项目并执行类型检查、Jest、核心和平台测试。单独运行 `yarn test` 可检查 Jest 测试源码的类型并执行全部 Jest 套件。普通开发仍可使用兼容的更高版本。
+
+构建完成后运行 `yarn lint`。它每批检查 `packages` 下的 5 个工作区，批次结束后释放类型检查占用的内存。任一批次出现错误或警告都会使检查失败。最低版本 CI 也执行此检查。需要自动修复时运行 `yarn lint:fix`，随后复查差异并重新运行测试。
+
+GitHub Actions 在拉取请求和推送到 main 时运行同一入口，另行验证两个模板的独立安装及开发模板的测试和构建。升级依赖时保持 Lerna 版本精确锁定，直接声明的 `@types/node` 与根项目保持一致。
 
 本文依据 [`create-alemonjs` 源码](../packages-cl/create-alemonjs/src/index.ts)、[开发模板脚本](../packages-cl/create-alemonjs/template/alemonjs/package.json)及 [bot 模板脚本](../packages-cl/create-alemonjs/template/alemonb/package.json)编写。修改脚手架参数、模板目录或启动脚本时应同步更新本指南。

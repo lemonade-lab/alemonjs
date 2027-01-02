@@ -1,3 +1,4 @@
+import type { ExposeWatchEvent } from '../../../packages/alemonjs/src/types/expose';
 import { describe, beforeEach, it, expect } from '@jest/globals';
 import { Expose, registerExpose, disposeExpose, clearAllExpose } from '../../../packages/alemonjs/src/application/expose';
 
@@ -90,7 +91,7 @@ describe('Expose 协议通信系统', () => {
           write: {
             description: '写入',
             params: { key: 'string' },
-            handler: (v: any) => `wrote:${v}`
+            handler: (v: unknown) => `wrote:${v}`
           }
         }
       });
@@ -158,7 +159,7 @@ describe('Expose 协议通信系统', () => {
 
   describe('watch', () => {
     it('should watch all protocols with global watcher', () => {
-      const events: any[] = [];
+      const events: ExposeWatchEvent[] = [];
 
       simulateRegister(
         'plugin-a',
@@ -191,7 +192,7 @@ describe('Expose 协议通信系统', () => {
     });
 
     it('should unsubscribe via returned function', () => {
-      const events: any[] = [];
+      const events: ExposeWatchEvent[] = [];
 
       simulateRegister(
         'p',
@@ -212,7 +213,7 @@ describe('Expose 协议通信系统', () => {
     });
 
     it('read action should NOT trigger watch', () => {
-      const events: any[] = [];
+      const events: ExposeWatchEvent[] = [];
 
       simulateRegister(
         'p',
