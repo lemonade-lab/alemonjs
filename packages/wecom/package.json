@@ -1,6 +1,9 @@
 {
   "name": "@alemonjs/wecom",
   "version": "2.1.2",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "企业微信",
   "author": "lemonade",
   "license": "MIT",

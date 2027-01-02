@@ -1,6 +1,6 @@
 # @alemonjs/instagram
 
-Instagram Messaging 平台适配器。运行环境 Node.js 22.22+。
+Instagram Messaging 平台适配器。运行环境 Node.js 22.19.0 或更高版本。
 
 ## 接入
 

@@ -23,7 +23,7 @@ ALemonJS 是 Node.js 聊天机器人框架。用控制台管理插件、排查�
 
 ## 快速开始
 
-安装 Node.js、Yarn 及 Agent 自动安装步骤见 [安装指南](./docs/agent-install.md)。先完成环境准备，再在项目父目录执行：
+需要 Node.js 22.19.0 或更高版本。安装 Node.js、Yarn 及 Agent 自动安装步骤见 [安装指南](./docs/agent-install.md)。先完成环境准备，再在项目父目录执行：
 
 ```bash
 npm create alemonjs@latest --yes

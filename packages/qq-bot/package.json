@@ -1,6 +1,9 @@
 {
   "name": "@alemonjs/qq-bot",
   "version": "2.1.66",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "QQ官方平台",
   "author": "lemonade",
   "license": "MIT",

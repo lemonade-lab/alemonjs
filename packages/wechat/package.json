@@ -1,6 +1,9 @@
 {
   "name": "@alemonjs/wechat",
   "version": "2.1.3",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "微信（Wechaty）",
   "author": "lemonade",
   "license": "MIT",

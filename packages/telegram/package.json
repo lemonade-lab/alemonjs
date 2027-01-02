@@ -1,6 +1,9 @@
 {
   "name": "@alemonjs/telegram",
   "version": "2.1.20",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "TG官方平台",
   "author": "lemonade",
   "license": "MIT",

@@ -1,6 +1,9 @@
 {
   "name": "@alemonjs/bubble",
   "version": "2.1.16",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "Bubble官方平台",
   "author": "lemonade",
   "license": "MIT",

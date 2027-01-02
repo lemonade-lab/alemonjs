@@ -1,6 +1,9 @@
 {
   "name": "alemonjs",
   "version": "2.2.8",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "bot script",
   "author": "lemonade",
   "license": "MIT",

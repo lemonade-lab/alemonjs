@@ -31,7 +31,7 @@ jobs:
           fetch-depth: 0
       - uses: actions/setup-node@v6
         with:
-          node-version: 22
+          node-version: '22.19.0'
           package-manager-cache: false
       - name: 发布到 release 分支
         env:

@@ -1,6 +1,6 @@
 # [ALemonJS](https://alemonjs.com)
 
-Node.js 聊天机器人框架。新插件优先使用显式注册，已有插件可继续使用文件发现。
+Node.js 聊天机器人框架，要求 Node.js 22.19.0 或更高版本。新插件优先使用显式注册，已有插件可继续使用文件发现。
 
 [应用加载](#应用启用与加载顺序) · [热重载](#应用包热插拔与热更新) · [路由前缀](#router-dsl-前缀空格) · [消息访问范围](#消息访问范围) · [CLI](./bin/README.md)
 
@@ -59,7 +59,7 @@ await unloadAppPackage('@example/business');
 
 这些操作即时生效，重启后仍按 `apps` 配置加载。每次热插拔或重载都会按当前 `apps.order` 更新事件处理顺序。启动时禁用的包也可以手动加载，并按配置插入对应位置。同序号按配置声明顺序，主应用排在最前，未配置的包排在配置项之后并保持首次挂载顺序。同一包的操作按调用顺序执行，重复加载已就绪的包会返回当前应用。卸载会移除框架登记的响应、中间件、HTTP 路由、定时任务、事件订阅、交互上下文和 Expose 注册，并等待 `onDispose` 和旧版 `unMounted` 完成。应用自行创建的连接、原生定时器等资源可用 `trackResource` 登记，未登记的资源需自行在 `onDispose` 中关闭。
 
-热更新和卸载后的重新挂载要求支持 `module.registerHooks` 的 Node.js（22.15+）及 ESM 应用包。更新会重新加载包内代码，外部依赖沿用进程已有的模块实例。重载期间该应用会短暂停服，已开始执行的请求可以继续。新版在 `onReady` 完成后才开始接收新事件。若新版本初始化失败，API 会抛出错误，应用进入 `failed` 状态；修正文件后可再次加载。调用方负责触发更新，例如在构建成功后由开发工具调用 API。
+热更新和卸载后的重新挂载要求支持 `module.registerHooks` 的 Node.js（22.19.0 或更高版本）及 ESM 应用包。更新会重新加载包内代码，外部依赖沿用进程已有的模块实例。重载期间该应用会短暂停服，已开始执行的请求可以继续。新版在 `onReady` 完成后才开始接收新事件。若新版本初始化失败，API 会抛出错误，应用进入 `failed` 状态；修正文件后可再次加载。调用方负责触发更新，例如在构建成功后由开发工具调用 API。
 
 [控制台更新与回退](https://github.com/lemonade-lab/alemonjs/blob/main/docs/console.md#更新与回退) · [资源登记、切换缓冲与数据迁移](https://github.com/lemonade-lab/alemonjs/blob/main/docs/console-round-three.md)
 
@@ -385,7 +385,7 @@ async function inspectGroup(event: ActionContext, userId: string) {
 
 ## 共享联系人与主动消息权限
 
-从 2.2.2 起，框架在事件分发前记录可识别的好友和普通群。无需安装 Console。联系人按平台、机器人和目标类型隔离，保存在宿主工作目录的 `data/alemonjs/contacts.sqlite`，使用 Node.js 内置 SQLite，建议使用 Node.js 22.15+。部署时请持久化该目录。记录目标 ID、名称、互动时间和次数、关系、权限、去重标识摘要与最新推送状态，不保存消息正文。
+从 2.2.2 起，框架在事件分发前记录可识别的好友和普通群。无需安装 Console。联系人按平台、机器人和目标类型隔离，保存在宿主工作目录的 `data/alemonjs/contacts.sqlite`，使用 Node.js 内置 SQLite，要求 Node.js 22.19.0 或更高版本。部署时请持久化该目录。记录目标 ID、名称、互动时间和次数、关系、权限、去重标识摘要与最新推送状态，不保存消息正文。
 
 ```ts
 import { socialContacts, useSocial } from 'alemonjs';

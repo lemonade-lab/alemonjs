@@ -7,7 +7,7 @@
 完整的 Node.js 安装与脚手架使用步骤见 [安装指南（适用于 Agent）](https://github.com/lemonade-lab/alemonjs/blob/main/docs/agent-install.md)。如果当前目录已包含本项目，不要再次运行 `npm create alemonjs`。
 
 1. 先读 `package.json`、`README.md`、`alemon.config.yaml` 和相关源码。
-2. 准备 Node.js 22 系列、npm 和 Yarn Classic 1.22.22，执行 `yarn install`。
+2. 准备 Node.js 22.19.0 或更高版本、npm 和 Yarn Classic 1.22.22，执行 `yarn install`。
 3. 执行 `yarn test` 和 `yarn build`，分别验证测试和构建。
 4. 需要本地调试时执行 `yarn dev --port 17117`；这是持续运行的进程，用 Ctrl+C 停止。
 

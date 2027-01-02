@@ -1,6 +1,9 @@
 {
   "name": "create-alemonjs",
   "version": "0.0.32",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "alemonjs dev template",
   "author": "ningmengchongshui",
   "main": "bin/index.js",

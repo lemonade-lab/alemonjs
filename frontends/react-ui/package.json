@@ -4,6 +4,9 @@
   "publisher": "lemonade-x",
   "description": "阿柠檬统一色块",
   "version": "0.0.8",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "main": "lib/react-ui.js",
   "module": "lib/react-ui.mjs",
   "types": "lib/index.d.ts",

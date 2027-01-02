@@ -1,6 +1,9 @@
 {
   "name": "@alemonjs/core",
   "version": "2.0.0",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "alemonjs",
   "author": "lemonade",
   "license": "MIT",

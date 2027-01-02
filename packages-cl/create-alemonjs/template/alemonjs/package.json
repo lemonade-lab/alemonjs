@@ -1,6 +1,9 @@
 {
   "name": "alemonjs-app",
   "version": "1.0.0",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "template app",
   "main": "lib/index.js",
   "type": "module",

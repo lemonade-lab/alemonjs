@@ -4,7 +4,7 @@ ALemonJS 项目脚手架。完整环境准备和验证步骤见 [安装指南（
 
 ## 创建开发项目
 
-准备好 Node.js 22 系列与 Yarn Classic 1.22.22 后，在项目父目录执行：
+准备好 Node.js 22.19.0 或更高版本与 Yarn Classic 1.22.22 后，在项目父目录执行：
 
 ```sh
 npm create alemonjs@latest --yes

@@ -4,7 +4,7 @@
 
 ## SDK
 
-从 `@alemonjs/douyin/sdk` 导入。此入口不启动 AlemonJS、CBP、网络连接或账号恢复；应用显式调用后才执行对应操作。运行环境为 Node.js 20.19+，构建产物包含 TypeScript 声明。
+从 `@alemonjs/douyin/sdk` 导入。此入口不启动 AlemonJS、CBP、网络连接或账号恢复；应用显式调用后才执行对应操作。运行环境为 Node.js 22.19.0 或更高版本，构建产物包含 TypeScript 声明。
 
 ```ts
 import { DouyinHttp, ImClient, contact, message } from '@alemonjs/douyin/sdk';

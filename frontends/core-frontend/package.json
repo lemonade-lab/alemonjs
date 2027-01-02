@@ -4,6 +4,9 @@
   "publisher": "lemonade-x",
   "description": "阿柠檬机器人可视化管理界面",
   "version": "0.0.1",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "private": true,
   "scripts": {
     "dev": "vite",

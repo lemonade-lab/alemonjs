@@ -1,6 +1,9 @@
 {
   "name": "@alemonjs/onebot",
   "version": "2.1.27",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "OneBot v11/v12",
   "author": "lemonade",
   "license": "MIT",

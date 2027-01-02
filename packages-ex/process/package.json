@@ -2,6 +2,9 @@
   "name": "@alemonjs/process",
   "type": "module",
   "version": "0.0.8",
+  "engines": {
+    "node": ">=22.19.0"
+  },
   "description": "阿柠檬desktop进程通讯",
   "main": "lib/index.js",
   "author": {

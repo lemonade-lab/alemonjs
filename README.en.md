@@ -23,7 +23,7 @@ ALemonJS is a Node.js chatbot framework. Use the console to manage plugins and d
 
 ## Quick Start
 
-See the [installation guide for agents (Chinese)](./docs/agent-install.md) for Node.js and Yarn setup. After preparing the environment, run in the parent directory of your new project:
+Requires Node.js 22.19.0 or later. See the [installation guide for agents (Chinese)](./docs/agent-install.md) for Node.js and Yarn setup. After preparing the environment, run in the parent directory of your new project:
 
 ```bash
 npm create alemonjs@latest --yes

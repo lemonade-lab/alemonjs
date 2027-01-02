@@ -31,7 +31,7 @@
     "access": "public"
   },
   "engines": {
-    "node": ">=22.22.0"
+    "node": ">=22.19.0"
   },
   "alemonjs": {
     "config-source": {
