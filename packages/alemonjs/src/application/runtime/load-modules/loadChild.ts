@@ -42,7 +42,8 @@ export const resolvePackageDir = (appName: string) => {
   if (process.env.ALEMON_RUNTIME_KIND === 'sandbox' && process.env.ALEMON_TEST_PROJECT && !appName.includes('..')) {
     for (const base of ['packages', 'node_modules']) {
       const dir = join(process.env.ALEMON_TEST_PROJECT, base, appName);
-      if (existsSync(join(dir, 'package.json'))) return dir;
+
+      if (existsSync(join(dir, 'package.json'))) { return dir; }
     }
   }
   const managed = managedDir(appName);
@@ -50,6 +51,7 @@ export const resolvePackageDir = (appName: string) => {
   if (managed) {
     return managed;
   }
+
   return unmanagedPackageDir(appName);
 };
 
@@ -163,11 +165,13 @@ const detectWebCapability = (startDir: string) => {
 export const loadChildren = (mainPath: string, appName: string) => {
   // Keep the caller as owner across evaluation, factory, registration and mount.
   assertCanMount(appName);
+
   return borrowImportContext(() => withAppContext(appName, () => loadChildrenInContext(mainPath, appName)));
 };
 
 // A timed-out disposer still owns its resources. Never mount over it.
 const draining = scopedMap<string, Promise<void>>();
+
 export class DisposalPendingError extends Error {
   constructor(name: string) {
     super(name + ' 的资源释放超时，已阻止重复加载。请等待释放后重试，持续超时需重启机器人进程');
@@ -190,8 +194,10 @@ const deactivateApp = async (appName: string, status: 'failed' | 'disposed', err
       scheduleCancelByApp(appName);
       unregisterAppDir(appName);
     });
+
   draining.set(appName, cleanup);
   let timer: ReturnType<typeof setTimeout>;
+
   try {
     await Promise.race([
       cleanup,
@@ -215,6 +221,7 @@ const loadChildrenInContext = async (mainPath: string, appName: string) => {
     return;
   }
   const mainDir = dirname(mainPath);
+
   openResources(appName);
   const App = new ChildrenApp(appName);
   const kind = appName === 'main' ? 'main' : 'plugin';
@@ -349,7 +356,7 @@ const managePackage = <T>(appName: string, operation: () => Promise<T>, refreshO
   const task = (pending.get(appName) ?? Promise.resolve())
     .catch(() => {})
     .then(async () => {
-      if (draining.has(appName)) throw new DisposalPendingError(appName);
+      if (draining.has(appName)) { throw new DisposalPendingError(appName); }
       let parent = parentOperations;
 
       while (parent && !parent.name) {
@@ -462,8 +469,7 @@ const mountPackage = async (appName: string, reload: boolean) => {
 export const loadAppPackage = (appName: string) => managePackage(appName, () => mountPackage(appName, false));
 
 /** Detach an application and await its disposal hooks. */
-export const unloadAppPackage = (appName: string) =>
-  managePackage(appName, async () => {
+export const unloadAppPackage = (appName: string) => managePackage(appName, async () => {
     if (getRuntimeApp(appName)?.status === 'ready') {
       await deactivateApp(appName, 'disposed');
     } else {
@@ -472,9 +478,9 @@ export const unloadAppPackage = (appName: string) =>
   });
 
 /** Replace an installed ESM application with the code currently on disk. */
-export const reloadAppPackage = (appName: string) =>
-  managePackage(appName, async () => {
-    const finish = beginHandover(appName, getChildrenApp(appName)?.cycle?.bufferCommands);
+export const reloadAppPackage = (appName: string) => managePackage(appName, async () => {
+    const finish = beginHandover(appName, getChildrenApp(appName)?.cycle?.bufferCommands ?? []);
+
     try {
       return await mountPackage(appName, true);
     } finally {

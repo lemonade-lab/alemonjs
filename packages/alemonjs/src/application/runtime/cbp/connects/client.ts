@@ -1,23 +1,29 @@
-import { translate } from '../../../../common/i18n.js';
 import * as flattedJSON from 'flatted';
 import { onProcessor } from '../../event-processor.js';
-import { FULL_RECEIVE_HEADER, ResultCode, createResult, createWSConnector } from '../../../../common/index.js';
-import { actionRequestResolves, actionRequestTimeouts, apiRequestResolves, apiRequestTimeouts } from '../processor/request-registry.js';
+import { FULL_RECEIVE_HEADER, ResultCode, createWSConnector } from '../../../../common/index.js';
+import { completeRequest, disconnectRequests } from '../processor/request-registry.js';
 import type { CBPClientOptions } from '../../../../common/cbp/typings.js';
 import { setDirectSend } from '../processor/transport.js';
 import { createDirectServer } from '../../../../common/direct-channel.js';
 import { normalizeInboundMessage } from '../../../../common/cbp/normalize.js';
 
 const notifyTransportReady = (transport: 'ipc' | 'direct' | 'ws') => {
-  if (typeof process.send === 'function') {
-    process.send({ type: 'transport_ready', protocolVersion: 'v2', transport });
+  if (typeof process.send !== 'function' || process.connected === false) { return; }
+  const report = (error?: Error | null) => {
+    if (error) { logger.warn({ code: ResultCode.Fail, message: 'CBP 就绪通知发送失败', data: error }); }
+  };
+
+  try {
+    process.send({ type: 'transport_ready', protocolVersion: 'v2', transport }, report);
+  } catch (error) {
+    report(error as Error);
   }
 };
 
 /**
  * 通用入站消息处理（直连 / IPC / WS 共用）
  */
-const handleInboundMessage = (message: unknown) => {
+const handleInboundMessage = (message: unknown, owner: object) => {
   const normalized = normalizeInboundMessage(message);
 
   if (!normalized) {
@@ -25,41 +31,9 @@ const handleInboundMessage = (message: unknown) => {
   }
 
   if (normalized.kind === 'api.res') {
-    // 接口响应
-    const resolve = apiRequestResolves.get(normalized.replyTo);
-
-    if (resolve) {
-      apiRequestResolves.delete(normalized.replyTo);
-      const timeout = apiRequestTimeouts.get(normalized.replyTo);
-
-      if (timeout) {
-        apiRequestTimeouts.delete(normalized.replyTo);
-        clearTimeout(timeout);
-      }
-      if (Array.isArray(normalized.results)) {
-        resolve(normalized.results);
-      } else {
-        resolve([createResult(ResultCode.Fail, translate('result.api.processing.failed'), null)]);
-      }
-    }
+    completeRequest('api', normalized.replyTo, owner, normalized.results);
   } else if (normalized.kind === 'action.res') {
-    // 行为响应
-    const resolve = actionRequestResolves.get(normalized.replyTo);
-
-    if (resolve) {
-      actionRequestResolves.delete(normalized.replyTo);
-      const timeout = actionRequestTimeouts.get(normalized.replyTo);
-
-      if (timeout) {
-        actionRequestTimeouts.delete(normalized.replyTo);
-        clearTimeout(timeout);
-      }
-      if (Array.isArray(normalized.results)) {
-        resolve(normalized.results);
-      } else {
-        resolve([createResult(ResultCode.Fail, translate('result.action.processing.failed'), null)]);
-      }
-    }
+    completeRequest('action', normalized.replyTo, owner, normalized.results);
   } else if (normalized.kind === 'event') {
     // 事件消息
     onProcessor(normalized.eventName as any, normalized.event as any, normalized.raw);
@@ -79,12 +53,13 @@ const handleInboundMessage = (message: unknown) => {
  * 完全绕过主进程，延迟 ≈ 20μs
  */
 const cbpClientDirect = (sockPath: string, open: () => void) => {
-  createDirectServer(sockPath, (data: any) => {
-    handleInboundMessage(data);
-  })
+  let send: (data: any) => boolean;
+
+  createDirectServer(sockPath, data => handleInboundMessage(data, send), () => disconnectRequests(send))
     .then(channel => {
       // 设置直连发送函数（供 sendAction / sendAPI 使用）
-      setDirectSend(channel.send);
+      send = channel.send;
+      setDirectSend(send);
       notifyTransportReady('direct');
       open();
 
@@ -108,14 +83,16 @@ const cbpClientDirect = (sockPath: string, open: () => void) => {
 /**
  * IPC 模式的客户端（fork IPC 通道，经主进程桥接）
  */
+let ipcListener: ((message: unknown) => void) | undefined;
 const cbpClientIPC = (open: () => void) => {
   // 监听来自主进程的 IPC 消息
-  process.on('message', (message: any) => {
+  if (ipcListener) { process.off('message', ipcListener); }
+  ipcListener = (message: any) => {
     try {
       const msg = typeof message === 'string' ? JSON.parse(message) : message;
 
       if (msg?.type === 'ipc:data') {
-        handleInboundMessage(msg.data);
+        handleInboundMessage(msg.data, process);
       }
     } catch (error) {
       logger.error({
@@ -124,7 +101,8 @@ const cbpClientIPC = (open: () => void) => {
         data: error
       });
     }
-  });
+  };
+  process.on('message', ipcListener);
 
   // 就绪回调
   notifyTransportReady('ipc');
@@ -176,7 +154,7 @@ export const cbpClient = (url: string, options: CBPClientOptions = {}) => {
       try {
         const parsedMessage = flattedJSON.parse(messageStr);
 
-        handleInboundMessage(parsedMessage);
+        handleInboundMessage(parsedMessage, global.chatbotClient);
       } catch (error) {
         logger.error({
           code: ResultCode.Fail,

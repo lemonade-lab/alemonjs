@@ -343,7 +343,7 @@ const traffic = {
   memory: 0
 };
 test('maintenance targets only stated accounts, exempts masters and ends on time', async () => {
-  const { admission, pluginAdmission, enterHandler, sendQueued } = await import('../lib/application/runtime/console/traffic.js');
+  const { admission, pluginAdmission, enterHandler, sendQueued, deliveryWindow } = await import('../lib/application/runtime/console/traffic.js');
   const group = events.groupMessage({ text: 'test', botId: 'bot' });
   const rule = { ...traffic, maintenance: true, start: 100, end: 200, bot: 'bot', platform: 'test', loop: true };
   await write('traffic', { rule });
@@ -368,6 +368,7 @@ test('maintenance targets only stated accounts, exempts masters and ends on time
     () => delay(15, 'ok'),
     () => false
   );
+  assert.equal(deliveryWindow().pending, 1);
   assert.equal(
     await sendQueued(
       async () => true,
@@ -376,6 +377,12 @@ test('maintenance targets only stated accounts, exempts masters and ends on time
     false
   );
   assert.equal(await first, 'ok');
+  assert.equal(deliveryWindow().pending, 0);
+  const failed = sendQueued(async () => { throw Error('queued failure'); }, () => false);
+  assert.equal(deliveryWindow().pending, 1);
+  await assert.rejects(failed, /queued failure/);
+  assert.equal(deliveryWindow().pending, 0);
+  assert.equal(await sendQueued(async () => 'recovered', () => false), 'recovered');
   await write('traffic', { rule: { ...traffic, memory: 1 } });
   assert.equal(admission(group), '高负载保护');
   await write('traffic', { rule: traffic });

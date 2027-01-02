@@ -14,23 +14,25 @@ export type WSConnectorOptions = {
   globalKey: 'chatbotClient' | 'chatbotPlatform';
 };
 
+type DisposeConnector = () => void;
+const connectors = new Map<WSConnectorOptions['globalKey'], DisposeConnector>();
+
 export const createWSConnector = (options: WSConnectorOptions) => {
   const { url, role, onOpen, onMessage, extraHeaders = {}, globalKey } = options;
 
-  if (global[globalKey]) {
-    Reflect.deleteProperty(global, globalKey);
-  }
+  let socket: WebSocket;
+  let retry: NodeJS.Timeout | undefined;
 
   const [heartbeatControl] = useHeartbeat({
     ping: () => {
-      global?.[globalKey]?.ping?.();
+      socket.ping();
     },
     isConnected: () => {
-      return global?.[globalKey] && global?.[globalKey]?.readyState === WebSocket.OPEN;
+      return global[globalKey] === socket && socket.readyState === WebSocket.OPEN;
     },
     terminate: () => {
       try {
-        global?.[globalKey]?.terminate?.();
+        socket.terminate();
       } catch (error) {
         logger.debug({
           code: ResultCode.Fail,
@@ -42,7 +44,7 @@ export const createWSConnector = (options: WSConnectorOptions) => {
   });
 
   const start = () => {
-    global[globalKey] = new WebSocket(url, {
+    const ws = new WebSocket(url, {
       headers: {
         [USER_AGENT_HEADER]: role,
         [DEVICE_ID_HEADER]: deviceId,
@@ -50,20 +52,31 @@ export const createWSConnector = (options: WSConnectorOptions) => {
       }
     });
 
-    global[globalKey].on('open', () => {
-      onOpen?.();
+    // A malformed replacement URL must not tear down the working connector.
+    if (!socket) {
+      connectors.get(globalKey)?.();
+      connectors.set(globalKey, dispose);
+    }
+    socket = ws;
+    global[globalKey] = ws;
+    ws.on('open', () => {
+      if (global[globalKey] !== ws) { return; }
       heartbeatControl.start();
+      onOpen?.();
     });
 
-    global[globalKey].on('pong', () => {
+    ws.on('pong', () => {
+      if (global[globalKey] !== ws) { return; }
       heartbeatControl.pong();
     });
 
-    global[globalKey].on('message', (message: Buffer | string) => {
+    ws.on('message', (message: Buffer | string) => {
+      if (global[globalKey] !== ws) { return; }
       onMessage(message.toString());
     });
 
-    global[globalKey].on('close', (code?: number) => {
+    ws.on('close', (code?: number) => {
+      if (global[globalKey] !== ws) { return; }
       heartbeatControl.stop();
       logger.warn({
         code: ResultCode.Fail,
@@ -71,18 +84,26 @@ export const createWSConnector = (options: WSConnectorOptions) => {
         data: code
       });
       Reflect.deleteProperty(global, globalKey);
-      setTimeout(() => {
-        start();
+      retry = setTimeout(() => {
+        if (!global[globalKey]) { start(); }
       }, reconnectInterval);
     });
 
-    global[globalKey].on('error', (err: Error) => {
+    ws.on('error', (err: Error) => {
+      if (global[globalKey] !== ws) { return; }
       logger.error({
         code: ResultCode.Fail,
         message: `${role} 端错误`,
         data: err
       });
     });
+  };
+
+  const dispose = () => {
+    clearTimeout(retry);
+    heartbeatControl.stop();
+    if (global[globalKey] === socket) { Reflect.deleteProperty(global, globalKey); }
+    socket?.terminate();
   };
 
   start();

@@ -1,3 +1,4 @@
+import Denque from 'denque';
 import { randomUUID } from 'node:crypto';
 import { runtimeExecution, runtimeNow, runtimeScope, scopedSet } from '../common/runtime-scope.js';
 import type { ExposeEvent, ExposeEventDescriptor, ExposeEventFilter, ExposeEventMeta, ExposeProvideConfig } from '../types/expose/index.js';
@@ -6,11 +7,12 @@ import { withAppContext } from './runtime/app-context.js';
 import { withoutEventContext } from './runtime/hook-event-context.js';
 
 type Entry = { appName: string; config: ExposeProvideConfig; active: boolean };
+type EventCallback = (event: ExposeEvent) => unknown;
 type Subscription = {
   owner: string;
   filter: ExposeEventFilter;
-  callback: (event: ExposeEvent) => unknown;
-  queue: { entry: Entry; event: ExposeEvent }[];
+  callback: EventCallback;
+  queue: Denque<{ entry: Entry; event: ExposeEvent }>;
   running: boolean;
 };
 const subscriptions = scopedSet<Subscription>();
@@ -26,11 +28,11 @@ export function prepareEvents(events: ExposeProvideConfig['events']) {
   }
   for (const [key, meta] of Object.entries(events)) {
     if (
-      !key ||
-      !meta ||
-      typeof meta.description !== 'string' ||
-      !['public', 'restricted'].includes(meta.visibility) ||
-      (meta.visibility === 'restricted' ? typeof meta.authorizeSubscribe !== 'function' : meta.authorizeSubscribe !== undefined)
+      !key
+      || !meta
+      || typeof meta.description !== 'string'
+      || !['public', 'restricted'].includes(meta.visibility)
+      || (meta.visibility === 'restricted' ? typeof meta.authorizeSubscribe !== 'function' : meta.authorizeSubscribe !== undefined)
     ) {
       throw new Error('Invalid Expose event declaration');
     }
@@ -45,9 +47,9 @@ export function prepareEvents(events: ExposeProvideConfig['events']) {
 
 function matches(filter: ExposeEventFilter, event: ExposeEventFilter) {
   return (
-    (filter.protocol === undefined || filter.protocol === event.protocol) &&
-    (filter.provider === undefined || filter.provider === event.provider) &&
-    (filter.event === undefined || filter.event === event.event)
+    (filter.protocol === undefined || filter.protocol === event.protocol)
+    && (filter.provider === undefined || filter.provider === event.provider)
+    && (filter.event === undefined || filter.event === event.event)
   );
 }
 
@@ -86,7 +88,7 @@ export function describeEvents(entry: Entry, filter: ExposeEventFilter, owner?: 
 }
 
 function remove(sub: Subscription) {
-  sub.queue.length = 0;
+  sub.queue.clear();
   subscriptions.delete(sub);
 }
 export function disposeEvents(owner?: string) {
@@ -96,19 +98,19 @@ export function disposeEvents(owner?: string) {
     }
   }
 }
-export function subscribeEvent(owner: string, filter: ExposeEventFilter | string, callback: Subscription['callback']) {
+export function subscribeEvent(owner: string, filter: ExposeEventFilter | string, callback: EventCallback) {
   if (!filter || (typeof filter !== 'string' && (typeof filter !== 'object' || Array.isArray(filter)))) {
     throw new Error('Invalid Expose event filter');
   }
   const normalized = typeof filter === 'string' ? { protocol: filter } : { ...filter };
 
   if (
-    typeof callback !== 'function' ||
-    Object.entries(normalized).some(([key, value]) => !['protocol', 'provider', 'event'].includes(key) || typeof value !== 'string' || !value)
+    typeof callback !== 'function'
+    || Object.entries(normalized).some(([key, value]) => !['protocol', 'provider', 'event'].includes(key) || typeof value !== 'string' || !value)
   ) {
     throw new Error('Invalid Expose event subscription');
   }
-  const sub: Subscription = { owner, filter: normalized, callback, queue: [], running: false };
+  const sub: Subscription = { owner, filter: normalized, callback, queue: new Denque(), running: false };
 
   subscriptions.add(sub);
 

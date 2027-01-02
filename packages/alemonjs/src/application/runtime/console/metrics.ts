@@ -1,3 +1,4 @@
+import quickselect from 'quickselect';
 import { observeHandler } from './observation.js';
 import { freemem, totalmem } from 'node:os';
 import { monitorEventLoopDelay } from 'node:perf_hooks';
@@ -130,9 +131,18 @@ export function metrics() {
     }, 5000);
     timer.unref();
   }
-  const m = minute(),
-    times = m.durations.slice().sort((a, b) => a - b);
-  const pct = (p: number) => times[Math.ceil(times.length * p) - 1] ?? 0;
+  const m = minute();
+  const times = m.durations.slice();
+  const p95 = Math.ceil(times.length * 0.95) - 1;
+  const p99 = Math.ceil(times.length * 0.99) - 1;
+
+  // Preserve the reservoir order. After selecting p99, p95 is in its left partition.
+  if (times.length <= 32 || !times.every(Number.isFinite)) {
+    times.sort((a, b) => a - b);
+  } else {
+    quickselect(times, p99);
+    if (p95 < p99) { quickselect(times, p95, 0, p99 - 1); }
+  }
   const round = (v: number) => Math.round(v * 100) / 100;
 
   return {
@@ -144,8 +154,8 @@ export function metrics() {
     sent: m.sent,
     errors: m.errors,
     avg: round(m.total / (m.received || 1)),
-    p95: pct(0.95),
-    p99: pct(0.99),
+    p95: times[p95] ?? 0,
+    p99: times[p99] ?? 0,
     plugins: [...m.plugins].map(([name, p]) => ({ name, count: p.count, errors: p.errors, avg: round(p.total / p.count) }))
   };
 }

@@ -1,3 +1,5 @@
+import Denque from 'denque';
+import { TimeIndex } from './time-index.js';
 import type { ConversationEvent } from './conversation.js';
 import { conversationIdentity } from './conversation.js';
 
@@ -14,7 +16,7 @@ export type RateLimitDecision = { allowed: true } | { allowed: false; tier: 'sen
 /** All tiers are checked before reserving quota. Rejected messages do not
  * consume another tier's budget. Global covers this limiter's whole process. */
 export const createRateLimiter = (options: RateLimitOptions, now = Date.now) => {
-  const buckets = new Map<string, number[]>();
+  const buckets = new Map<string, Denque<number>>();
   const maxBuckets = options.maxBuckets ?? 10000;
 
   if (!Number.isSafeInteger(maxBuckets) || maxBuckets < 1) {
@@ -25,9 +27,10 @@ export const createRateLimiter = (options: RateLimitOptions, now = Date.now) => 
       throw new Error('Rate limits require positive integer max and windowMs');
     }
   }
-  const windows = new Map<string, number>();
-  // Refreshes may leave an earlier bound. Only rescan once it is reached.
-  let earliestExpiry = Infinity;
+  // Each tier has a fixed window. Refreshing a bucket updates its deadline
+  // without retaining a heap entry per message.
+  const deadlines = { sender: new TimeIndex<string>(), group: new TimeIndex<string>(), global: new TimeIndex<string>() };
+  const indexes = Object.values(deadlines);
   const check = (event: ConversationEvent): RateLimitDecision => {
     const time = now();
     const tiers: { tier: 'sender' | 'group' | 'global'; key: string; rule: RateLimitTier }[] = [];
@@ -47,29 +50,21 @@ export const createRateLimiter = (options: RateLimitOptions, now = Date.now) => 
     // Expired keys can be reclaimed without evicting active counters.
     const missingKeys = tiers.filter(item => !buckets.has(item.key)).length;
 
-    if (buckets.size + missingKeys > maxBuckets && time >= earliestExpiry) {
-      earliestExpiry = Infinity;
-      for (const [key, entries] of buckets) {
-        const expiry = entries.length ? entries.at(-1) + windows.get(key) : -Infinity;
-
-        if (expiry <= time) {
-          buckets.delete(key);
-          windows.delete(key);
-        } else {
-          earliestExpiry = Math.min(earliestExpiry, expiry);
-        }
+    if (buckets.size + missingKeys > maxBuckets) {
+      for (const index of indexes) {
+        index.expire(expiry => expiry <= time, key => buckets.delete(key));
       }
     }
     let newKeys = 0;
 
     for (const { tier, key, rule } of tiers) {
-      const entries = buckets.get(key) ?? [];
+      const entries = buckets.get(key);
 
-      while (entries.length && entries[0] + rule.windowMs <= time) {
+      while (entries?.length && entries.peekFront() + rule.windowMs <= time) {
         entries.shift();
       }
-      if (entries.length >= rule.max) {
-        return { allowed: false, tier, retryAfterMs: Math.max(1, entries[0] + rule.windowMs - time) };
+      if (entries && entries.length >= rule.max) {
+        return { allowed: false, tier, retryAfterMs: Math.max(1, entries.peekFront() + rule.windowMs - time) };
       }
       if (!buckets.has(key)) {
         newKeys++;
@@ -78,13 +73,12 @@ export const createRateLimiter = (options: RateLimitOptions, now = Date.now) => 
         return { allowed: false, tier, retryAfterMs: rule.windowMs };
       }
     }
-    for (const { key, rule } of tiers) {
-      const entries = buckets.get(key) ?? [];
+    for (const { tier, key, rule } of tiers) {
+      const entries = buckets.get(key) ?? new Denque<number>();
 
       entries.push(time);
       buckets.set(key, entries);
-      windows.set(key, rule.windowMs);
-      earliestExpiry = Math.min(earliestExpiry, time + rule.windowMs);
+      deadlines[tier].update(key, time + rule.windowMs);
     }
 
     return { allowed: true };
@@ -94,8 +88,7 @@ export const createRateLimiter = (options: RateLimitOptions, now = Date.now) => 
     check,
     clear: () => {
       buckets.clear();
-      windows.clear();
-      earliestExpiry = Infinity;
+      for (const index of indexes) { index.clear(); }
     }
   };
 };

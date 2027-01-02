@@ -27,7 +27,7 @@ let target = '';
 function runningRelease(item: Managed) {
   const app = getRuntimeApp(item.name);
 
-  if (app?.status !== 'ready' || !app.mainPath) return;
+  if (app?.status !== 'ready' || !app.mainPath) { return; }
   try {
     const entry = realpathSync(app.mainPath);
 
@@ -62,12 +62,14 @@ function save(items: Managed[]) {
 export function safeRollback(name: string) {
   const items = installed(),
     item = items.find(v => v.name === name);
+
   check(
     item?.previous && !locked(name) && !migrationPending(name) && item.active.epoch === item.previous.epoch && existsSync(releaseDir(item.previous)),
     '无法安全回退',
     409
   );
   const previous = item.previous;
+
   item.previous = item.active;
   item.active = previous;
   save(items);
@@ -77,10 +79,10 @@ function releaseDir(r: Release) {
 }
 function validateName(name: string) {
   check(
-    typeof name === 'string' &&
-      name.length <= 214 &&
-      isValidPackageName(name) &&
-      !['main', 'alemonjs', 'apps', 'processor', 'constructor', 'prototype', 'disabled_selects'].includes(name),
+    typeof name === 'string'
+      && name.length <= 214
+      && isValidPackageName(name)
+      && !['main', 'alemonjs', 'apps', 'processor', 'constructor', 'prototype', 'disabled_selects'].includes(name),
     '不支持此插件名称'
   );
 }
@@ -105,6 +107,7 @@ async function prepare(item: Listing, version: string, dir: string, old?: Manage
     await runTool('tar', ['-xzf', archive, '--strip-components=1'], dir);
     rmSync(join(dir, archive));
   }
+
   return prepareDirectory(version, dir, git, old, item.packageName, automatic);
 }
 export async function prepareDirectory(version: string, dir: string, git: boolean, old?: Pick<Managed, 'name'>, expectedName?: string, automatic = false) {
@@ -158,7 +161,8 @@ export async function prepareDirectory(version: string, dir: string, git: boolea
   }
   check(existsSync(entry) && realpathSync(entry).startsWith(realpathSync(dir) + sep), '找不到可加载的插件入口');
 
-  if (/\.[cm]?js$/.test(entry)) await runTool(process.execPath, ['--check', entry], dir);
+  if (/\.[cm]?js$/.test(entry)) { await runTool(process.execPath, ['--check', entry], dir); }
+
   return { name: pkg.name, active: { dir: basename(dir), version: String(pkg.version || version), revision: version, time: Date.now() } };
 }
 
@@ -176,12 +180,12 @@ export async function manage(
     old = before.find(x => x.id === id);
 
   check(operation === 'install' ? !old : !!old, '安装状态已变化，请刷新', 409);
-  if (old && operation !== 'uninstall') check(!locked(old.name), '插件版本已锁定', 409);
-  if (old?.localBranch) check(local || operation === 'rollback', '请在更新中心操作 Git 插件');
-  if (local) check(!locked(local.name) && (!old || old.name === local.name), '版本锁定或插件不匹配', 409);
+  if (old && operation !== 'uninstall') { check(!locked(old.name), '插件版本已锁定', 409); }
+  if (old?.localBranch) { check(local || operation === 'rollback', '请在更新中心操作 Git 插件'); }
+  if (local) { check(!locked(local.name) && (!old || old.name === local.name), '版本锁定或插件不匹配', 409); }
   if (old?.active.epoch && operation === 'update') {
     check(
-      old.original !== version && ![old.previous, ...(old.older ?? [])].some(r => r && r.revision === version && r.epoch !== old.active.epoch),
+      old.original !== version && ![old.previous, ...(old.older ?? [])].some(r => Boolean(r) && r.revision === version && r.epoch !== old.active.epoch),
       '禁止重新安装迁移前的历史版本',
       409
     );
@@ -204,7 +208,8 @@ export async function manage(
   let finish: (ok: boolean) => void;
   let plan: Awaited<ReturnType<typeof planUpgrade>>;
   let detached = false;
-  if (priorName) check(!migrationPending(priorName), '数据迁移未确认，需人工检查', 409);
+
+  if (priorName) { check(!migrationPending(priorName), '数据迁移未确认，需人工检查', 409); }
   operationId = randomUUID();
   target = [old?.name || id, operation === 'rollback' ? old?.previous?.revision : version].filter(Boolean).join(' → ');
 
@@ -220,6 +225,7 @@ export async function manage(
       if (operation === 'rollback') {
         const releases = [old.previous, ...(old.older ?? [])].filter(Boolean);
         const selected = version ? releases.find(r => r.revision === version) : old.previous;
+
         check(selected && existsSync(releaseDir(selected)), '没有可回退版本');
         check(selected.epoch === old.active.epoch, '禁止跨数据迁移回退代码', 409);
         next = { ...old, active: selected, previous: old.active, older: releases.filter(r => r !== selected) };
@@ -247,8 +253,8 @@ export async function manage(
         dir = mkdtempSync(join(managedHome(), 'release-'));
         next = { id, source, ...(await prepare(item, version, dir, old, input.automatic === true)), previous: old?.active };
       }
-      if (operation === 'update') next.older = [old.previous, ...(old.older ?? [])].filter(Boolean).slice(0, 3);
-      if (local) await local.verify();
+      if (operation === 'update') { next.older = [old.previous, ...(old.older ?? [])].filter(Boolean).slice(0, 3); }
+      if (local) { await local.verify(); }
       check(settings().raw === config.raw, '配置已变化，请刷新重试', 409);
       if (priorName && operation !== 'rollback') {
         stage = '检查数据兼容性';
@@ -262,7 +268,7 @@ export async function manage(
         next.active.epoch = plan.migration ? operationId : old?.active.epoch;
       }
       config.authorize?.();
-      finish = beginHandover(next.name, getChildrenApp(next.name)?.cycle?.bufferCommands);
+      finish = beginHandover(next.name, getChildrenApp(next.name)?.cycle?.bufferCommands ?? []);
       if (plan?.migration) {
         stage = '备份、迁移和数据验证';
         check(!hasActiveHandlers(next.name), '插件仍有请求执行中，请先维护并等待完成', 409);
@@ -272,7 +278,7 @@ export async function manage(
         config.authorize?.();
         await plan.apply();
       }
-      if (local) await local.verify();
+      if (local) { await local.verify(); }
       check(settings().raw === config.raw, '准备期间配置已变化', 409);
       config.authorize?.();
       stage = '加载并验证插件';
@@ -286,12 +292,12 @@ export async function manage(
       }
     }
     plan?.commit();
-    if (next) failureStreaks.delete(next.name);
-    if (plan) startObservation(next.name, next.active.revision, old?.active.revision ?? local?.original, plan.safe);
+    if (next) { failureStreaks.delete(next.name); }
+    if (plan) { startObservation(next.name, next.active.revision, old?.active.revision ?? local?.original, plan.safe); }
     keep = true;
     outcome = '成功';
-    const obsolete =
-      operation === 'uninstall'
+    const obsolete
+      = operation === 'uninstall'
         ? [old.active, old.previous, ...(old.older ?? [])]
         : operation === 'update'
         ? [old.previous, ...(old.older ?? [])].filter(Boolean).slice(3)
@@ -311,14 +317,14 @@ export async function manage(
       try {
         if (detached) {
           keep = true;
-          if (error instanceof DisposalPendingError) throw error;
-          if (changed) await unloadAppPackage(next.name);
+          if (error instanceof DisposalPendingError) { throw error; }
+          if (changed) { await unloadAppPackage(next.name); }
           save(before);
           check(await plan.recover(), '数据无法自动恢复，已隔离插件', 409);
           keep = false;
         }
-        if (!detached) save(before);
-        if (error instanceof DisposalPendingError) throw error;
+        if (!detached) { save(before); }
+        if (error instanceof DisposalPendingError) { throw error; }
         if (wasReady) {
           await reloadAppPackage(priorName);
           check(!old || runningRelease(old) === old.active, '旧版本未就绪', 500);

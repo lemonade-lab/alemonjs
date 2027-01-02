@@ -1,3 +1,4 @@
+import { TimedMap } from '../time-index.js';
 import { admission, maintenanceReply } from './console/traffic.js';
 import { bufferMessage } from './handover.js';
 import { onCurrentEventFinished } from './hook-event-context.js';
@@ -24,7 +25,8 @@ import { fastHash, getCachedRegExp, matchIn } from '../../common/utils.js';
 import { dispatchEventStart } from './lifecycle-callbacks.js';
 import { blockedBeforeDispatch, mentionReplayTargets, requiresChannelMention, skipConfiguredEvent } from './event-access.js';
 
-const pendingMentions = scopedMap<string, { time: number; apps: ReadonlySet<string>; capture: Promise<void>; replayed?: boolean }>();
+type PendingMention = { time: number; apps: ReadonlySet<string>; capture: Promise<void>; replayed?: boolean };
+const pendingMentions = scopedMap(() => new TimedMap<string, PendingMention>(entry => entry.time));
 
 /**
  * 过滤掉重复消息
@@ -64,20 +66,7 @@ const filter = ({ Now, store, INTERVAL }, MessageId: string) => {
  */
 const CLEANUP_BUDGET = 1000;
 const cleanupStore = ({ Now, store, INTERVAL }): boolean => {
-  let cleaned = 0;
-
-  for (const [ID, timestamp] of store.entries()) {
-    if (cleaned >= CLEANUP_BUDGET) {
-      return false; // 预算用尽，下次继续
-    }
-    // 超过时间间隔
-    if (Now - timestamp > INTERVAL) {
-      store.delete(ID);
-      cleaned++;
-    }
-  }
-
-  return true;
+  return store.expire((timestamp: number) => Now - timestamp > INTERVAL, CLEANUP_BUDGET);
 };
 
 /**
@@ -92,13 +81,9 @@ const cleanupStoreAll = (): boolean => {
   const a = cleanupStore({ Now, INTERVAL: EVENT_INTERVAL, store: ProcessorEventAutoClearMap });
   const b = cleanupStore({ Now, INTERVAL: USER_INTERVAL, store: ProcessorEventUserAutoClearMap });
 
-  for (const [key, pending] of pendingMentions) {
-    if (Now - pending.time >= EVENT_INTERVAL) {
-      pendingMentions.delete(key);
-    }
-  }
+  const c = pendingMentions.expire(time => Now - time >= EVENT_INTERVAL, CLEANUP_BUDGET);
 
-  return a && b;
+  return a && b && c;
 };
 
 // 清理消息
@@ -135,17 +120,16 @@ const startProcessorCleanup = () => {
  * @returns
  */
 export const onProcessor = <T extends EventKeys>(name: T, event: Events[T], data?: any) => {
-  if ((name === 'message.create' || name === 'private.message.create') && bufferMessage(event, done => processAdmitted(name, event, data, done))) return;
+  if ((name === 'message.create' || name === 'private.message.create') && bufferMessage(event, done => processAdmitted(name, event, data, done))) { return; }
   processAdmitted(name, event, data);
 };
 function processAdmitted<T extends EventKeys>(name: T, event: Events[T], data: any, done?: () => void) {
   startProcessorCleanup();
-  void trackRuntimeTask(
-    runMediaEvent(() =>
-      withProcessorTrace(name, event, async () => {
-        if (done) onCurrentEventFinished(done);
+  const task = trackRuntimeTask(
+    runMediaEvent(() => withProcessorTrace(name, event, async () => {
+        if (done) { onCurrentEventFinished(done); }
         try {
-          if (name === 'message.create' || name === 'private.message.create') beginTrace(event);
+          if (name === 'message.create' || name === 'private.message.create') { beginTrace(event); }
           event['name'] = name;
           event['IsPrivate'] = event['IsPrivate'] ?? name.startsWith('private.');
           event['IsAtMe'] = event['IsAtMe'] ?? false;
@@ -317,12 +301,14 @@ function processAdmitted<T extends EventKeys>(name: T, event: Events[T], data: a
 
           if (isMessage) {
             const reason = admission(event);
+
             if (reason) {
               blockedBeforeDispatch.add(event);
               traceStep(event, reason);
               await capture;
-              if (reason === '维护中') await maintenanceReply(event);
+              if (reason === '维护中') { await maintenanceReply(event); }
               finishCurrentTrace('filtered');
+
               return;
             }
             const decision = checkMessageRateLimit(event, value?.processor ?? {});
@@ -378,6 +364,15 @@ function processAdmitted<T extends EventKeys>(name: T, event: Events[T], data: a
       })
     )
   );
+
+  // Successful admission can precede handler completion. Only the event
+  // trace releases a successful replay, never the admission promise.
+  if (done) {
+    void task.catch(error => {
+      done();
+      logger.error('[handover] 缓冲消息处理失败', error);
+    });
+  }
 }
 
 /**

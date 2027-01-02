@@ -120,7 +120,7 @@ export const prepareAppGeneration = (appName: string, rootDir: string) => {
     const registerHooks = (module as typeof module & { registerHooks?: RegisterHooks }).registerHooks;
 
     if (!registerHooks) {
-      throw new Error('Application hot reload requires Node.js 22.15 or newer with module.registerHooks');
+      throw new Error('Application hot reload requires Node.js 22.19.0 or newer with module.registerHooks');
     }
     registerHooks({
       resolve(specifier, context, next) {
@@ -132,11 +132,11 @@ export const prepareAppGeneration = (appName: string, rootDir: string) => {
         // The direct entry already carries the framework's exact generation.
         // Still call next() first so user loaders can rewrite every request.
         if (
-          context.parentURL === import.meta.url &&
-          resolved.format === 'module' &&
-          resolved.url === specifier &&
-          specifier.includes(generationQuery) &&
-          !specifier.includes('.cjs?')
+          context.parentURL === import.meta.url
+          && resolved.format === 'module'
+          && resolved.url === specifier
+          && specifier.includes(generationQuery)
+          && !specifier.includes('.cjs?')
         ) {
           return resolved;
         }
@@ -254,10 +254,10 @@ export function importApiFile(path: string, generation?: string, real = realpath
     const target = dirname(real);
 
     if (
-      target !== dirname(target) &&
-      basename(target) !== 'node_modules' &&
-      Array.from(directories).some(root => contains(root, path)) &&
-      !Array.from(directories).some(root => contains(root, real) || contains(target, root))
+      target !== dirname(target)
+      && basename(target) !== 'node_modules'
+      && Array.from(directories).some(root => contains(root, path))
+      && !Array.from(directories).some(root => contains(root, real) || contains(target, root))
     ) {
       directories.add(target);
     }

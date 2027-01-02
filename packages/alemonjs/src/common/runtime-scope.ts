@@ -44,13 +44,15 @@ export function scopedResource<T>(key: symbol, create: () => T, fallback: T): T 
 }
 
 /** Proxy keeps exported collection references stable while isolating their contents. */
-export function scopedMap<K, V>(): Map<K, V> {
+export function scopedMap<K, V>(): Map<K, V>;
+export function scopedMap<T extends Map<any, any>>(create: () => T): T;
+export function scopedMap(create = () => new Map()) {
   const key = Symbol();
-  const fallback = new Map<K, V>();
+  const fallback = create();
 
   return new Proxy(fallback, {
     get(_target, property) {
-      const target = scopedResource(key, () => new Map<K, V>(), fallback);
+      const target = scopedResource(key, create, fallback);
       const value = Reflect.get(target, property, target);
 
       return typeof value === 'function' ? value.bind(target) : value;

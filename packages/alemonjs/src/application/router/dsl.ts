@@ -240,7 +240,8 @@ function getEventPlatform(event: Record<string, unknown>) {
 
 function getPlatformRouteTextRule<P extends string>(routeText: RouteTextConfig<P> | undefined, platform: string | undefined) {
   const forced = forcedRouteText();
-  if (forced) return forced;
+
+  if (forced) { return forced; }
   if (!routeText) {
     return undefined;
   }
@@ -275,7 +276,13 @@ function normalizeScopedRouteText(messageText: string | undefined, routeText?: R
     return rawText;
   }
 
-  const prefix = [...routeText.prefixes].sort((a, b) => b.length - a.length).find(item => rawText.startsWith(item));
+  let prefix = '';
+
+  for (const candidate of routeText.prefixes) {
+    if (candidate.length > prefix.length && rawText.startsWith(candidate)) {
+      prefix = candidate;
+    }
+  }
 
   if (!prefix) {
     if (routeText.allowBare) {
@@ -343,8 +350,8 @@ function getLookupCandidates(event: { name?: string; MessageText?: string; __rou
       const oneKey = parsed.tokens[0] ?? '';
       const twoKey = parsed.tokens.length >= 2 ? `${parsed.tokens[0]} ${parsed.tokens[1]}` : '';
       const maxWords = keyPolicy?.maxWords ?? 2;
-      const candidates =
-        maxWords === 1
+      const candidates
+        = maxWords === 1
           ? [{ key: oneKey, keyLength: 1 as const }]
           : [...(twoKey ? [{ key: twoKey, keyLength: 2 as const }] : []), { key: oneKey, keyLength: 1 as const }];
 
@@ -383,8 +390,8 @@ function getLookupCandidates(event: { name?: string; MessageText?: string; __rou
   const oneKey = parsed.tokens[0] ?? '';
   const twoKey = parsed.tokens.length >= 2 ? `${parsed.tokens[0]} ${parsed.tokens[1]}` : '';
   const maxWords = keyPolicy?.maxWords ?? 2;
-  const candidates =
-    maxWords === 1
+  const candidates
+    = maxWords === 1
       ? [{ key: oneKey, keyLength: 1 as const }]
       : [
           { key: twoKey, keyLength: 2 as const },
@@ -627,21 +634,25 @@ export class Router<P extends string = string, E extends string = string> {
     if (!scopeId) {
       for (const id of this.getApplicableScopeIds(event)) {
         const result = this.match(event, id);
-        if (result.matched) return result;
+
+        if (result.matched) { return result; }
       }
 
       return { matched: false };
     }
     const eventName = String(event.name ?? '');
     const scope = this.scopes.get(scopeId);
-    if (!scope) return { matched: false };
+
+    if (!scope) { return { matched: false }; }
     const platform = getEventPlatform(event);
-    if (scope.options.events?.length && !scope.options.events.includes(eventName as E)) return { matched: false };
-    if (scope.options.platforms?.length && platform && !scope.options.platforms.includes(platform as P)) return { matched: false };
+
+    if (scope.options.events?.length && !scope.options.events.includes(eventName as E)) { return { matched: false }; }
+    if (scope.options.platforms?.length && platform && !scope.options.platforms.includes(platform as P)) { return { matched: false }; }
     const rule = getPlatformRouteTextRule(scope.options.routeText, platform);
     const original = normalizeScopedRouteText(event.MessageText, rule);
     const text = aliasText(getCurrentAppName(), original, 'dsl');
-    if (text === null) return { matched: false };
+
+    if (text === null) { return { matched: false }; }
     const lookupEvent = { ...event, MessageText: text, __route: undefined };
     const lookup = getLookupCandidates(lookupEvent, scope?.options.keyPolicy);
 
@@ -716,7 +727,7 @@ export class Router<P extends string = string, E extends string = string> {
     return this.dispatchInScope(event, undefined, depth);
   }
 
-  async dispatchInScope(event: Record<string, unknown>, scopeId: string | undefined, depth = 0): Promise<AppDispatchResult> {
+  dispatchInScope(event: Record<string, unknown>, scopeId: string | undefined, depth = 0): Promise<AppDispatchResult> {
     return this.dispatchResolved(event, scopeId, depth);
   }
 
@@ -744,11 +755,12 @@ export class Router<P extends string = string, E extends string = string> {
 
     const key = match.route.config.path;
     const report = (outcome: 'completed' | 'failed' | 'denied' | 'invalid') => {
-      if (owner) reportCommand(event, match.eventName, owner, 'dsl', key, outcome);
+      if (owner) { reportCommand(event, match.eventName, owner, 'dsl', key, outcome); }
     };
 
     if (owner && (denied(event, owner, commandId(owner, 'dsl', key)) || !beginCommand(event, commandId(owner, 'dsl', key)))) {
       report('denied');
+
       return {
         matched: true,
         stopped: true,
@@ -822,6 +834,7 @@ export class Router<P extends string = string, E extends string = string> {
     });
 
     let executed;
+
     try {
       executed = await this.runImporters(match.route.importers, event, depth, remaining);
     } catch (error) {
@@ -942,8 +955,8 @@ export class Router<P extends string = string, E extends string = string> {
     const [message] = useMessage();
     const md = Format.createMarkdown();
     const format = Format.create();
-    const routeEntry =
-      (result.eventName && result.matchedPath
+    const routeEntry
+      = (result.eventName && result.matchedPath
         ? this.routes.get(result.eventName)?.one.get(result.matchedPath) ?? this.routes.get(result.eventName)?.two.get(result.matchedPath)
         : undefined) ?? undefined;
     const description = formatRouteDescription(routeEntry?.config.description);
@@ -981,7 +994,7 @@ export class Router<P extends string = string, E extends string = string> {
         const base = {
           selects: eventNames,
           regular: undefined,
-          handler: async () => async (event: Record<string, unknown>, next: (...args: boolean[]) => void) => {
+          handler: () => Promise.resolve(async (event: Record<string, unknown>, next: (...args: boolean[]) => void) => {
             const hasText = (EventMessageText as readonly string[]).includes(String(event.name ?? ''));
             const rule = getPlatformRouteTextRule(item.config.routeText, getEventPlatform(event));
             const text = hasText
@@ -989,7 +1002,8 @@ export class Router<P extends string = string, E extends string = string> {
                 ? normalizeScopedRouteText(typeof event.MessageText === 'string' ? event.MessageText : undefined, rule)
                 : String(event.MessageText ?? '')
               : undefined;
-            if (hasText && (text === null || (regular && !new RegExp(regular.source, regular.flags).test(text!)))) {
+
+            if (hasText && (text === null || (regular && !new RegExp(regular.source, regular.flags).test(text)))) {
               next();
 
               return;
@@ -1005,19 +1019,20 @@ export class Router<P extends string = string, E extends string = string> {
             }
             const previous = event.__route;
             const restore = () => {
-              if (previous === undefined) delete event.__route;
-              else event.__route = previous;
+              if (previous === undefined) { delete event.__route; } else { event.__route = previous; }
             };
-            if (hasText && rule)
+
+            if (hasText && rule) {
               attachRouteContext(event, {
                 key: '',
-                text: text!,
+                text: text,
                 sourceText: event.MessageText as string,
-                rewrittenText: text!,
+                rewrittenText: text,
                 rawArgs: [],
                 parsedArgs: [],
                 params: {}
               });
+            }
             let forwarded = false;
             const forward = (...args: boolean[]): undefined => {
               if (forwarded) {
@@ -1031,15 +1046,16 @@ export class Router<P extends string = string, E extends string = string> {
             try {
               for (const handler of handlers) {
                 const result = await withEventContext(event as Events[EventKeys], forward, () => handler(event, forward));
-                if (forwarded || result !== true) return result;
+
+                if (forwarded || result !== true) { return result; }
               }
 
               return true;
             } finally {
               // Forwarding hands ownership to the downstream route.
-              if (!forwarded) restore();
+              if (!forwarded) { restore(); }
             }
-          }
+          })
         };
 
         if (!platforms?.length) {
@@ -1066,11 +1082,10 @@ export class Router<P extends string = string, E extends string = string> {
     const base = {
       [Symbol.for('alemonjs.console.match')]: (event: Record<string, unknown>) => {
         const result = this.match(event, scopeId);
+
         return result.matched ? result.route.config.path : undefined;
       },
-      [Symbol.for('alemonjs.console.routes')]: () =>
-        Array.from(this.routes, ([event, routes]) =>
-          [...routes.one.values(), ...routes.two.values()]
+      [Symbol.for('alemonjs.console.routes')]: () => Array.from(this.routes, ([event, routes]) => [...routes.one.values(), ...routes.two.values()]
             .filter(route => route.scopeId === scopeId)
             .map(({ config }) => ({
               event,
@@ -1179,11 +1194,12 @@ export class Router<P extends string = string, E extends string = string> {
   private runImporters(importers: RouteImporter[], event: Record<string, unknown>, depth: number, remaining: number) {
     type Outcome = { stopped: boolean; reason: AppDispatchResult['reason'] };
     const visit = async (index: number): Promise<Outcome> => {
-      if (index >= importers.length) return { stopped: false, reason: 'handler_completed' };
+      if (index >= importers.length) { return { stopped: false, reason: 'handler_completed' }; }
       const beforeMessageText = String(event.MessageText ?? '');
       const imported = await importers[index]();
       const executableList = toExecutableList(imported, typeof event.name === 'string' ? event.name : undefined);
-      if (!executableList.length) return { stopped: true, reason: 'unsupported_handler' };
+
+      if (!executableList.length) { return { stopped: true, reason: 'unsupported_handler' }; }
       let downstream: Promise<Outcome> | undefined;
       const next = () => {
         downstream ??= visit(index + 1);
@@ -1193,7 +1209,7 @@ export class Router<P extends string = string, E extends string = string> {
       const outerNext = getCurrentNext();
       let passedToOuter = false;
       const hookNext = (...args: boolean[]) => {
-        if (String(event.MessageText ?? '') !== beforeMessageText) return next();
+        if (String(event.MessageText ?? '') !== beforeMessageText) { return next(); }
         if (!passedToOuter) {
           passedToOuter = true;
           outerNext?.(...args);
@@ -1202,13 +1218,14 @@ export class Router<P extends string = string, E extends string = string> {
 
       for (const executable of executableList) {
         const result = await withEventContext(event as Events[EventKeys], hookNext, () => executable(event, next));
-        if (passedToOuter) return { stopped: false, reason: 'handler_completed' };
-        if (downstream) {
+
+        if (passedToOuter) { return { stopped: false, reason: 'handler_completed' }; }
+        if (downstream !== undefined) {
           const outcome = await downstream;
           const afterMessageText = String(event.MessageText ?? '');
 
           if (index === importers.length - 1 && afterMessageText && afterMessageText !== beforeMessageText) {
-            if (remaining <= 0) return { stopped: true, reason: 'redispatch_limit' };
+            if (remaining <= 0) { return { stopped: true, reason: 'redispatch_limit' }; }
             // A rewritten message must be parsed afresh, never through the old route text.
             delete event.__route;
             const result = await this.dispatchResolved(event, undefined, depth + 1, remaining - 1);
@@ -1218,8 +1235,8 @@ export class Router<P extends string = string, E extends string = string> {
 
           return outcome;
         }
-        if (result === false) return { stopped: true, reason: 'handler_returned_false' };
-        if (result !== true) return { stopped: true, reason: 'handler_completed' };
+        if (result === false) { return { stopped: true, reason: 'handler_returned_false' }; }
+        if (result !== true) { return { stopped: true, reason: 'handler_completed' }; }
       }
 
       return visit(index + 1);

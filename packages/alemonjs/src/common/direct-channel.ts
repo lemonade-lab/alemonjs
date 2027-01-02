@@ -75,7 +75,7 @@ const sendMessage = (socket: net.Socket | null, data: any): boolean => {
   return true;
 };
 
-export const createDirectServer = (sockPath: string, onMessage: (data: any) => void): Promise<DirectChannel> => {
+export const createDirectServer = (sockPath: string, onMessage: (data: any) => void, onDisconnect?: () => void): Promise<DirectChannel> => {
   return new Promise((resolve, reject) => {
     let connection: net.Socket | null = null;
 
@@ -87,20 +87,33 @@ export const createDirectServer = (sockPath: string, onMessage: (data: any) => v
       }
     }
 
+    const peers = new Set<net.Socket>();
     const server = net.createServer(socket => {
+      // Destroying a superseded peer triggers its automatic reconnect and
+      // makes two overlapping platform processes repeatedly displace each other.
+      const replaced = connection;
+
+      peers.add(socket);
       connection = socket;
-      const parser = createMessageParser(onMessage);
+      if (replaced) {
+        replaced.removeAllListeners('data');
+        replaced.resume();
+        onDisconnect?.();
+      }
+      const parser = createMessageParser(data => {
+        if (connection === socket) { onMessage(data); }
+      });
+      const disconnected = () => {
+        if (connection !== socket) { return; }
+        connection = null;
+        onDisconnect?.();
+      };
 
       socket.on('data', parser);
-      socket.on('error', () => {
-        if (connection === socket) {
-          connection = null;
-        }
-      });
-      socket.on('close', () => {
-        if (connection === socket) {
-          connection = null;
-        }
+      socket.on('error', disconnected);
+      socket.once('close', () => {
+        peers.delete(socket);
+        disconnected();
       });
     });
 
@@ -108,7 +121,7 @@ export const createDirectServer = (sockPath: string, onMessage: (data: any) => v
       process.off('exit', cleanup);
       try {
         server.close();
-        connection?.destroy();
+        for (const peer of peers) { peer.destroy(); }
       } catch {
         // ignore
       }

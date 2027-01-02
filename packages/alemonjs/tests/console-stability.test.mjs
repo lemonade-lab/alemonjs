@@ -31,7 +31,7 @@ test('100 reloads release recorded handles; buffered commands run exactly once a
   t.after(async () => {
     unblock();
     await fw.unloadAppPackage(name);
-    delete globalThis[key];
+    Reflect.deleteProperty(globalThis, key);
     rmSync(file);
     rmSync(root, { recursive: true, force: true });
   });
@@ -364,4 +364,39 @@ test('resource failure is visible and blocks a new generation until cleanup succ
   await releaseResources(name);
   openResources(name);
   assert.equal(resourceReport().find(r => r.name === name).residual, 0);
+});
+
+test('a rejected replay cannot stall the next message or release a running handler early', { timeout: 5000 }, async t => {
+  const app = new fw.ChildrenApp('replay-test');
+  const router = fw.Router.create({ events: ['message.create'] });
+  const entered = Promise.withResolvers();
+  const hold = Promise.withResolvers();
+  const last = Promise.withResolvers();
+  const seen = [];
+  router.use('replay', () => async event => {
+    seen.push(event.MessageId);
+    if (event.MessageId === 'slow') {
+      entered.resolve();
+      await hold.promise;
+    } else {
+      last.resolve();
+    }
+  });
+  app.register({ responseRouter: router.define });
+  app.on();
+  t.after(() => { hold.resolve(); app.un(); });
+  const events = createTestEvents();
+  const event = messageId => events.groupMessage({ text: 'replay', messageId });
+  const finish = beginHandover('replay-test', ['replay']);
+  fw.onProcessor('message.create', Object.freeze(event('broken')));
+  fw.onProcessor('message.create', event('slow'));
+  fw.onProcessor('message.create', event('last'));
+  finish(true);
+  await entered.promise;
+  await wait(20);
+  assert.deepEqual(seen, ['slow']);
+  hold.resolve();
+  await last.promise;
+  assert.deepEqual(seen, ['slow', 'last']);
+  assert.equal(handovers().find(row => row.name === 'replay-test').pending, 0);
 });

@@ -1907,3 +1907,130 @@ test('three processes reject expired inventory and respect another sender’s pr
   await gc.delete(good);
   assert.deepEqual(deleted, [good.id]);
 });
+
+test('large collections retain stable priority beyond skipped candidates and recheck inventory after each wave', async t => {
+  const { createHash } = await import('node:crypto');
+  const namespace = ['demo', 'bot', 'files'];
+  const entries = Array.from({ length: 640 }, (_, i) => ({
+    resource: { account: 'bot', id: String(i), reference: 'ref-' + i },
+    key: i.toString(16).padStart(64, '0'),
+    last: 2000 + (i * 47) % 11, hits: i % 4, until: 2000000, retryAfter: 0
+  }));
+  const ordered = [...entries].sort((a, b) => Number(a.hits >= 3) - Number(b.hits >= 3) || a.last - b.last);
+  const inventory = ordered.slice(50).map(e => e.resource);
+  // Same ID with a different handle is not authority to remove the old handle.
+  inventory.unshift({ ...ordered[49].resource, reference: 'replacement' });
+  inventory.push({ ...ordered[50].resource, reference: 'duplicate' });
+  const removed = [];
+  const { gc, directory } = pool(t, {
+    maxItems: 1000, batchSize: 8,
+    inventory: async () => inventory,
+    remove: async item => {
+      removed.push(item.id);
+      if (removed.length === 1) inventory.splice(2, 1);
+    }
+  });
+  const file = createHash('sha256').update(JSON.stringify(namespace)).digest('hex') + '.json';
+  writeFileSync(join(directory, file), JSON.stringify({ version: 1, namespace, entries }));
+  assert.equal(await gc.collect('minor'), 8);
+  assert.deepEqual(removed, [ordered[50], ...ordered.slice(52, 59)].map(e => e.resource.id));
+});
+
+test('candidate selection matches stable sorting for short batches, ties, and exhaustive fallback', async () => {
+  const { candidateOrder } = await import('../lib/platform/media-candidates.js');
+  const compare = (a, b) => a.score - b.score;
+  for (const length of [0, 1, 31, 32, 33, 255, 256, 257, 10000]) {
+    for (const score of [i => i, i => -i, i => i % 7, () => 0]) {
+      const values = Array.from({ length }, (_, i) => ({ score: score(i), i }));
+      const expected = values.slice().sort(compare);
+      const at = candidateOrder(values, compare);
+      for (let i = 0; i < length; i++) assert.equal(at(i), expected[i]);
+    }
+  }
+});
+
+test('closing a replaced pool settles its probe without launching more deletes', async t => {
+  const started = Promise.withResolvers();
+  const resume = Promise.withResolvers();
+  const removed = [];
+  const { gc, remote, upload, make } = pool(t, {
+    ...managed,
+    remove: async item => {
+      removed.push(item.id);
+      started.resolve();
+      await resume.promise;
+      remote.delete(item.id);
+    }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = i + 1;
+  const batch = gc.collect('emergency');
+  await started.promise;
+  gc.close();
+  const next = make();
+  resume.resolve();
+  assert.equal(await batch, 1);
+  assert.deepEqual(removed, ['file-1']);
+  const release = await next.hold(['ref-file-2']);
+  await release();
+});
+
+test('a changed protection list is rechecked after the first asynchronous delete', async t => {
+  const protectedIds = [];
+  const removed = [];
+  const { gc, remote, upload } = pool(t, {
+    ...managed,
+    reconcile: { ...managed.reconcile, protectedIds },
+    remove: async item => {
+      removed.push(item.id);
+      if (removed.length === 1) protectedIds.push('file-2');
+      remote.delete(item.id);
+    }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = i + 1;
+  assert.equal(await gc.collect('emergency'), 10);
+  assert.ok(!removed.includes('file-2'));
+  assert.ok(remote.has('file-2'));
+});
+
+test('throwing media diagnostics cannot discard successful siblings of a failed delete', async t => {
+  const removed = [];
+  const { gc, remote, upload } = pool(t, {
+    ...managed,
+    reconcile: { ...managed.reconcile, rateLimited: e => e.message === 'limited' },
+    remove: async item => {
+      if (item.id === 'file-2') throw Error('limited');
+      removed.push(item.id);
+      remote.delete(item.id);
+    },
+    onError() { throw Error('diagnostic failure'); },
+    async onCollection() { throw Error('summary failure'); }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = i + 1;
+  assert.equal(await gc.collect('emergency'), 3);
+  assert.deepEqual(removed, ['file-1', 'file-3', 'file-4']);
+  assert.equal(gc.stats().deleteFailures, 1);
+  assert.equal(await gc.collect('emergency'), 0);
+  assert.equal(removed.length, 3);
+});
+
+test('a failed probe uses the refreshed inventory and skips newly missing handles', async t => {
+  const attempts = [];
+  const { gc, upload, remote } = pool(t, {
+    ...managed,
+    remove: async item => {
+      attempts.push(item.id);
+      if (attempts.length === 1) {
+        remote.delete('file-2');
+        (await upload()).last = 102;
+        throw Error('probe failed');
+      }
+      remote.delete(item.id);
+    }
+  });
+  for (let i = 0; i < 100; i++) (await upload()).last = i + 1;
+  await gc.collect('emergency');
+  assert.equal(attempts[0], 'file-1');
+  assert.ok(attempts.length > 1);
+  assert.ok(!attempts.includes('file-2'));
+  assert.ok(gc.stats().missingItems >= 1);
+});
