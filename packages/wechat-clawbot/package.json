@@ -23,7 +23,8 @@
     "alemonjs": "^2.1.134"
   },
   "dependencies": {
-    "qrcode": "^1.5.3"
+    "cockatiel": "^4.0.0",
+    "qrcode": "^1.5.4"
   },
   "exports": {
     ".": {

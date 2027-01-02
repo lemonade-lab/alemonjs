@@ -1,6 +1,6 @@
 # 应用测试（alemonjs/testing）
 
-从 2.1.112 起，`alemonjs/testing` 提供离线测试环境。测试工具不依赖 Jest/Vitest，以下示例使用 Node.js 内置的 `node:test`。需要支持 `--import` 的 Node.js（建议 Node.js 22 或更新版本）。
+从 2.1.112 起，`alemonjs/testing` 提供离线测试环境。测试工具不依赖 Jest/Vitest，以下示例使用 Node.js 内置的 `node:test`。请使用 Node.js 22.19.0 或更高版本运行以下命令。
 
 ```sh
 yarn add -D tsx

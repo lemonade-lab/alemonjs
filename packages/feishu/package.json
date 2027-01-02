@@ -21,8 +21,8 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
-    "@larksuiteoapi/node-sdk": "1.74.0"
+    "lru-cache": "^11.6.9",
+    "@larksuiteoapi/node-sdk": "1.79.0"
   },
   "peerDependencies": {
     "alemonjs": "^2.1.0"

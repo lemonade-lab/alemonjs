@@ -1,6 +1,6 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import Router from 'koa-router';
+import Router from '@koa/router';
 export async function mount(dir, name = 'sample', beforeWrite) {
   const { registerRuntimeApp, setRuntimeAppKoaRouters } = await import('alemonjs');
   const { registerPanelRoutes, requirePanelSession } = await import('alemonjs/panel');

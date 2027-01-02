@@ -21,7 +21,8 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
+    "p-retry": "9.0.0",
+    "lru-cache": "^11.6.9",
     "zulip-js": "2.1.0"
   },
   "peerDependencies": {

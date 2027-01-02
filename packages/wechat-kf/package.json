@@ -21,9 +21,11 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
+    "p-limit": "^7.3.3",
+    "p-memoize": "^9.0.0",
+    "lru-cache": "^11.6.9",
     "wechat-crypto": "0.0.2",
-    "fast-xml-parser": "5.11.2"
+    "fast-xml-parser": "5.12.2"
   },
   "peerDependencies": {
     "alemonjs": "^2.1.134"

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run after building the workspace. Supply a local Linux image with Node >=22.15.
+# Run after building the workspace. Supply a local Linux image with Node >=22.19.0.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 image=${1:?Specify a local Node Linux image}
@@ -35,7 +35,7 @@ mkdir tests
 cp /input-tests/*.mjs tests/
 for mode in compat scoped; do
   export ALEMON_PROMISE_OBSERVATION="$mode" ALEMON_API_STRESS=0
-  node -e 'console.log(process.platform, process.arch, process.version, process.env.ALEMON_PROMISE_OBSERVATION, require.resolve("koa-router")); if(process.platform!=="linux"||!require("node:module").registerHooks) process.exit(1)'
+  node -e 'console.log(process.platform, process.arch, process.version, process.env.ALEMON_PROMISE_OBSERVATION, require.resolve("@koa/router")); if(process.platform!=="linux"||!require("node:module").registerHooks) process.exit(1)'
   node --test --test-timeout=120000 tests/{http-drain,api-router,api-router-client,api-router-slope,api-router-reload,generation-lifetime,file-router,file-router-reload,app-hot-reload,router-budget,router-combined,router-control-flow,router-space,testing}.test.mjs
   ALEMON_ISOLATED=1 ALEMON_QUEUE_PROBE=1 ALEMON_SOAK_RATE=500 ALEMON_SOAK_OVERLAP=64 \
     ALEMON_SOAK_PAIRED=1 ALEMON_SOAK_FOLLOW_PARALLEL=4 ALEMON_API_PROBE=1 ALEMON_SOAK_BREAKDOWN=1 \

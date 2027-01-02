@@ -21,11 +21,11 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
+    "lru-cache": "^11.6.9",
     "wechat": "2.1.0",
     "wechat-api": "1.35.1",
     "wechat-crypto": "0.0.2",
-    "fast-xml-parser": "5.11.2"
+    "fast-xml-parser": "5.12.2"
   },
   "peerDependencies": {
     "alemonjs": "^2.1.0"

@@ -21,8 +21,8 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
-    "@microsoft/teams.apps": "2.1.0"
+    "lru-cache": "^11.6.9",
+    "@microsoft/teams.apps": "2.3.1"
   },
   "peerDependencies": {
     "alemonjs": "^2.1.0"

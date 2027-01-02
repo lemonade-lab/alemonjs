@@ -21,9 +21,9 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
+    "lru-cache": "^11.6.9",
     "@mattermost/client": "11.9.0",
-    "ws": "^8.18.1",
+    "ws": "^8.23.4",
     "@mattermost/types": "11.9.0"
   },
   "peerDependencies": {

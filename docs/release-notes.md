@@ -1,5 +1,15 @@
 # 开发版变更
 
+框架、平台适配器、开发工具和项目模板统一要求 Node.js 22.19.0 或更高版本。升级前请运行 `node --version` 检查运行环境。维护源码时可在仓库根目录执行 `nvm install` 和 `nvm use`。
+
+## HTTP 路由迁移
+
+核心 HTTP 服务、CBP、QQ Bot Webhook 和开发模板已改用 `@koa/router` 16。插件仍通过 `register()` 返回 `koaRouter`，支持单个路由和路由数组。`onHttpError` 的 `kind` 继续使用 `koa-router`。
+
+默认调用 `getRuntimeAppKoaRouters(name)` 或 `listRuntimeAppKoaRouters()` 可取得支持 `get`、`post` 等注册方法的路由实例。仅提供中间件的包装器仍参与 HTTP 分发。需要同时读取包装器时，使用 `getRuntimeAppKoaRouters(name, true)` 或 `listRuntimeAppKoaRouters(true)`，返回值只保证提供分发接口。
+
+自行创建路由的插件应直接声明路由依赖。迁移时安装 `@koa/router`，使用 `import Router, { type RouterContext } from '@koa/router'`，将 `Router.RouterContext` 改为 `RouterContext`。新版自带类型声明。暂未迁移的插件需在自己的依赖中保留 `koa-router`。
+
 ## alemonjs 2.2.8、@alemonjs/db 0.0.29 与 18 个平台适配器
 
 核心包优化会话缓存、限流桶过期扫描和本地媒体淘汰。数据库包优化同键更新队列，保留跨键并行和关闭时拒绝等待任务的行为。适配器修复空闲后过期消息被拦截、发送回调同步重入时重复投递的问题。各包独立声明所需依赖，原有接口和配置保持不变。
@@ -39,7 +49,7 @@
 
 ## 兼容性检查
 
-- 只使用框架管理面板的项目可以单独升级。使用运营功能的项目应先准备好配套插件 1.0.0 和 Node.js 22.15 或更高版本，再切换运行实例。
+- 只使用框架管理面板的项目可以单独升级。使用运营功能的项目应先准备好配套插件 1.0.0 和 Node.js 22.19.0 或更高版本，再切换运行实例。
 - `alemonjs/panel` 不再提供旧的规则读写、事件响应、工作流执行和历史订阅接口，包括 `content`、`eventReplies`、`flows`、`previewFlow` 和 `onWorkflowFinished`。旧调用方需迁移到运营插件的公开接口，不能再从框架内部目录加载这些模块。
 - 自行实现接管的插件通过 `registerPanelRuntime` 注册事件、指令和 Webhook 处理器，在卸载时调用返回的释放函数。每个运行时只允许一个接管者。普通业务插件无需注册。
 - 配置内容为空时不创建缺失的配置文件。已有文件仍允许清空。

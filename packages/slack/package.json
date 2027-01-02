@@ -21,9 +21,9 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
-    "@slack/bolt": "5.1.0",
-    "undici": "^7.0.0"
+    "lru-cache": "^11.6.9",
+    "@slack/bolt": "5.2.1",
+    "undici": "^8.14.1"
   },
   "peerDependencies": {
     "alemonjs": "^2.1.0"

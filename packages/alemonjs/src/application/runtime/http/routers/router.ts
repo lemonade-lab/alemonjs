@@ -17,7 +17,7 @@ import { metrics } from '../../console/metrics.js';
 import { consoleApi } from '../../console/api.js';
 import { getAppGeneration, importApiFile, retainGeneration } from '../../load-modules/app-import.js';
 import { translate } from '../../../../common/i18n.js';
-import KoaRouter from 'koa-router';
+import KoaRouter, { type RouterContext } from '@koa/router';
 import fs, { existsSync } from 'fs';
 import path, { join, dirname } from 'path';
 import { fileURLToPath } from 'node:url';
@@ -56,7 +56,8 @@ const variants = new Map<string, Promise<Buffer | null>>();
 function compressedAsset(file: string, version: string, encoding: string) {
   const key = [file, version, encoding].join('\0');
   const cached = variants.get(key);
-  if (cached) return cached;
+
+  if (cached !== undefined) { return cached; }
 
   const pending = fs.promises
     .readFile(file)
@@ -69,55 +70,63 @@ function compressedAsset(file: string, version: string, encoding: string) {
     })
     .catch(() => {
       variants.delete(key);
+
       return null;
     });
-  if (variants.size >= 12) variants.delete(variants.keys().next().value);
+
+  if (variants.size >= 12) { variants.delete(variants.keys().next().value); }
   variants.set(key, pending);
 
   return pending;
 }
 
-const serveCoreFrontend = async (ctx: KoaRouter.RouterContext, resourcePath = 'index.html') => {
+const serveCoreFrontend = async (ctx: RouterContext, resourcePath = 'index.html') => {
   const file = safePath(coreFrontendRoot, resourcePath);
   const stat = file && fs.statSync(file, { throwIfNoEntry: false });
 
-  if (!stat || !stat.isFile()) return false;
+  if (!stat?.isFile()) { return false; }
 
   const ext = path.extname(file);
   const contentType = mime.contentType(ext);
-  if (contentType) ctx.set('Content-Type', contentType);
+
+  if (contentType) { ctx.set('Content-Type', contentType); }
   const compressible = stat.size <= 512 * 1024 && /^\.(html|js|css|svg)$/.test(ext);
   const accept = ctx.get('Accept-Encoding');
   const identity = ctx.acceptsEncodings('identity');
   // Prefer Brotli for browsers listing multiple codecs without weights.
-  const encoding =
-    compressible && accept
+  const encoding
+    = compressible && accept
       ? !accept.includes(';') && /(?:^|,)\s*br\s*(?:,|$)/i.test(accept)
         ? 'br'
         : ctx.acceptsEncodings('br', 'gzip', 'identity')
       : identity;
   const version = [stat.ino, stat.size, stat.mtimeMs, stat.ctimeMs].join('-');
+
   ctx.vary('Accept-Encoding');
   ctx.status = 200;
   ctx.set('Cache-Control', 'no-cache');
   ctx.set('ETag', 'W/"' + version + '"');
   if (encoding && ctx.fresh) {
     ctx.status = 304;
+
     return true;
   }
 
   let data: Buffer | null = null;
+
   if (encoding && encoding !== 'identity') {
     data = await compressedAsset(file, version, encoding);
-    if (data) ctx.set('Content-Encoding', encoding);
+    if (data) { ctx.set('Content-Encoding', encoding); }
   }
   if (!data && !identity) {
     ctx.body = '';
     ctx.status = 406;
+
     return true;
   }
   ctx.body = data ?? fs.createReadStream(file);
   ctx.length = data?.length ?? stat.size;
+
   return true;
 };
 
@@ -181,14 +190,14 @@ const needsTrailingSlashRedirect = (requestUrl: string, basePath: string) => {
   return requestUrl === basePath || requestUrl.startsWith(`${basePath}?`);
 };
 
-const getOriginalPathname = (ctx: KoaRouter.RouterContext) => {
+const getOriginalPathname = (ctx: RouterContext) => {
   const rawUrl = typeof ctx.originalUrl === 'string' && ctx.originalUrl ? ctx.originalUrl : ctx.url;
   const [pathname] = String(rawUrl).split('?');
 
   return pathname || '/';
 };
 
-const rewriteCtxPath = async (ctx: KoaRouter.RouterContext, nextPath: string, handler: () => Promise<void>) => {
+const rewriteCtxPath = async (ctx: RouterContext, nextPath: string, handler: () => Promise<void>) => {
   const search = ctx.querystring ? `?${ctx.querystring}` : '';
   const originalUrl = ctx.url;
   const originalReqUrl = ctx.req.url;
@@ -204,7 +213,7 @@ const rewriteCtxPath = async (ctx: KoaRouter.RouterContext, nextPath: string, ha
   }
 };
 
-const denyRuntimeAppAccess = (ctx: KoaRouter.RouterContext, appName: string, capability: 'httpApi' | 'web') => {
+const denyRuntimeAppAccess = (ctx: RouterContext, appName: string, capability: 'httpApi' | 'web') => {
   const runtimeApp = getRuntimeApp(appName);
 
   if (!runtimeApp?.enabled) {
@@ -286,14 +295,14 @@ const denyRuntimeAppAccess = (ctx: KoaRouter.RouterContext, appName: string, cap
 
 const getRuntimeAppRouters = (appName: string) => {
   const registerRouters = getChildrenApp(appName)?.register?.koaRouter;
-  const storedRouters = getRuntimeAppKoaRouters(appName);
+  const storedRouters = getRuntimeAppKoaRouters(appName, true);
 
   return (storedRouters.length ? storedRouters : Array.isArray(registerRouters) ? registerRouters : registerRouters ? [registerRouters] : []).filter(Boolean);
 };
 
 // Koa pipes a returned body only after the middleware stack has unwound.
 // Manual responses (including SSE) can also outlive their handler.
-function releaseAfterResponse(ctx: KoaRouter.RouterContext, release?: () => void) {
+function releaseAfterResponse(ctx: RouterContext, release?: () => void) {
   if (!release) {
     return;
   }
@@ -316,7 +325,7 @@ function releaseAfterResponse(ctx: KoaRouter.RouterContext, release?: () => void
   res.once('error', done);
 }
 
-const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: string) => {
+const dispatchAppKoaRouters = async (ctx: RouterContext, appName: string) => {
   const runtimeApp = getRuntimeApp(appName);
 
   if (!runtimeApp || !runtimeApp.enabled || runtimeApp.status !== 'ready' || !hasRuntimeAppCapability(appName, 'httpApi')) {
@@ -327,7 +336,7 @@ const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: stri
   const aliasBases = appName === 'main' ? ['/app'] : [`/apps/${appName}`];
 
   for (const koaRouter of routers) {
-    if (koaRouter.stack?.some(layer => layer.name === 'alemonjs.public-webhook')) continue;
+    if (koaRouter.stack?.some(layer => layer.name === 'alemonjs.public-webhook')) { continue; }
     for (const basePath of aliasBases) {
       const rewrittenPath = matchBasePath(ctx.path, basePath);
 
@@ -336,11 +345,14 @@ const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: stri
       }
 
       const digest = appSessions.get(ctx);
+
       if (digest) {
-        if (!panelRouteAllowed(digest, appName, koaRouter, ctx.method + ' ' + rewrittenPath)) continue;
+        if (!panelRouteAllowed(digest, appName, koaRouter, ctx.method + ' ' + rewrittenPath)) { continue; }
         const generation = getAppGeneration(appName);
+
         attachPanelSession(ctx, digest, appName, () => {
           const app = getRuntimeApp(appName);
+
           return app === runtimeApp && app.enabled && app.status === 'ready' && generation === getAppGeneration(appName);
         });
       }
@@ -348,30 +360,31 @@ const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: stri
       let ownsResponse = true;
 
       try {
-        const matchedContext = ctx as KoaRouter.RouterContext & { matched?: string[] };
-        const beforeMatched = Array.isArray(matchedContext.matched) ? matchedContext.matched.length : 0;
+        const beforeMatched = ctx.matched?.length ?? 0;
         const beforeStatus = ctx.status;
         const beforeBody = ctx.body;
-        const beforeMatchedRoute = (ctx as KoaRouter.RouterContext & { _matchedRoute?: string })._matchedRoute;
-        const beforeRouterPath = (ctx as KoaRouter.RouterContext & { routerPath?: string }).routerPath;
+        const beforeMatchedRoute = ctx._matchedRoute;
+        const beforeRouterPath = ctx.routerPath;
         let fallthrough = false;
 
         await rewriteCtxPath(ctx, rewrittenPath, async () => {
-          await koaRouter.routes()(ctx, async () => {
+          await koaRouter.routes()(ctx, () => {
             fallthrough = true;
+
+            return Promise.resolve();
           });
         });
 
-        const afterMatched = Array.isArray(matchedContext.matched) ? matchedContext.matched.length : 0;
-        const afterMatchedRoute = (ctx as KoaRouter.RouterContext & { _matchedRoute?: string })._matchedRoute;
-        const afterRouterPath = (ctx as KoaRouter.RouterContext & { routerPath?: string }).routerPath;
-        const handled =
-          afterMatched > beforeMatched ||
-          afterMatchedRoute !== beforeMatchedRoute ||
-          afterRouterPath !== beforeRouterPath ||
-          ctx.status !== beforeStatus ||
-          ctx.body !== beforeBody ||
-          !fallthrough;
+        const afterMatched = ctx.matched?.length ?? 0;
+        const afterMatchedRoute = ctx._matchedRoute;
+        const afterRouterPath = ctx.routerPath;
+        const handled
+          = afterMatched > beforeMatched
+          || afterMatchedRoute !== beforeMatchedRoute
+          || afterRouterPath !== beforeRouterPath
+          || ctx.status !== beforeStatus
+          || ctx.body !== beforeBody
+          || !fallthrough;
 
         if (!handled) {
           ownsResponse = false;
@@ -423,7 +436,7 @@ const dispatchAppKoaRouters = async (ctx: KoaRouter.RouterContext, appName: stri
   return false;
 };
 
-const isNamespacedHtmlRequest = (ctx: KoaRouter.RouterContext) => {
+const isNamespacedHtmlRequest = (ctx: RouterContext) => {
   if (ctx.method !== 'GET') {
     return false;
   }
@@ -445,8 +458,8 @@ const isNamespacedHtmlRequest = (ctx: KoaRouter.RouterContext) => {
   return !matchApiBasePath(ctx.path, `/apps/${appName}/api`);
 };
 
-const dispatchRegisteredKoaRouters = async (ctx: KoaRouter.RouterContext) => {
-  const registeredRouters = listRuntimeAppKoaRouters();
+const dispatchRegisteredKoaRouters = async (ctx: RouterContext) => {
+  const registeredRouters = listRuntimeAppKoaRouters(true);
   const candidates = new Set<string>(registeredRouters.map(item => item.name));
   const runtimeApps = listRuntimeApps();
 
@@ -467,7 +480,7 @@ const dispatchRegisteredKoaRouters = async (ctx: KoaRouter.RouterContext) => {
   return false;
 };
 
-const serveStaticResource = async (ctx: KoaRouter.RouterContext, appName: string, rootDir: string, resourcePath: string) => {
+const serveStaticResource = async (ctx: RouterContext, appName: string, rootDir: string, resourcePath: string) => {
   const packageRoot = resolvePackageRoot(rootDir);
   let root = '';
 
@@ -578,22 +591,27 @@ router.post('api/:namespace/hooks/:hookId', async ctx => {
   ctx.set('Cache-Control', 'no-store');
   ctx.set('X-Content-Type-Options', 'nosniff');
   const { namespace } = ctx.params;
+
   ctx.status = 403;
-  if (safeMode() || !/^~?[a-z0-9][a-z0-9_-]{0,63}$/.test(namespace)) return;
+  if (safeMode() || !/^~?[a-z0-9][a-z0-9_-]{0,63}$/.test(namespace)) { return; }
   // The short URL belongs only to alemonjs-<name>. A bare package uses ~<name>.
   // Never let another installed package inherit a disabled plugin's bearer tokens.
   const name = namespace.startsWith('~') ? namespace.slice(1) : `alemonjs-${namespace}`;
   const app = getRuntimeApp(name);
-  if (!app?.enabled || app.status !== 'ready' || !hasRuntimeAppCapability(name, 'httpApi')) return;
+
+  if (!app?.enabled || app.status !== 'ready' || !hasRuntimeAppCapability(name, 'httpApi')) { return; }
   const path = `/api/${namespace}/hooks/:hookId`;
   const candidates = getRuntimeAppRouters(name).filter(router => {
-    if (router.stack?.length !== 1) return false;
+    if (router.stack?.length !== 1) { return false; }
     const [layer] = router.stack;
+
     return layer.name === 'alemonjs.public-webhook' && layer.path === path && layer.methods.length === 1 && layer.methods[0] === 'POST';
   });
-  if (candidates.length !== 1) return;
+
+  if (candidates.length !== 1) { return; }
   const [router] = candidates;
   const release = retainGeneration(getAppGeneration(name));
+
   try {
     await router.routes()(ctx, async () => {});
   } finally {
@@ -602,9 +620,11 @@ router.post('api/:namespace/hooks/:hookId', async ctx => {
 });
 
 const appSessions = new WeakMap<object, string>();
+
 for (const name of ['live', 'ready']) {
   router.get('health/' + name, ctx => {
     const ok = probe(name === 'ready');
+
     ctx.set('Cache-Control', 'no-store');
     ctx.status = ok ? 200 : 503;
     ctx.body = { ok };
@@ -612,7 +632,7 @@ for (const name of ['live', 'ready']) {
 }
 const loginPaths = new Set(['/api/console/auth-options', '/api/console/auth-code', '/api/console/auth-login', '/api/console/auth-restore']);
 
-// A method-bearing catch-all also matches unknown URLs, which koa-router skips
+// A method-bearing catch-all also matches unknown URLs, which @koa/router skips
 // when only router.use() middleware matches. Register new routes below this guard.
 router.all('{*guardPath}', async (ctx, next) => {
   if (ctx.method === 'POST' && loginPaths.has(ctx.path)) {
@@ -628,16 +648,17 @@ router.all('{*guardPath}', async (ctx, next) => {
       const cookie = sameOrigin ? ctx.cookies.get(appsCookie(ctx.req.socket.localPort), { signed: false }) : undefined;
 
       const digest = verifyAppAccess(ctx.get('Authorization'), cookie);
+
       checkSessionScope(digest, ctx.get('X-ALX-Session-Scope'));
       appSessions.set(ctx, digest);
     } else {
-      if (ctx.method === 'POST' && ['/api/console/auth-session', '/api/console/auth-logout'].includes(ctx.path)) requireLogin(ctx.get('Authorization'));
-      else requireAdmin(ctx.get('Authorization'));
+      if (ctx.method === 'POST' && ['/api/console/auth-session', '/api/console/auth-logout'].includes(ctx.path)) { requireLogin(ctx.get('Authorization')); } else { requireAdmin(ctx.get('Authorization')); }
       const secret = ctx.cookies.get(resumeCookie(ctx.req.socket.localPort), { signed: false });
+
       checkSessionScope(hash(ctx.get('Authorization')), ctx.get('X-ALX-Session-Scope'), ctx.path.startsWith('/api/') ? { secret } : undefined);
     }
   } catch (error) {
-    if (!(error instanceof ConsoleError)) throw error;
+    if (!(error instanceof ConsoleError)) { throw error; }
     ctx.status = error.status;
     ctx.body = { code: error.status, message: error.message, data: null };
 
@@ -713,20 +734,25 @@ router.get('api/runtime/apps/:app', ctx => {
 
 router.use(async (ctx, next) => {
   const digest = appSessions.get(ctx);
+
   if (digest && panelGrant(digest)) {
     const path = ctx.path.match(/^\/apps\/([^/]+)(?:\/(.*))?$/);
+
     if (path && ['GET', 'HEAD'].includes(ctx.method) && memberWebAccess(digest, path[1]) && !/^api(?:\/|$)/i.test(path[2] || '')) {
       const app = getRuntimeApp(path[1]);
+
       if (path[2] === undefined) {
         ctx.redirect(ctx.path + '/');
+
         return;
       }
-      if (app && (await serveStaticResource(ctx, app.name, app.rootDir, formatPath(path[2]))) === 'handled') return;
+      if (app && (await serveStaticResource(ctx, app.name, app.rootDir, formatPath(path[2]))) === 'handled') { return; }
     }
     if (!(await dispatchRegisteredKoaRouters(ctx))) {
       ctx.status = 403;
       ctx.body = { code: 403, message: '未授权此应用或接口', data: null };
     }
+
     return;
   }
   if (isNamespacedHtmlRequest(ctx)) {
@@ -793,13 +819,13 @@ function createAppLoader(record: RuntimeAppRecord, app: ReturnType<typeof getChi
 }
 
 // Authentication, application readiness and explicit Koa routes are checked before this fallback.
-async function dispatchFileApi(ctx: KoaRouter.RouterContext, record: RuntimeAppRecord, entry: string, prefix: string) {
+async function dispatchFileApi(ctx: RouterContext, record: RuntimeAppRecord, entry: string, prefix: string) {
   const appName = record.name;
   const app = getChildrenApp(appName);
   const generation = getAppGeneration(appName);
   let loader = app && apiLoaders.get(app);
 
-  if (!loader || loader.record !== record || loader.generation !== generation) {
+  if (loader?.record !== record || loader.generation !== generation) {
     loader = createAppLoader(record, app, generation);
     if (app) {
       apiLoaders.set(app, loader);
@@ -854,7 +880,7 @@ async function dispatchFileApi(ctx: KoaRouter.RouterContext, record: RuntimeAppR
   }
 }
 
-const handleMainAppRequest = async (ctx: KoaRouter.RouterContext) => {
+const handleMainAppRequest = async (ctx: RouterContext) => {
   if (needsTrailingSlashRedirect(getOriginalPathname(ctx), '/app')) {
     ctx.redirect('/app/');
 
@@ -943,7 +969,7 @@ router.all('app', handleMainAppRequest);
 router.all('app/', handleMainAppRequest);
 router.all('app/{*path}', handleMainAppRequest);
 
-const handlePluginAppRequest = async (ctx: KoaRouter.RouterContext) => {
+const handlePluginAppRequest = async (ctx: RouterContext) => {
   const appName = ctx.params.app;
 
   if (!isValidPackageName(appName)) {

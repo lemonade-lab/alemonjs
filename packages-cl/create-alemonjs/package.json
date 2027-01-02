@@ -15,7 +15,7 @@
     "enquirer": "^2.4.1"
   },
   "devDependencies": {
-    "@types/node": "^18"
+    "@types/node": "^22.20.8"
   },
   "bin": {
     "create-alemonjs": "bin/index.js"

@@ -27,8 +27,8 @@
     "alemonjs"
   ],
   "dependencies": {
-    "dayjs": "^1.11.13",
-    "ws": "^8.18.1"
+    "dayjs": "^1.11.23",
+    "ws": "^8.23.4"
   },
   "alemonjs": {
     "config-source": {

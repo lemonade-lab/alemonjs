@@ -21,9 +21,9 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
-    "@googleapis/chat": "51.2.0",
-    "google-auth-library": "11.2.0"
+    "lru-cache": "^11.6.9",
+    "@googleapis/chat": "51.7.0",
+    "google-auth-library": "11.4.1"
   },
   "peerDependencies": {
     "alemonjs": "^2.1.0"

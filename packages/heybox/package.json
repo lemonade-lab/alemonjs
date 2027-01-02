@@ -21,8 +21,9 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
-    "ws": "^8.18.1"
+    "cockatiel": "^4.0.0",
+    "lru-cache": "^11.6.9",
+    "ws": "^8.23.4"
   },
   "peerDependencies": {
     "alemonjs": "^2.1.0"

@@ -1,11 +1,11 @@
-import type KoaRouter from 'koa-router';
+import type { RouterContext } from '@koa/router';
 import { captureApiFiles } from './snapshot.js';
 import { dirname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { resolveApiEntry, resolveApiFiles, type MiddlewareCache, type ApiProbes, hasApiFiles, type ApiRouterOptions } from './discovery.js';
 
 type Loader = (path: string) => Promise<Record<string, any>>;
-type Middleware = (ctx: KoaRouter.RouterContext, next: () => Promise<void>) => Promise<void>;
+type Middleware = (ctx: RouterContext, next: () => Promise<void>) => Promise<void>;
 
 export async function loadMiddlewares(paths: readonly string[], load: Loader, canLoad?: (path: string) => boolean, checkActive?: () => void) {
   const middlewares: Middleware[] = [];
@@ -39,8 +39,8 @@ class NextTask extends Promise<void> {
 
 export async function runMiddlewares(
   middlewares: Middleware[],
-  ctx: KoaRouter.RouterContext,
-  handler: (ctx: KoaRouter.RouterContext) => Promise<void>,
+  ctx: RouterContext,
+  handler: (ctx: RouterContext) => Promise<void>,
   checkActive?: () => void,
   canEnter?: () => boolean
 ) {
@@ -139,7 +139,7 @@ export function createApiRouter(input: string | URL, options: ApiRouterOptions =
       get available() {
         return hasApiFiles(entry);
       },
-      async dispatch(ctx: KoaRouter.RouterContext, pathname: string, load: Loader = loadFile, checkActive?: () => void) {
+      async dispatch(ctx: RouterContext, pathname: string, load: Loader = loadFile, checkActive?: () => void) {
         const probes: ApiProbes = { higher: [], absent: [] };
         const match = resolveApiFiles(entry, pathname, options, cache, probes);
 

@@ -21,8 +21,8 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
-    "@line/bot-sdk": "11.3.0"
+    "lru-cache": "^11.6.9",
+    "@line/bot-sdk": "11.5.0"
   },
   "peerDependencies": {
     "alemonjs": "^2.1.0"

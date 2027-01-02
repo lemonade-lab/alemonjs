@@ -126,3 +126,13 @@ test('Router default routeText also applies to direct use and groups', async t =
     assert.equal(calls, 1);
   }
 });
+
+test('longest platform prefix wins regardless of order, duplicates or an empty fallback', async t => {
+  const prefixes = Object.freeze(['/修仙', '', '/', '/修', '/修仙']);
+
+  await check(t, { prefixes: ['?'], byPlatform: { 'qq-bot': { prefixes, space: true } } }, [
+    ['/修仙 签到', true], ['/修 签到', true], ['/ 签到', true],
+    ['? 签到', false], ['签到', false], ['/修仙签到', false]
+  ]);
+  await check(t, { prefixes, allowBare: true }, [['签到', true], ['/修仙签到', true], ['/修仙 签到', false]]);
+});

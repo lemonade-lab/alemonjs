@@ -1,6 +1,6 @@
 import { checkConsoleAccess } from '../../process/console-access.js';
 import { translate } from '../../../common/i18n.js';
-import KoaRouter from 'koa-router';
+import KoaRouter from '@koa/router';
 import hello from './hello.html';
 
 const router = new KoaRouter({

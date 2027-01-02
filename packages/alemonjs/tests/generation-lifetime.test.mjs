@@ -47,7 +47,7 @@ test('file and explicit streams retain versions through finish, abort and stream
     join(root, 'index.js'),
     `
  import {defineChildren} from '${import.meta.resolve('alemonjs')}';
- import Router from '${import.meta.resolve('koa-router')}';
+ import Router from '${import.meta.resolve('@koa/router')}';
  import {send} from './send.js';
  const koaRouter=new Router();
  koaRouter.get('/api/explicit',send);

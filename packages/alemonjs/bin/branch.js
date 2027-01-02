@@ -1,7 +1,7 @@
-import spawn from 'cross-spawn';
+import { spawnSync } from 'cross-spawn';
 
 function git(args) {
-  const result = spawn.sync('git', args, {
+  const result = spawnSync('git', args, {
     cwd: process.cwd(),
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe']

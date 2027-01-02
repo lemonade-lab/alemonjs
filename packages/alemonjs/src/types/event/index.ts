@@ -3,8 +3,16 @@ import { ClientAPI } from '../client';
 import { EventKeys, Events } from './map';
 import { DataEnums } from '../message';
 import { Expose } from '../../application/expose';
-import type KoaRouter from 'koa-router';
+import type { Layer } from '@koa/router';
+import type { Middleware as KoaMiddleware } from 'koa';
 import type { ContextConfiguration } from '../../application/context';
+
+/** Accept plugin routers across package versions without depending on private Router fields. */
+export type AppKoaRouter = {
+  readonly stack: ReadonlyArray<Pick<Layer, 'name' | 'path' | 'methods'>>;
+  routes(): KoaMiddleware<any, any>;
+  allowedMethods(): KoaMiddleware<any, any>;
+};
 
 type ApiRegistration = ReturnType<typeof import('../../application/api-router/index.js').createApiRouter>['apiRouter'];
 
@@ -134,7 +142,7 @@ export type childrenCallbackRes =
       /** HTTP 文件路由独立于消息文件路由。 */
       apiRouter?: Omit<ApiRegistration, 'clearCache'> & Partial<Pick<ApiRegistration, 'clearCache'>>;
       /** 直接注册 Koa Router */
-      koaRouter?: KoaRouter | KoaRouter[];
+      koaRouter?: AppKoaRouter | AppKoaRouter[];
       /** Sidebar title for the app's same-origin Web panel. */
       panelTitle?: string;
       /** expose 协议通信实例 */

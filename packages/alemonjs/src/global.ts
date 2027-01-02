@@ -1,4 +1,7 @@
+export type { BootstrapFlags } from '../env.js';
+
 import type {
+  AppKoaRouter,
   DefineChildrenFunc,
   OnResponseReversalFunc,
   OnMiddlewareReversalFunc,
@@ -21,7 +24,6 @@ import type {
 import { type Server } from 'ws';
 import type WebSocket from 'ws';
 import type { IncomingMessage } from 'http';
-import type KoaRouter from 'koa-router';
 import type { RuntimeAppRecord } from './application/runtime/store.js';
 
 declare global {
@@ -38,14 +40,6 @@ declare global {
    * 当前进程是否为 sandbox/testone 模式
    */
   var __sandbox: boolean | undefined;
-  /**
-   * 客户端运行时兼容初始化标记
-   */
-  var __client_loaded: boolean | undefined;
-  /**
-   * 平台 bootstrap 初始化标记
-   */
-  var __platform_bootstrap_loaded: boolean | undefined;
   /**
    * 缓存的公网 IP
    */
@@ -81,7 +75,7 @@ declare global {
       [key: string]: RuntimeAppRecord;
     };
     runtimeAppKoaRouters?: {
-      [key: string]: KoaRouter[];
+      [key: string]: AppKoaRouter[];
     };
   };
   /**

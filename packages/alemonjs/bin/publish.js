@@ -3,7 +3,7 @@ import fs from 'fs';
 import { join, relative, isAbsolute, normalize, sep } from 'path';
 import os from 'os';
 import { execSync } from 'child_process';
-import spawn from 'cross-spawn';
+import { spawnSync } from 'cross-spawn';
 
 const SEMVER_RE = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const RELEASE_TYPES = new Set(['patch', 'minor', 'major', 'prepatch', 'preminor', 'premajor', 'prerelease']);
@@ -27,7 +27,7 @@ function readPackageJson(cwd) {
 }
 
 function runCommand(command, args, options = {}) {
-  const result = spawn.sync(command, args, {
+  const result = spawnSync(command, args, {
     cwd: process.cwd(),
     stdio: 'inherit',
     shell: false,
@@ -52,7 +52,7 @@ function getCommandOutput(command) {
 }
 
 function hasCommand(command) {
-  const result = spawn.sync(command, ['--version'], {
+  const result = spawnSync(command, ['--version'], {
     cwd: process.cwd(),
     stdio: 'ignore'
   });
@@ -278,7 +278,7 @@ function ensureGitRepo() {
 }
 
 function gitOutput(args, cwd = process.cwd()) {
-  const result = spawn.sync('git', args, { cwd, encoding: 'utf8' });
+  const result = spawnSync('git', args, { cwd, encoding: 'utf8' });
   if (result.error) throw result.error;
   if (result.status !== 0) throw new Error(`git ${args.join(' ')} 失败: ${result.stderr}`);
   return result.stdout.trim();
@@ -291,7 +291,7 @@ function getReleaseVersions(remoteRefs) {
 
 function cleanupWorktree(worktreeDir) {
   if (!worktreeDir) return;
-  const result = spawn.sync('git', ['worktree', 'remove', '--force', worktreeDir], { stdio: 'ignore' });
+  const result = spawnSync('git', ['worktree', 'remove', '--force', worktreeDir], { stdio: 'ignore' });
   if (result.status !== 0 && fs.existsSync(worktreeDir)) {
     console.warn(`未能清理临时 worktree，请手动检查: ${worktreeDir}`);
   }

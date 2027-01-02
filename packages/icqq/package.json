@@ -21,7 +21,7 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
+    "lru-cache": "^11.6.9",
     "icqq": "0.6.10"
   },
   "peerDependencies": {

@@ -11,7 +11,7 @@ import {
   registerExpose,
   Expose,
   getExposeContext,
-  ExposeError,
+
   shutdownLogger
 } from 'alemonjs';
 import { createTestApp } from 'alemonjs/testing';
@@ -919,4 +919,95 @@ test('event subscription is independent of chat context and carries the originat
   const response = await app.invoke(app.events.privateMessage(), () => client.call('world', 'game', 'update', 'ok'), 'writer');
   assert.equal(response.value.ok, true);
   assert.deepEqual(seen, [[response.value.callId, 'game', 'reader', undefined, undefined]]);
+});
+
+test('a blocked subscriber cannot slow another subscriber or replay a retired provider after reload', async t => {
+  const app = createTestApp();
+  const gate = deferred();
+  t.after(() => { gate.resolve(); return app.dispose(); });
+  const config = {
+    name: 'ticker', description: 'updates', actions: {},
+    events: { changed: { description: 'changes', visibility: 'public', schema: text } }
+  };
+  const client = Expose.create();
+  const slow = [], fast = [];
+  const run = (owner, fn) => app.invoke(app.events.privateMessage(), fn, owner);
+  await app.mount({}, undefined, 'observer');
+  await run('observer', () => {
+    client.subscribe('ticker', async e => {
+      slow.push(e.data);
+      if (e.data === '0') await gate.promise;
+      if (e.data === 'error') throw Error('handler rejected');
+    });
+    client.subscribe('ticker', e => { fast.push(e.data); });
+  });
+  const first = Expose.create().provide(config);
+  await app.mount({ expose: first }, undefined, 'source');
+  await run('source', () => {
+    for (let i = 0; i < 128; i++) first.emit('ticker', 'changed', String(i));
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(fast.length, 128);
+  assert.deepEqual(slow, ['0']);
+  await app.unmount('source');
+  const second = Expose.create().provide({ ...config });
+  await app.mount({ expose: second }, undefined, 'source');
+  await run('source', () => {
+    assert.equal(second.emit('ticker', 'changed', 'fresh').queued, 2);
+    assert.equal(second.emit('ticker', 'changed', 'overflow').dropped, 1);
+  });
+  gate.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  await run('source', () => {
+    second.emit('ticker', 'changed', 'error');
+    second.emit('ticker', 'changed', 'after');
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(slow, ['0', 'fresh', 'error', 'after']);
+  assert.deepEqual(fast.slice(-4), ['fresh', 'overflow', 'error', 'after']);
+});
+
+test('reloading the subscriber drops its backlog and late cancellation cannot unsubscribe its replacement', async t => {
+  const app = createTestApp();
+  const hold = deferred();
+  t.after(() => {
+    hold.resolve();
+    return app.dispose();
+  });
+  const run = (name, fn) => app.invoke(app.events.privateMessage(), fn, name);
+  const seen = [];
+  let granted = true;
+  let cancel;
+  const provider = Expose.create().provide({
+    name: 'handoff', description: 'events', actions: {},
+    events: { changed: { description: 'state', schema: text, visibility: 'restricted', authorizeSubscribe: () => granted } }
+  });
+  await app.mount({ expose: provider }, undefined, 'source');
+  const emit = data => provider.emit('handoff', 'changed', data);
+  await app.mount({}, undefined, 'listener');
+  await run('listener', () => {
+    cancel = Expose.create().subscribe('handoff', async event => {
+      seen.push('old:' + event.data);
+      await hold.promise;
+    });
+  });
+  await run('source', () => {
+    emit('busy');
+    for (let i = 0; i < 127; i++) emit(String(i));
+  });
+  await app.unmount('listener');
+  await app.mount({}, undefined, 'listener');
+  await run('listener', () => {
+    Expose.create().subscribe('handoff', event => { seen.push('new:' + event.data); });
+  });
+  cancel();
+  hold.resolve();
+  await run('source', () => {
+    assert.equal(emit('revoked').queued, 1);
+    granted = false;
+  });
+  granted = true;
+  await run('source', () => { assert.equal(emit('current').queued, 1); });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(seen, ['old:busy', 'new:current']);
 });

@@ -1,6 +1,6 @@
 import { Router, logger } from 'alemonjs';
 import expose from './expose';
-import koaRouter from 'koa-router';
+import koaRouter from '@koa/router';
 
 const r = new koaRouter({
   prefix: '/api'

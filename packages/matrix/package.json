@@ -21,8 +21,8 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
-    "matrix-js-sdk": "43.0.0"
+    "lru-cache": "^11.6.9",
+    "matrix-js-sdk": "45.4.0"
   },
   "peerDependencies": {
     "alemonjs": "^2.1.0"

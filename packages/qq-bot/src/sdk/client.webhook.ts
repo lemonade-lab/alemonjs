@@ -2,7 +2,7 @@ import { QQBotAPI } from './api.js';
 import { QQBotEventMap } from './message.js';
 import { isControlEvent, isDispatch, isDispatchObject, normalizeDispatch, type RawDispatchListener } from './dispatch.js';
 import bodyParser from 'koa-bodyparser';
-import Router from 'koa-router';
+import Router from '@koa/router';
 import { WebhookAPI } from './webhook.secret.js';
 import Koa from 'koa';
 import { v4 as uuidv4 } from 'uuid';
@@ -67,10 +67,10 @@ export class QQBotClient extends QQBotAPI {
    */
   async #setTimeoutBotConfig() {
     const callBack = async () => {
-      const app_id = this.config.get('app_id');
+      const appId = this.config.get('app_id');
       const secret = this.config.get('secret');
 
-      if (!app_id || !secret) {
+      if (!appId || !secret) {
         return;
       }
       // 发送请求
@@ -265,7 +265,7 @@ export class QQBotClient extends QQBotAPI {
   /** Acknowledge receipt without waiting for application work. Each listener
    * owns its failure path so a rejection cannot escape the transport. */
   #dispatch(body: unknown) {
-    if (!isDispatch(body)) return;
+    if (!isDispatch(body)) { return; }
 
     const listeners = this.#events[body.t];
 

@@ -104,7 +104,7 @@ Expose 不创建或切换聊天事件上下文，也不会自动执行 Router �
 
 **兼容范围是旧调用形式和同步／异步返回方式，不是所有可观察行为保持不变。** 旧 `provide` / `invoke` 继续可用。消费者升级时必须检查三处行为变更：`schema()` 每个 provider 独立成项；异步 watch 改在成功后触发；卸载或替换后旧列表句柄失效。没有全量路由自动暴露。
 
-运行 `yarn test:expose` 验证构建、发布类型、真实测试实例中的协议行为及旧版兼容断言；旧 Jest 套件使用专用 ESM 配置，未修改全仓默认配置。玩家授权代理、业务幂等／确认凭据、AI 工具转换器、远程调用、流式任务和全量审计事件不在本轮框架实现范围内。
+运行 `yarn test:expose` 验证构建、发布类型、真实测试实例中的协议行为及旧版兼容断言；`yarn test:expose:legacy` 单独运行 Expose 兼容用例，与根目录的 `yarn test` 共用 ESM 配置。玩家授权代理、业务幂等／确认凭据、AI 工具转换器、远程调用、流式任务和全量审计事件不在本轮框架实现范围内。
 
 ## 无玩家事件的后台回调
 
@@ -147,9 +147,9 @@ const execute = createBackgroundRunner((authorization: string, operationId: stri
 
 发布前应使用应用仓库的 `node tools/test-packaged-agent-play.mjs` 验证实际包的预约、聊天、结算与异常恢复。正式发布及安装后，从应用所在目录检查实际导出的 `createBackgroundRunner` 为函数；不要只根据版本文本判断。此前本地新构建曾与旧注册表包同为 2.1.119，但能力不同。
 
-2.1.120 的 CommonJS 根入口与 ESM 入口共同指向 `lib/index.js`，`alemonjs/testing` 同样提供 require 条件。使用支持同步 require(ESM) 的 Node.js 22.13+；仓库安装指南使用 Node.js 22 系列。此方式不会创建第二份插件注册表或异步上下文。Node.js 禁用 require(ESM) 或较旧运行时不在该接入方案的支持范围内；模块依赖不能加入顶层 await。
+2.1.120 的 CommonJS 根入口与 ESM 入口共同指向 `lib/index.js`，`alemonjs/testing` 同样提供 require 条件。使用支持同步 require(ESM) 的 Node.js 22.19.0 或更高版本。此方式不会创建第二份插件注册表或异步上下文。Node.js 禁用 require(ESM) 或较旧运行时不在该接入方案的支持范围内；模块依赖不能加入顶层 await。
 
-`background-package.mjs` 对真实 npm 包分别执行 ESM 与 CommonJS 后台场景，检查全部可执行公共子路径的导出对象一致，并编译 ESM `.ts` 和 CommonJS `.cts` 消费者。当前实际验收 Node.js 为 22.22.3，不据此宣称测试了所有 Node.js 版本。同步加载约束参见 [Node.js 模块文档](https://nodejs.org/download/release/v22.14.0/docs/api/modules.html#loading-ecmascript-modules-using-require)。
+`background-package.mjs` 对真实 npm 包分别执行 ESM 与 CommonJS 后台场景，检查全部可执行公共子路径的导出对象一致，并编译 ESM `.ts` 和 CommonJS `.cts` 消费者。当前实际验收 Node.js 为 22.22.3，不据此宣称测试了所有 Node.js 版本。同步加载约束参见 [Node.js 模块文档](https://nodejs.org/download/release/v22.19.0/docs/api/modules.html#loading-ecmascript-modules-using-require)。
 
 ## 业务事件
 

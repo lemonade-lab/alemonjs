@@ -21,7 +21,8 @@
     "build": "lvy build"
   },
   "dependencies": {
-    "lru-cache": "^11.5.2",
+    "p-memoize": "^9.0.0",
+    "lru-cache": "^11.6.9",
     "dingtalk-stream": "2.1.6-beta.1"
   },
   "peerDependencies": {

@@ -1,3 +1,5 @@
+import type KoaRouter from '@koa/router';
+import { TimedMap } from '../time-index.js';
 import { recordPluginError } from './plugin-errors.js';
 import { drainHttpServers } from '../../common/http-drain.js';
 import { FileRegistration, FileTreeView, FileView, findDirectoryMiddleware, type FileSource } from '../file-router/storage.js';
@@ -11,6 +13,7 @@ import { runtimeScope, scopedResource, scopedMap } from '../../common/runtime-sc
 import { getAppGeneration, releaseAppGeneration } from './load-modules/app-import.js';
 import { SinglyLinkedList } from '../../common/SinglyLinkedList.js';
 import {
+  type AppKoaRouter,
   childrenCallbackRes,
   ChildrenCycle,
   EventCycleEnum,
@@ -22,7 +25,6 @@ import {
   SubscribeValue
 } from '../../types';
 import { disposeExpose } from '../../application/expose.js';
-import type KoaRouter from 'koa-router';
 import { dispatchRuntimeStatusChange } from './lifecycle-callbacks.js';
 import { clearActiveContextsByApp } from './context-registry.js';
 import { logger, shutdownLogger } from '../../common/logger.js';
@@ -85,8 +87,7 @@ export const setConfiguredAppOrder = (names: readonly string[]) => {
 
 const configuredAppRank = (name: string) => (name === 'main' ? -1 : configuredAppOrder.get(name) ?? Number.MAX_SAFE_INTEGER);
 
-const orderedChildrenNames = () =>
-  Object.keys(getRuntimeCore().storeChildrenApp).sort(
+const orderedChildrenNames = () => Object.keys(getRuntimeCore().storeChildrenApp).sort(
     (left, right) => configuredAppRank(left) - configuredAppRank(right) || (appOrder.get(left) ?? -1) - (appOrder.get(right) ?? -1)
   );
 
@@ -190,12 +191,12 @@ const normalizeRuntimeAppError = (error?: unknown): RuntimeAppError | undefined 
 
 const sameRuntimeAppCapabilities = (left: RuntimeAppCapability, right: RuntimeAppCapability) => {
   return (
-    left.event === right.event &&
-    left.httpApi === right.httpApi &&
-    left.web === right.web &&
-    left.panelTitle === right.panelTitle &&
-    left.schedule === right.schedule &&
-    left.expose === right.expose
+    left.event === right.event
+    && left.httpApi === right.httpApi
+    && left.web === right.web
+    && left.panelTitle === right.panelTitle
+    && left.schedule === right.schedule
+    && left.expose === right.expose
   );
 };
 
@@ -219,7 +220,7 @@ const getRuntimeAppStore = (): Record<string, RuntimeAppRecord> => {
   return getRuntimeCore().runtimeApps;
 };
 
-const getRuntimeAppKoaRouterStore = (): Record<string, KoaRouter[]> => {
+const getRuntimeAppKoaRouterStore = (): Record<string, AppKoaRouter[]> => {
   if (!getRuntimeCore().runtimeAppKoaRouters) {
     getRuntimeCore().runtimeAppKoaRouters = {};
   }
@@ -328,7 +329,7 @@ export const updateRuntimeAppCapabilities = (name: string, capabilities: Partial
   return current;
 };
 
-export const setRuntimeAppKoaRouters = (name: string, koaRouters?: KoaRouter | KoaRouter[]) => {
+export const setRuntimeAppKoaRouters = <T extends AppKoaRouter>(name: string, koaRouters?: T | T[]): T[] => {
   const koaRouterStore = getRuntimeAppKoaRouterStore();
 
   if (!koaRouters) {
@@ -344,9 +345,26 @@ export const setRuntimeAppKoaRouters = (name: string, koaRouters?: KoaRouter | K
   return normalizedRouters;
 };
 
-export const getRuntimeAppKoaRouters = (name: string) => {
-  return getRuntimeAppKoaRouterStore()[name] ?? [];
+// Cross-package routers cannot be checked with instanceof. Middleware-only
+// wrappers participate in dispatch but do not provide route registration.
+const registrationMethods = [
+  'get', 'head', 'post', 'put', 'patch', 'delete', 'del', 'options', 'all',
+  'use', 'prefix', 'param', 'register', 'redirect', 'route', 'url', 'match', 'middleware'
+] as const;
+
+type RegisteredRouter = AppKoaRouter & Pick<KoaRouter, (typeof registrationMethods)[number]>;
+
+const supportsRegistration = (router: AppKoaRouter): router is RegisteredRouter => {
+  return registrationMethods.every(method => typeof Reflect.get(router, method) === 'function');
 };
+
+export function getRuntimeAppKoaRouters(name: string): RegisteredRouter[];
+export function getRuntimeAppKoaRouters(name: string, includeMiddlewareOnly: true): AppKoaRouter[];
+export function getRuntimeAppKoaRouters(name: string, includeMiddlewareOnly = false) {
+  const routers = getRuntimeAppKoaRouterStore()[name] ?? [];
+
+  return includeMiddlewareOnly ? routers : routers.filter(supportsRegistration);
+}
 
 export const clearRuntimeAppKoaRouters = (name: string) => {
   const koaRouterStore = getRuntimeAppKoaRouterStore();
@@ -354,7 +372,9 @@ export const clearRuntimeAppKoaRouters = (name: string) => {
   Reflect.deleteProperty(koaRouterStore, name);
 };
 
-export const listRuntimeAppKoaRouters = () => {
+export function listRuntimeAppKoaRouters(): { name: string; routers: RegisteredRouter[] }[];
+export function listRuntimeAppKoaRouters(includeMiddlewareOnly: true): { name: string; routers: AppKoaRouter[] }[];
+export function listRuntimeAppKoaRouters(includeMiddlewareOnly = false) {
   return Object.entries(getRuntimeAppKoaRouterStore())
     .sort(([left], [right]) => {
       if (left === 'main' && right !== 'main') {
@@ -368,9 +388,9 @@ export const listRuntimeAppKoaRouters = () => {
     })
     .map(([name, routers]) => ({
       name,
-      routers: [...routers]
+      routers: includeMiddlewareOnly ? [...routers] : routers.filter(supportsRegistration)
     }));
-};
+}
 
 export const getRuntimeApp = (name: string) => {
   return getRuntimeAppStore()[name];
@@ -740,9 +760,9 @@ export const listChildrenApps = () => {
   return orderedChildrenNames().map(name => getRuntimeCore().storeChildrenApp[name]);
 };
 
-export const ProcessorEventAutoClearMap = scopedMap();
+export const ProcessorEventAutoClearMap: Map<unknown, unknown> = scopedMap(() => new TimedMap<string, number>(time => time));
 
-export const ProcessorEventUserAutoClearMap = scopedMap();
+export const ProcessorEventUserAutoClearMap: Map<unknown, unknown> = scopedMap(() => new TimedMap<string, number>(time => time));
 
 // 初始化核心数据
 export const core = new Proxy(new Core().value, {

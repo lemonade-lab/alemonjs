@@ -1,7 +1,7 @@
 import { StoreMiddlewareItem, StoreResponseItem } from '../store/res';
 import type { Events } from '../event/map';
 import { EventKeys } from '../event/map';
-import type KoaRouter from 'koa-router';
+import type { RouterContext } from '@koa/router';
 export type FileRouterStore = {
   response: StoreResponseItem[];
   responseMiddleware: {
@@ -49,7 +49,7 @@ export type EventErrorContext<T extends EventKeys = EventKeys> = {
 export type HttpErrorKind = 'api' | 'web' | 'koa-router';
 
 export type HttpErrorContext = {
-  ctx: KoaRouter.RouterContext;
+  ctx: RouterContext;
   error: unknown;
   appName: string;
   path: string;

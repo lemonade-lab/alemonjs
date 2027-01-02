@@ -85,9 +85,13 @@ for (const [name, mode] of [
       `
       import { defineChildren } from '${import.meta.resolve('alemonjs')}';
       import { createApiRouter } from '${import.meta.resolve('alemonjs/router')}';
-      import Router from '${import.meta.resolve('koa-router')}';
+      import Router from '${import.meta.resolve('@koa/router')}';
       const koaRouter=new Router();
       koaRouter.get('/api/priority', ctx=>{ctx.body='explicit'});
+      koaRouter.get('/api/explicit/:id', ctx=>{
+        if (ctx.params.id === 'error') throw Error('handled');
+        ctx.body = ctx.params.id;
+      });
       export default defineChildren({
         ${
           mode === 'manual'
@@ -150,6 +154,15 @@ for (const [name, mode] of [
     assert.equal((await request('/missing')).status, 404);
     assert.equal((await request('/priority.js')).status, 404);
     assert.equal(await (await request('/priority')).text(), mode === 'auto' ? 'file' : 'explicit');
+    if (mode !== 'auto') {
+      assert.equal(await (await request('/explicit/a%20b')).text(), 'a b');
+      const head = await request('/explicit/item', 'HEAD');
+      assert.equal(head.status, 200);
+      assert.equal(await head.text(), '');
+      const failure = await request('/explicit/error');
+      assert.equal(failure.status, 409);
+      assert.equal(await failure.text(), name + '-koa-router');
+    }
     const detached = await request('/problem?reason=handled&detached=1');
     assert.equal(detached.status, 409);
     assert.equal(await detached.text(), name + '-api');

@@ -24,13 +24,16 @@
     ".": "./lib/index.js",
     "./package": "./package.json"
   },
+  "dependencies": {
+    "@koa/router": "^16.1.0"
+  },
   "devDependencies": {
     "@alemonjs/bubble": "^2.1.15",
     "@alemonjs/db": "^0.0.21",
     "@alemonjs/discord": "^2.1.27",
     "@alemonjs/onebot": "^2.1.23",
     "@alemonjs/qq-bot": "^2.1.37",
-    "@types/node": "^26.6.5",
+    "@types/node": "^22.20.8",
     "alemonjs": "^2.1.112",
     "cssnano": "7",
     "jsxp": "1.4.0",

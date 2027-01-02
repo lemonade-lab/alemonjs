@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import { once } from 'node:events';
 import test from 'node:test';
+import process from 'node:process';
 import Koa from 'koa';
-import Router from 'koa-router';
-import { getConfig, registerRuntimeApp, setRuntimeAppKoaRouters, shutdownLogger } from '../lib/index.js';
+import Router from '@koa/router';
+import { getConfig, getRuntimeAppKoaRouters, listRuntimeAppKoaRouters, registerRuntimeApp, setRuntimeAppKoaRouters, shutdownLogger } from '../lib/index.js';
 import root from '../lib/application/runtime/http/routers/router.js';
 
 test('only isolated webhook routers receive requests without panel sessions', async t => {
@@ -15,7 +16,7 @@ test('only isolated webhook routers receive requests without panel sessions', as
   });
   await once(server, 'listening');
   const base = 'http://127.0.0.1:' + server.address().port;
-  const request = async path => (await fetch(base + path, { method: 'POST' })).status;
+  const request = async path => (await globalThis.fetch(base + path, { method: 'POST' })).status;
   const app = name =>
     registerRuntimeApp({
       name,
@@ -46,9 +47,19 @@ test('only isolated webhook routers receive requests without panel sessions', as
   assert.equal(await request('/apps/alemonjs-sample/api/sample/hooks/notify'), 401);
   setRuntimeAppKoaRouters('alemonjs-sample', [ordinary, hook]);
   assert.equal(await request(url), 202);
+  const wrapper = { stack: hook.stack, routes: () => hook.routes(), allowedMethods: () => hook.allowedMethods() };
+  setRuntimeAppKoaRouters('alemonjs-sample', [ordinary, wrapper]);
+  assert.deepEqual(getRuntimeAppKoaRouters('alemonjs-sample'), [ordinary]);
+  assert.deepEqual(getRuntimeAppKoaRouters('alemonjs-sample', true), [ordinary, wrapper]);
+  assert.deepEqual(listRuntimeAppKoaRouters().find(item => item.name === 'alemonjs-sample').routers, [ordinary]);
+  assert.equal(await request(url), 202);
+  const [registered] = getRuntimeAppKoaRouters('alemonjs-sample');
+  assert.equal(registered, ordinary);
+  registered.get('/ping', ctx => { ctx.body = 'pong'; });
+  assert.equal(ordinary.stack.length, 2);
   hook.post('/private', ctx => {
     ctx.status = 200;
   });
   assert.equal(await request(url), 403);
-  assert.deepEqual(calls, ['notify']);
+  assert.deepEqual(calls, ['notify', 'notify']);
 });

@@ -13,7 +13,7 @@ import { metrics } from './metrics.js';
 import { appsCookie, resumeCookie, appsSession, restoreSession, authenticate, requireAdmin } from './auth.js';
 import { appendFileSync, mkdirSync } from 'node:fs';
 import { join } from 'node:path';
-import type KoaRouter from 'koa-router';
+import type { RouterContext } from '@koa/router';
 import { DisposalPendingError, loadAppPackage, unloadAppPackage, reloadAppPackage, refreshAppPackageOrder } from '../load-modules/loadChild.js';
 import { getConfig } from '../../../common/config.js';
 import { logger } from '../../../common/logger.js';
@@ -33,7 +33,7 @@ import {
   pluginFields
 } from './settings.js';
 import { check, ConsoleError, hash, home } from './storage.js';
-type Context = KoaRouter.RouterContext;
+type Context = RouterContext;
 async function body(ctx: Context, limit: number) {
   const chunks: Buffer[] = [];
   let size = 0;
@@ -74,8 +74,9 @@ function state() {
   };
 }
 let writing = false;
+
 export async function exclusiveOperations(job: () => Promise<void>) {
-  if (writing) return;
+  if (writing) { return; }
   writing = true;
   try {
     await job();
@@ -94,6 +95,7 @@ async function change(ctx: Context, action: string) {
     requireAdmin(ctx.get('Authorization'));
     const { config, view } = state();
     const credential = ctx.get('Authorization');
+
     config.authorize = () => requireAdmin(credential);
 
     check(ctx.get('X-Console-Revision') === view.revision, '数据已更新，请刷新后重试', 409);
@@ -105,13 +107,14 @@ async function change(ctx: Context, action: string) {
       throw new ConsoleError('请求格式无效');
     }
     check(data && typeof data === 'object', '请求格式无效');
-    if (safeMode())
+    if (safeMode()) {
       check(
-        (action === 'plugin' && data.operation === 'disable') ||
-          (action === 'ops-write' && ['restore', 'backup', 'safe-rollback', 'resume-service'].includes(data.op)),
+        (action === 'plugin' && data.operation === 'disable')
+          || (action === 'ops-write' && ['restore', 'backup', 'safe-rollback', 'resume-service'].includes(data.op)),
         '安全模式禁止执行业务',
         403
       );
+    }
     if (action === 'import-preview') {
       return { names: previewImport(config, data) };
     }
@@ -121,8 +124,7 @@ async function change(ctx: Context, action: string) {
     mkdirSync(home(), { recursive: true, mode: 0o700 });
     const actor = '管理员 · ' + hash(ctx.get('Authorization')).slice(0, 10);
     let result;
-    const audit = (status: string) =>
-      appendFileSync(
+    const audit = (status: string) => appendFileSync(
         join(home(), 'audit.jsonl'),
         JSON.stringify({
           time: new Date().toISOString(),
@@ -149,8 +151,7 @@ async function change(ctx: Context, action: string) {
 
     audit('start');
     try {
-      if (['config', 'plugin', 'import', 'split', 'merge', 'manage'].includes(action) || (action === 'ops-write' && ['scope', 'restore'].includes(data.op)))
-        config.beforeWrite = () => backup(action === 'ops-write' ? data.op : action, actor, config, data.op === 'restore' ? data.id : undefined);
+      if (['config', 'plugin', 'import', 'split', 'merge', 'manage'].includes(action) || (action === 'ops-write' && ['scope', 'restore'].includes(data.op))) { config.beforeWrite = () => backup(action === 'ops-write' ? data.op : action, actor, config, data.op === 'restore' ? data.id : undefined); }
       if (action === 'ops-write') {
         result = await writeOperations(data, config, actor);
       } else if (moved) {
@@ -198,7 +199,7 @@ async function change(ctx: Context, action: string) {
               await unloadAppPackage(name);
             }
           } catch (error) {
-            if (error instanceof DisposalPendingError) throw new ConsoleError(error.message, 409);
+            if (error instanceof DisposalPendingError) { throw new ConsoleError(error.message, 409); }
             throw new ConsoleError('运行操作失败，启动配置已保留。请检查插件状态与日志后重试', 409);
           }
         }
@@ -253,7 +254,7 @@ export async function consoleApi(ctx: Context) {
   ctx.set('Cache-Control', 'no-store');
   ctx.set('X-Content-Type-Options', 'nosniff');
   try {
-    if (safeMode())
+    if (safeMode()) {
       check(
         [
           'state',
@@ -273,8 +274,10 @@ export async function consoleApi(ctx: Context) {
         '安全模式禁止执行业务',
         403
       );
+    }
     const { action } = ctx.params;
     const header = ctx.get('Authorization');
+
     if (ctx.method === 'POST' && ctx.path.startsWith('/api/console/') && authActions.has(action)) {
       check(ctx.is('application/json'), '需要 JSON 请求', 415);
       const bytes = await body(ctx, action === 'auth-roles' ? 262144 : 4096);
@@ -293,16 +296,18 @@ export async function consoleApi(ctx: Context) {
       const signedOut = ctx.cookies.get(manual, { signed: false }) === '1';
       const origin = ctx.get('Origin');
       const site = ctx.get('Sec-Fetch-Site');
-      const sameOrigin =
-        (!site || site === 'same-origin') &&
-        (origin === `${ctx.protocol}://${ctx.host}` || (site === 'same-origin' && /^https?:\/\//.test(origin) && ctx.get('Referer').startsWith(origin + '/')));
+      const sameOrigin
+        = (!site || site === 'same-origin')
+        && (origin === `${ctx.protocol}://${ctx.host}` || (site === 'same-origin' && /^https?:\/\//.test(origin) && ctx.get('Referer').startsWith(origin + '/')));
+
       if (action === 'auth-restore') {
         check(sameOrigin && 'x-console-revision' in ctx.headers, '仅允许同源控制台恢复登录', 403);
       }
       const logout = action === 'auth-logout' && secret && appsSession(header).resume === secret;
-      if (action === 'auth-login' && (origin || site)) check(sameOrigin, '仅允许同源登录', 403);
-      const result =
-        action === 'auth-restore'
+
+      if (action === 'auth-login' && (origin || site)) { check(sameOrigin, '仅允许同源登录', 403); }
+      const result
+        = action === 'auth-restore'
           ? restoreSession(secret || '', scope)
           : await authenticate(action, header, input, {
               secret, scope, browser: !!(origin || site),
@@ -312,6 +317,7 @@ export async function consoleApi(ctx: Context) {
             });
       // TLS can terminate at the browser proxy, before Koa sees the request.
       const secure = ctx.secure || (sameOrigin && origin.startsWith('https://'));
+
       // Only a successful login can mint cookies. Polling and recovery must
       // never overwrite a newer tab's identity, even if responses arrive late.
       if (action === 'auth-login' || action === 'auth-password' || logout) {
@@ -319,6 +325,7 @@ export async function consoleApi(ctx: Context) {
         const age = session ? Math.ceil(session.maxAge / 1000) : 0;
         const flags = '; HttpOnly; SameSite=Strict; Max-Age=' + age + (secure ? '; Secure' : '');
         const appName = appsCookie(ctx.req.socket.localPort);
+
         for (const path of ['/apps', '/app']) {
           ctx.append('Set-Cookie', appName + '=' + (session?.value || '') + '; Path=' + path + flags);
         }
@@ -326,6 +333,7 @@ export async function consoleApi(ctx: Context) {
         // The proxy namespaces this preference by robot and workbench login.
         if (scope && (logout || (session && signedOut))) {
           const value = logout ? '1' : '; Max-Age=0';
+
           ctx.append('Set-Cookie', manual + '=' + value + '; Path=/api; HttpOnly; SameSite=Strict' + (secure ? '; Secure' : ''));
         }
       }
@@ -339,8 +347,10 @@ export async function consoleApi(ctx: Context) {
     check(ctx.method === 'GET' || systemActions.has(action), '接口不存在', 404);
     if (action === 'offline-test') {
       const bytes = await body(ctx, 8192);
+
       requireAdmin(header);
       let sample;
+
       try {
         sample = JSON.parse(bytes.toString());
       } catch {
@@ -348,10 +358,12 @@ export async function consoleApi(ctx: Context) {
       }
       check(sample && typeof sample === 'object', '无效样本');
       ctx.body = { code: 200, data: sample.preview === true ? offlineStatus() : await offlineRun(sample) };
+
       return;
     }
     if (action === 'message-traces' && ctx.method === 'POST') {
       ctx.body = { code: 200, data: traces() };
+
       return;
     }
     if (action === 'bots') {
@@ -371,9 +383,9 @@ export async function consoleApi(ctx: Context) {
         throw new ConsoleError('需要 JSON 对象');
       }
       check(input && typeof input === 'object', '参数错误');
-      if (safeMode() && action === 'ops-read') check(['updates', 'backups', 'diff', 'tasks', 'alerts'].includes(input.page), '安全模式禁止执行业务', 403);
-      const data =
-        action === 'ops-read'
+      if (safeMode() && action === 'ops-read') { check(['updates', 'backups', 'diff', 'tasks', 'alerts'].includes(input.page), '安全模式禁止执行业务', 403); }
+      const data
+        = action === 'ops-read'
           ? await readOperations(input)
           : action === 'logs'
           ? recentLogs(input)
@@ -390,6 +402,7 @@ export async function consoleApi(ctx: Context) {
       return;
     }
     const data = ctx.method === 'GET' ? state().view : await change(ctx, action);
+
     requireAdmin(header);
 
     ctx.body = { code: 200, message: 'OK', data };
