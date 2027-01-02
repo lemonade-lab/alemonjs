@@ -11,16 +11,20 @@ export function withFileQueue<T>(file: string, task: () => Promise<T>): Promise<
   const key = resolve(file);
   const previous = queues.get(key) ?? Promise.resolve();
   const next = previous.then(task, task);
+
   queues.set(key, next);
   const release = () => {
-    if (queues.get(key) === next) queues.delete(key);
+    if (queues.get(key) === next) { queues.delete(key); }
   };
+
   void next.then(release, release);
+
   return next;
 }
 
 function retryable(error: unknown) {
   const code = (error as NodeJS.ErrnoException)?.code;
+
   return code === 'EPERM' || code === 'EBUSY' || code === 'EACCES';
 }
 
@@ -29,7 +33,7 @@ export async function retryFileOperation(operation: () => Promise<void>) {
     try {
       return await operation();
     } catch (error) {
-      if (attempt >= 5 || !retryable(error)) throw error;
+      if (attempt >= 5 || !retryable(error)) { throw error; }
       await delay(50 * 2 ** attempt);
     }
   }
@@ -39,6 +43,7 @@ export async function retryFileOperation(operation: () => Promise<void>) {
 export async function writeAtomicFile(file: string, data: string | Uint8Array, mode = 0o600) {
   const temp = file + '.' + randomUUID() + '.tmp';
   const handle = await open(temp, 'wx', mode);
+
   try {
     try {
       await handle.writeFile(data);
@@ -56,6 +61,7 @@ export async function writeAtomicFile(file: string, data: string | Uint8Array, m
 export function writeAtomicFileSync(file: string, data: string | Uint8Array, mode = 0o600) {
   const temp = file + '.' + randomUUID() + '.tmp';
   const fd = openSync(temp, 'wx', mode);
+
   try {
     try {
       writeFileSync(fd, data);
@@ -66,7 +72,7 @@ export function writeAtomicFileSync(file: string, data: string | Uint8Array, mod
       try {
         return renameSync(temp, file);
       } catch (error) {
-        if (attempt >= 2 || !retryable(error)) throw error;
+        if (attempt >= 2 || !retryable(error)) { throw error; }
         Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10 * 2 ** attempt);
       }
     }

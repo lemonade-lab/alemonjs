@@ -82,5 +82,6 @@ export function mediaWatermark(limit: number, used: number, emergency = false) {
   const ratio = used / limit;
   const target = emergency || ratio >= 0.8 ? 0.3 : ratio >= 0.7 ? 0.35 : ratio >= 0.6 ? 0.4 : ratio >= 0.5 ? 0.45 : 1;
   const goal = Math.floor(limit * target);
+
   return { goal, deficit: Math.max(0, used - goal), batch: Math.max(1, Math.min(10, Math.ceil(limit / 10))) };
 }

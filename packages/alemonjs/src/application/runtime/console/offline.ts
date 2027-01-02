@@ -19,28 +19,32 @@ export function offlineStatus() {
 export async function offlineRun(input: Record<string, unknown>) {
   check(offlineStatus().available, '当前系统未配置隔离环境，仅支持查看样本', 409);
   check(
-    typeof input.kind === 'string' &&
-      typeof input.text === 'string' &&
-      input.text.length <= 1000 &&
-      ['group', 'private', 'mention'].includes(String(input.kind)),
+    typeof input.kind === 'string'
+      && typeof input.text === 'string'
+      && input.text.length <= 1000
+      && ['group', 'private', 'mention'].includes(String(input.kind)),
     '无效的测试消息'
   );
   check(!running, '已有调试任务', 409);
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'alemon-offline-')));
+
   running = true;
   try {
     const custom = process.env.ALEMON_TEST_HANDLER;
-    if (custom) check(statSync(custom).size < 128 * 1024 && basename(custom).endsWith('.mjs'), '测试处理器应为单文件 .mjs');
+
+    if (custom) { check(statSync(custom).size < 128 * 1024 && basename(custom).endsWith('.mjs'), '测试处理器应为单文件 .mjs'); }
     const handler = custom
       ? readFileSync(custom, 'utf8')
       : `export default async (event, next, { Format, useMessage }) => {
       await useMessage()[0].send(Format.create().addText((event.IsAtMe ? '@ ' : '') + event.MessageText).value);
     };`;
+
     writeFileSync(join(dir, 'handler.mjs'), handler);
     writeFileSync(join(dir, 'sample.json'), JSON.stringify({ kind: input.kind, text: input.text }));
     writeFileSync(join(dir, 'test.yaml'), 'apps: []\n');
     const main = new URL('../../../index.js', import.meta.url).href;
     const testing = new URL('../../../testing/index.js', import.meta.url).href;
+
     writeFileSync(
       join(dir, 'run.mjs'),
       `
@@ -92,10 +96,12 @@ export async function offlineRun(input: Record<string, unknown>) {
       env: { HOME: dir, TMPDIR: dir, CFG_PATH: join(dir, 'test.yaml'), LOG_FILE: 'false', LOG_LEVEL: 'off' }
     });
     const line = stdout.trim().split('\n').at(-1);
+
     check(line.startsWith('OFFLINE_RESULT='), '没有可用的调试结果', 409);
+
     return JSON.parse(line.slice('OFFLINE_RESULT='.length));
   } catch (error) {
-    if (error instanceof ConsoleError) throw error;
+    if (error instanceof ConsoleError) { throw error; }
     throw new ConsoleError('隔离验证或测试处理器执行失败，已停止调试', 409);
   } finally {
     running = false;

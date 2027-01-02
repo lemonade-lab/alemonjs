@@ -58,11 +58,11 @@ export const detectMediaType = (fileName: string, buffer: Buffer): { mediaType: 
     const header = buffer.subarray(0, 4).toString('hex');
 
     if (
-      header.startsWith('ffd8ff') ||
-      header.startsWith('89504e47') ||
-      header.startsWith('47494638') ||
-      header.startsWith('52494646') ||
-      header.startsWith('57454250')
+      header.startsWith('ffd8ff')
+      || header.startsWith('89504e47')
+      || header.startsWith('47494638')
+      || header.startsWith('52494646')
+      || header.startsWith('57454250')
     ) {
       mediaType = 1;
       itemType = 2;
@@ -141,7 +141,8 @@ export const formatToItemList = async (val: any[], toUserId: string, client: WeC
       case 'BT.group':
       case 'ButtonGroup': {
         const labels = item.value.map(row => row.value.map(button => '[' + button.value + ']').join(' ')).join('\n');
-        if (labels) itemList.push({ type: 1, text_item: { text: labels } });
+
+        if (labels) { itemList.push({ type: 1, text_item: { text: labels } }); }
         break;
       }
       case 'Markdown':
@@ -246,13 +247,14 @@ export const formatToItemList = async (val: any[], toUserId: string, client: WeC
       case 'MD.mention':
       case 'MD.content':
       case 'MD.list':
-      case 'MD.code':
+      case 'MD.code': {
         const mdText = markdownToText([item]);
 
         if (mdText) {
           itemList.push({ type: 1, text_item: { text: mdText } });
         }
         break;
+      }
     }
   }
 

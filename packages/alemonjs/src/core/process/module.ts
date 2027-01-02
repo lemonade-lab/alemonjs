@@ -266,7 +266,8 @@ const handleMessage = (manager: ChildProcessManager, message: unknown) => {
   const data = typeof message === 'string' ? JSON.parse(message) : message;
 
   if (data?.type === 'alemon.heartbeat' && process.env.ALEMON_GUARDED === '1' && manager.child === moduleManager?.child) {
-    if (process.connected) process.send?.({ type: 'alemon.heartbeat', phase: data.phase }, () => {});
+    if (process.connected) { process.send?.({ type: 'alemon.heartbeat', phase: data.phase }, () => {}); }
+
     return;
   }
   if (data?.type === 'ready') {
@@ -308,7 +309,8 @@ const handleMessage = (manager: ChildProcessManager, message: unknown) => {
 
   if (data?.type === 'server_stopped') {
     process.env._serverPort = '';
-    if (global.__options) global.__options._serverPort = undefined;
+    if (global.__options) { global.__options._serverPort = undefined; }
+
     return;
   }
 
@@ -394,7 +396,7 @@ export function startModuleAdapter(): void {
     return;
   }
 
-  if (moduleManager?.child && moduleManager.child.exitCode === null && !moduleManager.child.killed) {
+  if (moduleManager?.child?.exitCode === null && !moduleManager.child.killed) {
     return;
   }
 

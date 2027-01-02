@@ -85,18 +85,24 @@ export const markdownToPlainText = (items: DataMarkDown['value'], hideUnsupporte
 };
 
 function publicLink(value: string) {
-  if (/^https?:\/\/[^/\\\s]/i.test(value) && !/[\s\\\x00-\x1f]/.test(value) && URL.canParse(value)) {
+  // Reject C0 controls before URL parsing can silently strip them.
+  const printable = /^[\x20-\uFFFF]+$/.test(value);
+
+  if (/^https?:\/\/[^/\\\s]/i.test(value) && !/[\s\\]/.test(value) && printable && URL.canParse(value)) {
     const url = new URL(value);
-    if (!url.username && !url.password) return url.href;
+
+    if (!url.username && !url.password) { return url.href; }
   }
   throw new Error('此平台需要可展示的 HTTP(S) 链接');
 }
 
 function button({ value, options }: { value: string; options?: { type?: string; data?: string } }) {
   const data = options?.data;
-  if (!value?.trim()) throw new Error('缺少按钮文字');
-  if (options?.type === 'link') return value + ' ' + publicLink(data || '');
-  if (options?.type !== 'call' && data?.startsWith('/') && data !== value) return value + ' ' + data;
+
+  if (!value?.trim()) { throw new Error('缺少按钮文字'); }
+  if (options?.type === 'link') { return value + ' ' + publicLink(data || ''); }
+  if (options?.type !== 'call' && data?.startsWith('/') && data !== value) { return value + ' ' + data; }
+
   return value;
 }
 
@@ -108,26 +114,30 @@ export function portableFormat(items: DataEnums[], native: PortableMedia[], mark
   let converted = false;
   let usesMarkdown = false;
   let separate = false;
+
   function push(item: DataEnums) {
-    if (separate && item.type === 'Text') item = { ...item, value: '\n' + item.value };
+    if (separate && item.type === 'Text') { item = { ...item, value: '\n' + item.value }; }
     separate = false;
     // Matrix and the WeChat transports send each node separately.
     const last = format.at(-1);
+
     if (last?.type === 'Text' && item.type === 'Text') {
       format[format.length - 1] = { ...last, value: last.value + item.value };
-    } else format.push(item);
+    } else { format.push(item); }
   }
   function block(value: string) {
-    if (!value.trim()) throw new Error('组件缺少可展示的内容');
+    if (!value.trim()) { throw new Error('组件缺少可展示的内容'); }
     converted = true;
     push({ type: 'Text', value: (format.length && !separate ? '\n' : '') + value });
     separate = true;
   }
   function markdown(parts: DataMarkDown['value']) {
     let pending: DataMarkDown['value'] = [];
+
     function flush() {
       const value = markdownToPlainText(pending);
-      if (value) push({ type: 'Text', value });
+
+      if (value) { push({ type: 'Text', value }); }
       pending = [];
     }
     for (const part of parts) {
@@ -140,7 +150,7 @@ export function portableFormat(items: DataEnums[], native: PortableMedia[], mark
       } else if (part.type === 'MD.blockquote' && Array.isArray(part.value) && containsMedia(part.value)) {
         flush();
         markdown(part.value);
-      } else pending.push(part);
+      } else { pending.push(part); }
     }
     flush();
   }
@@ -159,21 +169,22 @@ export function portableFormat(items: DataEnums[], native: PortableMedia[], mark
       case 'Attachment': {
         const kind = item.type === 'Audio' ? 'audio' : item.type === 'Video' ? 'video' : item.type === 'Attachment' ? 'attachment' : 'image';
         const media = item.type === 'Image' ? item.media : undefined;
-        if (media?.kind === 'media-resource') throw new Error('无法转换平台专属素材');
-        if (native.includes(kind)) push(item);
-        else {
-          if (item.type === 'ImageFile') throw new Error('此平台不能直接发送本地图片');
+
+        if (media?.kind === 'media-resource') { throw new Error('无法转换平台专属素材'); }
+        if (native.includes(kind)) { push(item); } else {
+          if (item.type === 'ImageFile') { throw new Error('此平台不能直接发送本地图片'); }
           const url = publicLink(media ? media.source.url || '' : item.value);
+
           if (kind === 'image' && markdownImageUrl) {
             converted = usesMarkdown = true;
             push({ type: 'ImageURL', value: url });
-          } else block(labels[kind] + ' ' + url);
+          } else { block(labels[kind] + ' ' + url); }
         }
         break;
       }
       case 'BT.group':
       case 'ButtonGroup':
-        if (!item.value.length || item.value.some(row => !row.value.length)) throw new Error('Empty button group requires a native media/card implementation');
+        if (!item.value.length || item.value.some(row => !row.value.length)) { throw new Error('Empty button group requires a native media/card implementation'); }
         block(item.value.map(row => row.value.map(button).join(' ｜ ')).join('\n'));
         break;
       case 'Select':
@@ -181,6 +192,7 @@ export function portableFormat(items: DataEnums[], native: PortableMedia[], mark
         break;
       case 'Embed': {
         const v = item.value;
+
         block(
           [
             v.author?.name,
@@ -194,7 +206,7 @@ export function portableFormat(items: DataEnums[], native: PortableMedia[], mark
             .filter(Boolean)
             .join('\n') || (v.image || v.thumbnail ? '图片' : '')
         );
-        for (const url of new Set([v.image, v.thumbnail])) if (url) visit({ type: 'ImageURL', value: publicLink(url) });
+        for (const url of new Set([v.image, v.thumbnail])) { if (url) { visit({ type: 'ImageURL', value: publicLink(url) }); } }
         break;
       }
       case 'Markdown':
@@ -215,7 +227,8 @@ export function portableFormat(items: DataEnums[], native: PortableMedia[], mark
     }
   }
   items.forEach(visit);
-  if (items.length && !format.length) throw new Error('消息没有可发送的内容');
+  if (items.length && !format.length) { throw new Error('消息没有可发送的内容'); }
+
   return { format, converted, usesMarkdown };
 }
 
@@ -225,5 +238,6 @@ export function createPortableFormat(native: PortableMedia[], markdownImageUrl =
     usages: { message: { ...operations, available: true }, markdown: { ...operations, available: false } },
     combinations: { portable: { native, markdownImageUrl }, buttonGroup: { asText: true }, select: { asText: true }, embed: { asText: true } }
   };
+
   return { capabilities, convert: (items: DataEnums[]) => portableFormat(items, native, markdownImageUrl).format };
 }

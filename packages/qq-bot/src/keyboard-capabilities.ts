@@ -21,16 +21,19 @@ export class KeyboardRejected extends Error {
 // upload errors, missing IDs, access denials, network failures or generic 400s.
 function explicitRejection(error: any, type: number) {
   const status = responseStatus(error);
-  if (status !== 400 && status !== 422) return false;
+
+  if (status !== 400 && status !== 422) { return false; }
   const data = error?.response?.data ?? error;
   const code = qqErrorCode(data);
-  if (!Number.isSafeInteger(code) || code <= 0 || code === 304057 || code >= 50000000 || data.id || data.message_id || data.data?.id) return false;
+
+  if (!Number.isSafeInteger(code) || code <= 0 || code === 304057 || code >= 50000000 || data.id || data.message_id || data.data?.id) { return false; }
   const message = String(data.message ?? data.msg ?? data.err_msg ?? '')
     .trim()
     .toLowerCase()
     .replace(/[。.!]$/, '');
+
   // A Markdown-only error is not evidence that Markdown itself cannot carry buttons.
-  if (type === 2)
+  if (type === 2) {
     return [
       'keyboard is not supported for msg_type 2',
       'msg_type 2 does not support keyboard',
@@ -38,6 +41,8 @@ function explicitRejection(error: any, type: number) {
       '当前消息类型不支持按钮组',
       '当前消息类型不支持按钮'
     ].includes(message);
+  }
+
   return [
     'keyboard is only supported for markdown messages',
     'keyboard only supports markdown messages',
@@ -53,13 +58,14 @@ function explicitRejection(error: any, type: number) {
 }
 
 export async function submitKeyboard(client: object, scope: Scope, body: Body, request: any, send: (data: any) => Promise<any>) {
-  if (!request.keyboard?.content || ![0, 2, 7].includes(request.msg_type)) return send(request);
-  if (request.msg_type === 2) body = 'markdown';
+  if (!request.keyboard?.content || ![0, 2, 7].includes(request.msg_type)) { return send(request); }
+  if (request.msg_type === 2) { body = 'markdown'; }
   try {
     return await send(request);
   } catch (error) {
-    if (!explicitRejection(error, request.msg_type)) throw error;
+    if (!explicitRejection(error, request.msg_type)) { throw error; }
     const cache = limits.get(client) ?? new Map<string, number>();
+
     cache.set(scope + '/' + body, Date.now() + ttl);
     limits.set(client, cache);
     throw new KeyboardRejected(error, body);

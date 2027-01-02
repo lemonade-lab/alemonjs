@@ -146,8 +146,8 @@ export const expendSubscribe = <T extends EventKeys>(valueEvent: Events[T], sele
             },
             async error => {
               finishCurrentTrace('error');
-              const shouldContinue =
-                typeof item.data.appName === 'string'
+              const shouldContinue
+                = typeof item.data.appName === 'string'
                   ? await dispatchEventError({
                       event: valueEvent,
                       error,
@@ -175,8 +175,8 @@ export const expendSubscribe = <T extends EventKeys>(valueEvent: Events[T], sele
       finishCurrentTrace('error');
       void trackRuntimeTask(
         (async () => {
-          const shouldContinue =
-            typeof item.data.appName === 'string'
+          const shouldContinue
+            = typeof item.data.appName === 'string'
               ? await dispatchEventError({
                   event: valueEvent,
                   error,

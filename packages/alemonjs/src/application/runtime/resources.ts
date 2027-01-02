@@ -12,13 +12,16 @@ const totals = scopedMap<string, number>();
 export function trackResource<T>(resource: T, dispose: (resource: T) => unknown, kind = 'custom') {
   const context = currentAppContext();
   const name = context?.name;
-  if (!name || closing.has(name) || context.generation !== getAppGeneration(name)) throw new Error('资源必须在当前插件生命周期内登记');
-  if (typeof dispose !== 'function' || !kind || kind.length > 64) throw new TypeError('资源类型或释放函数无效');
+
+  if (!name || closing.has(name) || context.generation !== getAppGeneration(name)) { throw new Error('资源必须在当前插件生命周期内登记'); }
+  if (typeof dispose !== 'function' || !kind || kind.length > 64) { throw new TypeError('资源类型或释放函数无效'); }
   const set = owned.get(name) ?? new Set<Entry>();
+
   owned.set(name, set);
   let running: Promise<void> | undefined;
   const release = (): Promise<void> => {
-    if (!set.has(entry)) return Promise.resolve();
+    if (!set.has(entry)) { return Promise.resolve(); }
+
     return (running ??= Promise.resolve()
       .then(() => dispose(resource))
       .then(() => {
@@ -30,12 +33,15 @@ export function trackResource<T>(resource: T, dispose: (resource: T) => unknown,
       }));
   };
   const entry = { kind, release };
+
   set.add(entry);
+
   return release;
 }
 export async function releaseResources(name: string) {
   closing.set(name, true);
   const set = owned.get(name);
+
   for (const item of [...(set ?? [])].reverse()) {
     try {
       await item.release();
@@ -43,16 +49,17 @@ export async function releaseResources(name: string) {
       /* Retain the handle for explicit retry. */
     }
   }
-  if (set?.size) throw new Error(name + ' 有未释放资源，已阻止重新挂载');
+  if (set?.size) { throw new Error(name + ' 有未释放资源，已阻止重新挂载'); }
   owned.delete(name);
 }
 export function openResources(name: string) {
-  if (closing.has(name) && owned.get(name)?.size) throw new Error(name + ' 仍有未释放资源');
+  if (closing.has(name) && owned.get(name)?.size) { throw new Error(name + ' 仍有未释放资源'); }
   closing.delete(name);
 }
 export function resourceReport() {
   return [...new Set([...totals.keys(), ...owned.keys()])].map(name => {
     const items = [...(owned.get(name) ?? [])];
+
     return {
       name,
       count: items.length,

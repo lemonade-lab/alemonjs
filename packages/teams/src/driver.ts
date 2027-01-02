@@ -60,8 +60,7 @@ export function createDriver(ctx: Context, SDK: any = { App }) {
             body: [],
             actions: node.value
               .flatMap((r: any) => r.value)
-              .map((b: any) =>
-                b.options?.type === 'link'
+              .map((b: any) => b.options?.type === 'link'
                   ? { type: 'Action.OpenUrl', title: b.value, url: b.options.data }
                   : { type: 'Action.Submit', title: b.value, data: { action: b.options?.data ?? b.value } }
               )

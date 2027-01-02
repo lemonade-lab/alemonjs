@@ -29,14 +29,12 @@ export function createDriver(ctx: Context, SDK: any = { ChatClient, StaticAuthPr
       raw: { channel, text: content, tags: Object.fromEntries(m.tags ?? []) }
     });
   });
-  chat.onMessageRemove((channel: string, message: string, m: any) =>
-    ctx.emit({ name: 'message.delete', user: c.user_id, id: message, channel: m.channelId ?? channel, raw: { channel, message } })
+  chat.onMessageRemove((channel: string, message: string, m: any) => ctx.emit({ name: 'message.delete', user: c.user_id, id: message, channel: m.channelId ?? channel, raw: { channel, message } })
   );
   const events = c.whispers ? new SDK.EventSubWsListener({ apiClient: api }) : undefined;
 
   if (events) {
-    events.onUserWhisperMessage(c.user_id, (e: any) =>
-      ctx.emit({
+    events.onUserWhisperMessage(c.user_id, (e: any) => ctx.emit({
         user: e.senderUserId,
         username: e.senderUserDisplayName,
         id: e.id,
@@ -50,10 +48,11 @@ export function createDriver(ctx: Context, SDK: any = { ChatClient, StaticAuthPr
   const client = { api, chat, events };
   const actions = {
     'social.directory': async ({ params: { kind, after } }: any) => {
-      if (kind !== 'groups') throw Error('Expected channels');
+      if (kind !== 'groups') { throw Error('Expected channels'); }
       const names = chat.currentChannels.map((name: string) => name.replace(/^#/, '')).sort();
       const i = Number(after || 0);
       const users = names.length ? await api.users.getUsersByNames(names.slice(i, i + 100)) : [];
+
       return { items: users.map((u: any) => ({ id: u.id, name: u.displayName })), next: i + 100 < names.length ? String(i + 100) : undefined };
     },
     ...sendActions(async (t, f, p) => {

@@ -118,8 +118,7 @@ export function acknowledgeMediaScope(id: string, owner: string, notify: Notify,
 }
 
 export const withoutMediaEvent = <T>(fn: () => T) => storage.run(undefined, fn);
-export const disposeMediaEvents = (app?: string) =>
-  Promise.allSettled(
+export const disposeMediaEvents = (app?: string) => Promise.allSettled(
     [...active]
       .filter(scope => {
         if (!app) {

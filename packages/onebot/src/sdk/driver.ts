@@ -22,10 +22,7 @@ export class V11Driver implements OneBotDriver {
   }
 
   dispatch(event: any, emit: (name: string, event: any) => void) {
-    if (event?.post_type === 'meta_event') emit('META', event);
-    else if (event?.post_type === 'message') emit(event.message_type === 'group' ? 'MESSAGES' : 'DIRECT_MESSAGE', event);
-    else if (event?.post_type === 'request') emit(event.request_type === 'friend' ? 'REQUEST_ADD_FRIEND' : 'REQUEST_ADD_GROUP', event);
-    else if (event?.post_type === 'notice') {
+    if (event?.post_type === 'meta_event') { emit('META', event); } else if (event?.post_type === 'message') { emit(event.message_type === 'group' ? 'MESSAGES' : 'DIRECT_MESSAGE', event); } else if (event?.post_type === 'request') { emit(event.request_type === 'friend' ? 'REQUEST_ADD_FRIEND' : 'REQUEST_ADD_GROUP', event); } else if (event?.post_type === 'notice') {
       const notices: Record<string, string> = {
         group_increase: 'NOTICE_GROUP_MEMBER_INCREASE',
         group_decrease: 'NOTICE_GROUP_MEMBER_REDUCE',
@@ -39,7 +36,8 @@ export class V11Driver implements OneBotDriver {
         friend_add: 'NOTICE_FRIEND_ADD'
       };
       const name = notices[event.notice_type];
-      if (name) emit(name, event);
+
+      if (name) { emit(name, event); }
     }
   }
 }
@@ -53,9 +51,9 @@ export class V12Driver implements OneBotDriver {
 
   isReadyMessage(message: any) {
     return (
-      message?.type === 'meta' &&
-      message?.detail_type === 'connect' &&
-      String(message.version?.onebot_version ?? message.onebot_version ?? message.version?.protocol_version ?? '') === '12'
+      message?.type === 'meta'
+      && message?.detail_type === 'connect'
+      && String(message.version?.onebot_version ?? message.onebot_version ?? message.version?.protocol_version ?? '') === '12'
     );
   }
 

@@ -109,7 +109,7 @@ export const createRouteProcessChildren = <T extends EventKeys>(
       return;
     }
 
-    if (!middleware) nodes = priorityRoutes(nodes, valueEvent);
+    if (!middleware) { nodes = priorityRoutes(nodes, valueEvent); }
     let idx = 0;
 
     const nextNode = async () => {
@@ -147,8 +147,8 @@ export const createRouteProcessChildren = <T extends EventKeys>(
       // 文本匹配（按性能从高到低：exact > prefix > regular）
       if (EventMessageText.includes(select)) {
         const original: string = valueEvent['MessageText'] ?? '';
-        const text =
-          middleware || node.regular ? original : aliasText(node.appName, original, node.exact !== undefined ? 'exact' : 'prefix', node.exact ?? node.prefix);
+        const text
+          = middleware || node.regular ? original : aliasText(node.appName, original, node.exact !== undefined ? 'exact' : 'prefix', node.exact ?? node.prefix);
 
         // 精确匹配（最快，O(1) 字符串比较）
         if (node.exact !== undefined) {
@@ -181,10 +181,11 @@ export const createRouteProcessChildren = <T extends EventKeys>(
       const pattern = node.exact ?? node.prefix ?? node.regular?.toString();
 
       const kind = node.exact !== undefined ? 'exact' : node.prefix !== undefined ? 'prefix' : 'regular';
-      const report =
-        pattern && !middleware && !node[Symbol.for('alemonjs.console.routes')]
+      const report
+        = pattern && !middleware && !node[Symbol.for('alemonjs.console.routes')]
           ? (outcome: 'completed' | 'failed' | 'denied') => reportCommand(valueEvent, select, node.appName, kind, pattern, outcome)
           : undefined;
+
       if (pattern && !middleware) {
         if (denied(valueEvent, node.appName, commandId(node.appName, kind, pattern)) || !beginCommand(valueEvent, commandId(node.appName, kind, pattern))) {
           report?.('denied');
@@ -255,8 +256,8 @@ export const createRouteProcessChildren = <T extends EventKeys>(
 
           return;
         }
-        const shouldContinue =
-          typeof node.appName === 'string'
+        const shouldContinue
+          = typeof node.appName === 'string'
             ? await dispatchEventError({
                 event: valueEvent,
                 error: err,

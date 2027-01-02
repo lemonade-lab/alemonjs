@@ -12,7 +12,8 @@ const encodeDuplicateSelectValue = (value: string, index: number) => `${SELECT_D
 
 const fetchImageBuffer = async (url: string) => {
   const response = await fetch(url);
-  if (!response.ok) throw new Error('Discord 图片下载失败');
+
+  if (!response.ok) { throw new Error('Discord 图片下载失败'); }
   const arrayBuffer = await response.arrayBuffer();
 
   return Buffer.from(arrayBuffer);
@@ -193,15 +194,17 @@ export const sendchannel = async (client: Client, param: { channel_id: string },
 
     // 发送图片（multipart）：图片 + content/components/embeds 可共存
     if (images.length > 0) {
-      if (images.length > 10) throw new Error('Discord 每条消息最多 10 个附件');
+      if (images.length > 10) { throw new Error('Discord 每条消息最多 10 个附件'); }
       const buffers: Buffer[] = [];
+
       for (const image of images) {
         const buffer = await resolveImageBuffer(image);
-        if (!buffer?.length) throw new Error('Discord 图片为空');
+
+        if (!buffer?.length) { throw new Error('Discord 图片为空'); }
         buffers.push(buffer);
       }
       payload.attachments = buffers.map((_, id) => ({ id, filename: id === 0 ? 'image.png' : `image-${id}.png` }));
-      if (hasEmbeds && !payload.embeds[0].image) payload.embeds[0].image = { url: 'attachment://image.png' };
+      if (hasEmbeds && !payload.embeds[0].image) { payload.embeds[0].image = { url: 'attachment://image.png' }; }
       const res = await client.channelsMessagesForm(channelId, payload, buffers.length === 1 ? buffers[0] : buffers);
 
       return [createResult(ResultCode.Ok, '完成', res)];

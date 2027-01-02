@@ -59,6 +59,7 @@ export const getClientChild = () => clientChild;
  */
 export const observeFromPlatform = (data: unknown) => {
   const safeData = sanitizeForSerialization(data);
+
   notifyParentCBPEvent(safeData);
   publishCBPFileEvent(safeData);
 };

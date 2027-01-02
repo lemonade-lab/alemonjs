@@ -40,6 +40,7 @@ export const formatPath = (pathValue: string) => {
 
   if (lastPath === 'index' || lastPath === 'index.html') {
     parts[parts.length - 1] = 'index.html';
+
     return parts.join('/');
   }
 

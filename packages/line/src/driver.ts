@@ -7,8 +7,7 @@ export function createDriver(ctx: Context, SDK: any = line) {
   required(c, 'channel_access_token', 'channel_secret');
   const client = new SDK.messagingApi.MessagingApiClient({ channelAccessToken: c.channel_access_token });
   let close: any;
-  const messages = (format: any[]) =>
-    format.map(n => {
+  const messages = (format: any[]) => format.map(n => {
       if (['Text', 'Markdown', 'MarkdownOriginal', 'Link', 'Mention'].includes(n.type)) {
         return { type: 'text', text: text([n]) };
       }
@@ -18,8 +17,7 @@ export function createDriver(ctx: Context, SDK: any = line) {
       if (n.type === 'ButtonGroup' || n.type === 'BT.group') {
         const actions = n.value
           .flatMap((r: any) => r.value)
-          .map((b: any) =>
-            b.options?.type === 'link'
+          .map((b: any) => b.options?.type === 'link'
               ? { type: 'uri', label: b.value, uri: b.options.data }
               : { type: 'postback', label: b.value, data: b.options?.data ?? b.value }
           );
@@ -34,8 +32,9 @@ export function createDriver(ctx: Context, SDK: any = line) {
     });
   const actions = {
     'social.directory': async ({ params: { kind, after } }: any) => {
-      if (kind !== 'friends') throw Error('Expected followers');
+      if (kind !== 'friends') { throw Error('Expected followers'); }
       const r = await client.getFollowers(after, 1000);
+
       return { items: r.userIds.map((id: string) => ({ id })), next: r.next };
     },
     ...sendActions(async (t, f, p) => {

@@ -43,11 +43,11 @@ export const validateMilkyConfig = (config: Options): ValidatedMilkyConfig => {
   const host = config.host ?? '127.0.0.1';
   const port = Number(config.port ?? 8080);
   const connection = config.connection ?? 'ws';
-  const http_timeout = Number(config.http_timeout ?? 15);
+  const httpTimeout = Number(config.http_timeout ?? 15);
   const heartbeat = Number(config.heartbeat ?? 30);
-  const reconnect_interval = Number(config.reconnect_interval ?? 10);
-  const webhook_path = config.webhook_path ?? '/milky';
-  const webhook_port = Number(config.webhook_port ?? 17159);
+  const reconnectInterval = Number(config.reconnect_interval ?? 10);
+  const webhookPath = config.webhook_path ?? '/milky';
+  const webhookPort = Number(config.webhook_port ?? 17159);
 
   if (!host) {
     throw new Error('[Milky] 配置 milky.host 不能为空');
@@ -58,30 +58,30 @@ export const validateMilkyConfig = (config: Options): ValidatedMilkyConfig => {
   if (!['ws', 'sse', 'webhook'].includes(connection)) {
     throw new Error(`[Milky] 配置 milky.connection 必须是 ws、sse 或 webhook，当前值为 ${String(connection)}`);
   }
-  if (http_timeout <= 0) {
-    throw new Error(`[Milky] 配置 milky.http_timeout 必须大于 0，当前值为 ${String(http_timeout)}`);
+  if (httpTimeout <= 0) {
+    throw new Error(`[Milky] 配置 milky.http_timeout 必须大于 0，当前值为 ${String(httpTimeout)}`);
   }
   if (heartbeat <= 0) {
     throw new Error(`[Milky] 配置 milky.heartbeat 必须大于 0，当前值为 ${String(heartbeat)}`);
   }
-  if (reconnect_interval <= 0) {
-    throw new Error(`[Milky] 配置 milky.reconnect_interval 必须大于 0，当前值为 ${String(reconnect_interval)}`);
+  if (reconnectInterval <= 0) {
+    throw new Error(`[Milky] 配置 milky.reconnect_interval 必须大于 0，当前值为 ${String(reconnectInterval)}`);
   }
-  if (!webhook_path.startsWith('/')) {
+  if (!webhookPath.startsWith('/')) {
     throw new Error('[Milky] 配置 milky.webhook_path 必须以 / 开头');
   }
-  if (!Number.isInteger(webhook_port) || webhook_port < 0 || webhook_port > 65535) {
-    throw new Error(`[Milky] 配置 milky.webhook_port 必须在 0~65535 之间，当前值为 ${String(webhook_port)}`);
+  if (!Number.isInteger(webhookPort) || webhookPort < 0 || webhookPort > 65535) {
+    throw new Error(`[Milky] 配置 milky.webhook_port 必须在 0~65535 之间，当前值为 ${String(webhookPort)}`);
   }
 
   config.host = host;
   config.port = port;
   config.connection = connection;
-  config.http_timeout = http_timeout;
+  config.http_timeout = httpTimeout;
   config.heartbeat = heartbeat;
-  config.reconnect_interval = reconnect_interval;
-  config.webhook_path = webhook_path;
-  config.webhook_port = webhook_port;
+  config.reconnect_interval = reconnectInterval;
+  config.webhook_path = webhookPath;
+  config.webhook_port = webhookPort;
 
   return config as ValidatedMilkyConfig;
 };

@@ -155,7 +155,7 @@ class ConfigCore<T extends ConfigValue = ConfigValue> {
         this.#notifyListeners();
       }
     });
-    if (!existsSync(this.#resolvedDir)) this.#watcher.unref();
+    if (!existsSync(this.#resolvedDir)) { this.#watcher.unref(); }
   }
 
   #init() {

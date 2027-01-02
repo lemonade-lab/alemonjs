@@ -12,8 +12,8 @@ export function toInboundMessage(push: PushMessage): InboundMessage {
   // 未识别的消息类型：打印原始响应辅助逆向
   if (parsed.kind === 'unknown') {
     logger.debug(
-      `[douyin:im] 未识别消息: cmd=${push.cmd} messageType=${push.messageType ?? '-'} ` +
-        `conversationId=${push.conversationId} content=${push.content.slice(0, 600)}`
+      `[douyin:im] 未识别消息: cmd=${push.cmd} messageType=${push.messageType ?? '-'} `
+        + `conversationId=${push.conversationId} content=${push.content.slice(0, 600)}`
     );
   }
 
@@ -91,8 +91,8 @@ function collectMessages(fields: WireField[], output: PushMessage[], rawTree: un
     context.cmd = Number(envelopeCmd);
     context.inboxType = Number(envelopeInboxType);
   }
-  const conversationId =
-    strings.find(({ value }) => /^0:1:\d+:\d+$/.test(value))?.value ?? strings.find(({ field, value }) => field === 1 && /^\d+$/.test(value))?.value;
+  const conversationId
+    = strings.find(({ value }) => /^0:1:\d+:\d+$/.test(value))?.value ?? strings.find(({ field, value }) => field === 1 && /^\d+$/.test(value))?.value;
 
   if (conversationId) {
     context.conversationId = conversationId;
@@ -139,8 +139,7 @@ function collectMessages(fields: WireField[], output: PushMessage[], rawTree: un
     context.reference = reference;
   }
   const contentField = fields.find(
-    (item): item is Extract<WireField, { type: 'string' }> =>
-      item.type === 'string' && (item.field === 8 || item.field === 6) && item.value.trimStart().startsWith('{')
+    (item): item is Extract<WireField, { type: 'string' }> => item.type === 'string' && (item.field === 8 || item.field === 6) && item.value.trimStart().startsWith('{')
   );
 
   if (context.conversationId && context.senderUid && contentField) {

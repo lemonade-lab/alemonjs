@@ -146,14 +146,14 @@ export function renderToString(vnode: any): string {
 
 function makeTag(tag: string) {
   return function tagFactory(first?: any, ...restChildren: any[]) {
-    const looksLikeVNode =
-      first !== null &&
-      typeof first === 'object' &&
-      !Array.isArray(first) &&
-      Object.prototype.toString.call(first) === '[object Object]' &&
-      ('type' in first || 'children' in first);
-    const looksLikeProps =
-      first !== null && typeof first === 'object' && !Array.isArray(first) && Object.prototype.toString.call(first) === '[object Object]' && !looksLikeVNode;
+    const looksLikeVNode
+      = first !== null
+      && typeof first === 'object'
+      && !Array.isArray(first)
+      && Object.prototype.toString.call(first) === '[object Object]'
+      && ('type' in first || 'children' in first);
+    const looksLikeProps
+      = first !== null && typeof first === 'object' && !Array.isArray(first) && Object.prototype.toString.call(first) === '[object Object]' && !looksLikeVNode;
 
     if (looksLikeProps) {
       return createElement(tag, first as Props, ...restChildren);

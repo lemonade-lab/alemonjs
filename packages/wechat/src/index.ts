@@ -61,8 +61,7 @@ const main = () => {
   };
 
   cbp.onactions(
-    (data, consume) =>
-      void (async () => {
+    (data, consume) => void (async () => {
         try {
           const payload: any = data?.payload ?? {};
 
@@ -72,21 +71,27 @@ const main = () => {
             return;
           }
 
-          if (payload.BotId && payload.BotId !== botId) throw Error('Wechat account mismatch');
+          if (payload.BotId && payload.BotId !== botId) { throw Error('Wechat account mismatch'); }
           const contactRow = (person: any) => ({ UserId: person.id, UserName: person.name() || person.id });
+
           if (data.action === 'me.friends') {
             const list = await bot.Contact.findAll();
+
             return consume([createResult(ResultCode.Ok, data.action, list.filter(person => person.friend() === true && !person.self()).map(contactRow))]);
           }
           if (data.action === 'guild.list') {
             const rooms = await bot.Room.findAll();
             const rows = [];
-            for (const room of rooms) rows.push({ GuildId: room.id, GuildName: await room.topic() });
+
+            for (const room of rooms) { rows.push({ GuildId: room.id, GuildName: await room.topic() }); }
+
             return consume([createResult(ResultCode.Ok, data.action, rows)]);
           }
           if (data.action === 'member.list') {
             const room = await bot.Room.find({ id: payload.GuildId });
-            if (!room || !payload.GuildId || room.id !== payload.GuildId) throw Error('Unknown room');
+
+            if (!room || !payload.GuildId || room.id !== payload.GuildId) { throw Error('Unknown room'); }
+
             return consume([createResult(ResultCode.Ok, data.action, { Items: (await room.memberAll()).map(contactRow) })]);
           }
           if (data?.action === 'message.send') {
@@ -98,8 +103,8 @@ const main = () => {
             return;
           }
           if (data?.action === 'message.send.channel' || data?.action === 'message.send.user' || data?.action === 'message.send.target') {
-            const target =
-              data.action === 'message.send.target'
+            const target
+              = data.action === 'message.send.target'
                 ? payload.target
                 : { scope: data.action === 'message.send.channel' ? 'group' : 'c2c', targetId: payload.ChannelId ?? payload.UserId };
             const conversation = target?.targetId ? await findConversation(target.scope, String(target.targetId)) : undefined;

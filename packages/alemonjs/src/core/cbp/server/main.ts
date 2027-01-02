@@ -473,7 +473,8 @@ export const cbpServer = (port: number, listeningListener?: (port: number) => vo
       const sandbox = process.env.ALEMON_RUNTIME_KIND === 'sandbox';
       const ready = () => {
         const address = server.address();
-        if (address && typeof address !== 'string') listeningListener?.(address.port);
+
+        if (address && typeof address !== 'string') { listeningListener?.(address.port); }
       };
       const server = sandbox ? app.listen(0, '127.0.0.1', ready) : app.listen(currentPort, ready);
 

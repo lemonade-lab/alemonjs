@@ -15,8 +15,7 @@ export function createDriver(ctx: Context, SDK: any = icqq) {
 
     return n;
   };
-  const emit = (e: any) =>
-    ctx.emit({
+  const emit = (e: any) => ctx.emit({
       user: String(e.user_id),
       username: e.sender?.nickname,
       id: e.message_id,
@@ -45,8 +44,7 @@ export function createDriver(ctx: Context, SDK: any = icqq) {
   ]) {
     client.on(event, (e: any) => ctx.emit({ name, user: String(e.user_id), id: e.message_id, channel: e.group_id ? String(e.group_id) : undefined, raw: e }));
   }
-  const encode = (f: any[]) =>
-    Promise.all(
+  const encode = (f: any[]) => Promise.all(
       f.map(async n => {
         if (['Image', 'ImageURL', 'ImageFile'].includes(n.type)) {
           return SDK.segment.image(await bytes(n.value));

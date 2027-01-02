@@ -25,8 +25,10 @@ function validId(v: unknown): v is string {
 }
 
 const hash = (...values: unknown[]) => createHash('sha256').update(JSON.stringify(values)).digest('hex');
+
 function key(a: Account, k: Kind) {
-  if (!validId(a.platform) || !validId(a.botId) || !['friends', 'groups'].includes(k)) throw Error('无效联系人目录');
+  if (!validId(a.platform) || !validId(a.botId) || !['friends', 'groups'].includes(k)) { throw Error('无效联系人目录'); }
+
   return hash(a.platform, a.botId, k, '');
 }
 type Kind = 'friends' | 'groups';
@@ -34,6 +36,7 @@ type Entry = SocialContactReach & { id: string; name: string; receipts?: string[
 type Target = Pick<SocialDestination, 'scope' | 'id'>;
 const kindOf = (t: Target) => (t.scope === 'user' ? 'friends' : t.scope === 'group' ? 'groups' : undefined);
 const pk = (a: Account, k: Kind, id: string) => hash(key(a, k), id);
+
 function initial(id: string, name: string, source: SocialContactReach['source'], at: number): Entry {
   return { id, name: name || id, source, firstSeen: at, relation: 'unknown', proactive: 'unknown', interactions: 0 };
 }
@@ -45,12 +48,15 @@ function blocked(info?: SocialContactReach) {
 }
 
 let handle: DatabaseSync | undefined;
+
 function db() {
-  if (handle) return handle;
+  if (handle) { return handle; }
   const { DatabaseSync } = createRequire(import.meta.url)('node:sqlite') as typeof import('node:sqlite');
   const dir = resolve('data/alemonjs');
+
   mkdirSync(dir, { recursive: true, mode: 0o700 });
   const store = new DatabaseSync(resolve(dir, 'contacts.sqlite'));
+
   try {
     store.exec(`PRAGMA busy_timeout=500;
  PRAGMA journal_mode=WAL;
@@ -58,6 +64,7 @@ function db() {
  CREATE TABLE IF NOT EXISTS contacts(id TEXT PRIMARY KEY, platform TEXT NOT NULL, botId TEXT NOT NULL, directory TEXT NOT NULL, payload TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS contact_directory ON contacts(directory);`);
     handle = store;
+
     return store;
   } catch (error) {
     store.close();
@@ -70,6 +77,7 @@ function close() {
 }
 function write(fn: () => void) {
   const store = db();
+
   store.exec('BEGIN IMMEDIATE');
   try {
     fn();
@@ -81,6 +89,7 @@ function write(fn: () => void) {
 }
 function lookup(a: Account, k: Kind, id: string): Entry | undefined {
   const row = db().prepare('SELECT payload FROM contacts WHERE id=?').get(pk(a, k, id));
+
   return row ? JSON.parse(String(row.payload)) : undefined;
 }
 function put(a: Account, k: Kind, value: Entry) {
@@ -96,22 +105,27 @@ function accounts(): Account[] {
 }
 function reason(a: Account, t: Target) {
   const k = kindOf(t);
+
   return k ? blocked(lookup(a, k, t.id)) : '';
 }
 function recordDelivery(a: Account, t: Target, result: NonNullable<SocialContactReach['lastPush']>) {
   const k = kindOf(t);
-  if (!k) return;
+
+  if (!k) { return; }
   write(() => {
     const row = lookup(a, k, t.id);
-    if (row) put(a, k, { ...row, lastPush: result });
+
+    if (row) { put(a, k, { ...row, lastPush: result }); }
   });
 }
 function recordRemoval(a: Account, t: Target, started: number) {
   const k = kindOf(t);
-  if (!k || !validId(t.id) || !validId(a.platform) || !validId(a.botId) || serverList(a, k)) return;
+
+  if (!k || !validId(t.id) || !validId(a.platform) || !validId(a.botId) || serverList(a, k)) { return; }
   write(() => {
     const row = lookup(a, k, t.id) ?? initial(t.id, t.id, 'event', started);
-    if ((row.relationAt || 0) > started) return;
+
+    if ((row.relationAt || 0) > started) { return; }
     row.relation = 'removed';
     row.relationAt = Date.now();
     row.proactive = 'unknown';
@@ -120,65 +134,68 @@ function recordRemoval(a: Account, t: Target, started: number) {
   });
 }
 function recordPermission(a: Account, id: string, enabled: boolean, started: number) {
-  if (a.platform !== 'qq-bot' || !validId(id)) return;
+  if (a.platform !== 'qq-bot' || !validId(id)) { return; }
   write(() => {
     const row = lookup(a, 'groups', id) ?? initial(id, id, 'event', started);
-    if ((row.permissionAt ?? 0) >= started || (row.relationAt ?? 0) > started || row.relation === 'removed') return;
+
+    if ((row.permissionAt ?? 0) >= started || (row.relationAt ?? 0) > started || row.relation === 'removed') { return; }
     row.proactive = enabled ? 'yes' : 'no';
     row.permissionAt = Date.now();
     put(a, 'groups', row);
   });
 }
 function observeContact(e: Record<string, unknown>) {
-  if (e.IsBot || !validId(e.Platform) || !validId(e.BotId)) return;
+  if (e.IsBot || !validId(e.Platform) || !validId(e.BotId)) { return; }
   const a = { platform: e.Platform, botId: e.BotId };
   const message = e.name === 'message.create' || e.name === 'private.message.create';
   const tag = String(e.tag || e._tag || '');
   let k: Kind | undefined, id: unknown, relation: SocialContactReach['relation'] | undefined, permission: boolean | undefined;
+
   if (message) {
     const to = socialConversation(e);
-    if (!to || to.topic) return;
+
+    if (!to || to.topic) { return; }
     k = kindOf(to);
     id = to.id;
   } else if (a.platform === 'qq-bot') {
     const notice = e.Notice as { type?: string; enabled?: boolean } | undefined;
     const target = e.Target as { scope?: string; targetId?: string; BotId?: string } | undefined;
-    if (target?.BotId && target.BotId !== a.botId) return;
+
+    if (target?.BotId && target.BotId !== a.botId) { return; }
     if (['FRIEND_ADD', 'FRIEND_DEL', 'C2C_MSG_RECEIVE', 'C2C_MSG_REJECT'].includes(tag)) {
       k = 'friends';
       id = target?.targetId || e.UserId;
-      if (target && target.scope !== 'c2c') return;
+      if (target && target.scope !== 'c2c') { return; }
     } else if (
-      ['GROUP_ADD_ROBOT', 'GROUP_DEL_ROBOT', 'GROUP_MSG_RECEIVE', 'GROUP_MSG_REJECT', 'GROUP_BOT_PROACTIVE_MSG_CHANGE'].includes(tag) ||
-      notice?.type === 'proactive-messages'
+      ['GROUP_ADD_ROBOT', 'GROUP_DEL_ROBOT', 'GROUP_MSG_RECEIVE', 'GROUP_MSG_REJECT', 'GROUP_BOT_PROACTIVE_MSG_CHANGE'].includes(tag)
+      || notice?.type === 'proactive-messages'
     ) {
       k = 'groups';
       id = target?.targetId || e.GuildId || e.ChannelId;
-      if ((target && target.scope !== 'group') || (e.SpaceId && e.SpaceId !== 'GROUP:' + id)) return;
-    } else return;
-    if (tag === 'FRIEND_ADD' || tag === 'GROUP_ADD_ROBOT') relation = 'active';
-    else if (tag === 'FRIEND_DEL' || tag === 'GROUP_DEL_ROBOT') relation = 'removed';
-    else if (tag.endsWith('_MSG_RECEIVE')) permission = true;
-    else if (tag.endsWith('_MSG_REJECT')) permission = false;
-    else {
+      if ((target && target.scope !== 'group') || (e.SpaceId && e.SpaceId !== 'GROUP:' + id)) { return; }
+    } else { return; }
+    if (tag === 'FRIEND_ADD' || tag === 'GROUP_ADD_ROBOT') { relation = 'active'; } else if (tag === 'FRIEND_DEL' || tag === 'GROUP_DEL_ROBOT') { relation = 'removed'; } else if (tag.endsWith('_MSG_RECEIVE')) { permission = true; } else if (tag.endsWith('_MSG_REJECT')) { permission = false; } else {
       const value = notice?.enabled ?? (e.value as { allow_proactive_msg?: boolean } | undefined)?.allow_proactive_msg;
-      if (typeof value !== 'boolean') return;
+
+      if (typeof value !== 'boolean') { return; }
       permission = value;
     }
   }
-  if (!k || !validId(id)) return;
+  if (!k || !validId(id)) { return; }
   const kind = k,
     targetId = id,
     now = Date.now();
   const name = String(kind === 'groups' ? e.GuildName || e.ChannelName || '' : e.UserName || '').slice(0, 160);
   const receipt = e.MessageId ? hash(e.name, tag, e.UserId, e.MessageId) : '';
+
   write(() => {
     const r = lookup(a, kind, targetId) ?? initial(targetId, name, 'event', now);
-    if (receipt && r.receipts?.includes(receipt)) return;
-    if (receipt) r.receipts = [...(r.receipts || []).slice(-31), receipt];
-    if (name && name !== targetId) r.name = name;
+
+    if (receipt && r.receipts?.includes(receipt)) { return; }
+    if (receipt) { r.receipts = [...(r.receipts || []).slice(-31), receipt]; }
+    if (name && name !== targetId) { r.name = name; }
     if (message) {
-      if (r.source !== 'sync') r.source = 'event';
+      if (r.source !== 'sync') { r.source = 'event'; }
       r.lastInteraction = now;
       r.interactions++;
     }
@@ -200,21 +217,26 @@ function observeContact(e: Record<string, unknown>) {
 }
 function observedContact(a: Account, kind: Kind, id: string): Contact | undefined {
   const row = lookup(a, kind, id);
-  if (row && !['manual', 'import'].includes(row.source)) return { id, name: row.name, note: '' };
+
+  if (row && !['manual', 'import'].includes(row.source)) { return { id, name: row.name, note: '' }; }
 }
 
 function get(a: Account, t: Target) {
   const k = kindOf(t);
   const entry = k && lookup(a, k, t.id);
+
   return entry ? { id: entry.id, name: entry.name, reach: visible(entry) } : undefined;
 }
 function directoryEntries(a: Account, k: Kind) {
   const rows = db().prepare('SELECT payload FROM contacts WHERE directory=? ORDER BY rowid').all(key(a, k));
   const entries = new Map<string, Entry>();
+
   for (const row of rows) {
     const r: Entry = JSON.parse(String(row.payload));
+
     entries.set(r.id, r);
   }
+
   return entries;
 }
 function list(a: Account, k: Kind) {
@@ -224,14 +246,17 @@ function enrich<T extends Snapshot>(snapshot: T, k: Kind, panel = false): T {
   const entries = directoryEntries(snapshot, k);
   const items: Contact[] = snapshot.items.map(item => {
     const r = entries.get(item.id);
-    if (k === 'groups' && snapshot.platform === 'qq-bot' && (!item.manual || item.server)) return { ...item, server: true };
+
+    if (k === 'groups' && snapshot.platform === 'qq-bot' && (!item.manual || item.server)) { return { ...item, server: true }; }
     entries.delete(item.id);
-    if (!r) return item;
+    if (!r) { return item; }
+
     return { ...item, reach: visible(r) };
   });
+
   for (const r of entries.values()) {
-    if (r.source === 'manual' || r.source === 'import') continue;
-    if (!panel && (r.source === 'history' || (r.source === 'sync' && r.relation === 'unknown'))) continue;
+    if (r.source === 'manual' || r.source === 'import') { continue; }
+    if (!panel && (r.source === 'history' || (r.source === 'sync' && r.relation === 'unknown'))) { continue; }
     items.push({ id: r.id, name: r.name, note: '', reach: visible(r) });
   }
   const updatedAt = panel
@@ -240,6 +265,7 @@ function enrich<T extends Snapshot>(snapshot: T, k: Kind, panel = false): T {
         snapshot.updatedAt
       )
     : snapshot.updatedAt;
+
   return { ...snapshot, updatedAt, items, partial: snapshot.partial || items.length > snapshot.items.length };
 }
 
@@ -254,20 +280,23 @@ function recordSnapshot(
   at: number,
   { complete = false, manual = false, seedOnly = false }: { complete?: boolean; manual?: boolean; seedOnly?: boolean } = {}
 ) {
-  if (!manual && serverList(a, k)) return;
+  if (!manual && serverList(a, k)) { return; }
   write(() => {
     const existing = directoryEntries(a, k);
     const changed: Entry[] = [];
+
     for (const item of items) {
-      if (!validId(item.id) || item.server) continue;
+      if (!validId(item.id) || item.server) { continue; }
       const prev = existing.get(item.id);
+
       existing.delete(item.id);
-      if (prev && (manual || seedOnly)) continue;
+      if (prev && (manual || seedOnly)) { continue; }
       const r = prev ?? initial(item.id, item.name, manual ? ((item as { origin?: string }).origin === 'import' ? 'import' : 'manual') : 'sync', at);
+
       if (!manual) {
-        if (prev && (prev.relationAt || 0) > at) continue;
-        if (prev && r.relation === 'active' && r.name === item.name && r.source === 'sync') continue;
-        if (r.relation === 'removed' && a.platform === 'qq-bot') continue;
+        if (prev && (prev.relationAt || 0) > at) { continue; }
+        if (prev && r.relation === 'active' && r.name === item.name && r.source === 'sync') { continue; }
+        if (r.relation === 'removed' && a.platform === 'qq-bot') { continue; }
         r.name = item.name;
         r.source = 'sync';
         r.relation = 'active';
@@ -277,26 +306,28 @@ function recordSnapshot(
     }
     if (complete) {
       for (const r of existing.values()) {
-        if ((r.relationAt || 0) > at || r.source !== 'sync' || r.relation === 'removed') continue;
-        if (r.relation === 'unknown') continue;
+        if ((r.relationAt || 0) > at || r.source !== 'sync' || r.relation === 'removed') { continue; }
+        if (r.relation === 'unknown') { continue; }
         r.relation = 'unknown';
         r.relationAt = at;
         changed.push(r);
       }
     }
 
-    for (const row of changed) put(a, k, row);
+    for (const row of changed) { put(a, k, row); }
   });
 }
 function restore(a: Account, k: Kind, old: Entry) {
-  if (!validId(old.id)) return;
+  if (!validId(old.id)) { return; }
   write(() => {
     const current = lookup(a, k, old.id);
+
     if (!current) {
       put(a, k, old);
+
       return;
     }
-    if (old.firstSeen && (!current.firstSeen || old.firstSeen < current.firstSeen)) current.firstSeen = old.firstSeen;
+    if (old.firstSeen && (!current.firstSeen || old.firstSeen < current.firstSeen)) { current.firstSeen = old.firstSeen; }
     if (!current.lastInteraction && old.lastInteraction) {
       current.lastInteraction = old.lastInteraction;
       current.interactions = old.interactions;
@@ -309,14 +340,16 @@ function restore(a: Account, k: Kind, old: Entry) {
       current.proactive = old.proactive;
       current.permissionAt = old.permissionAt;
     }
-    if ((old.lastPush?.at || 0) > (current.lastPush?.at || 0)) current.lastPush = old.lastPush;
+    if ((old.lastPush?.at || 0) > (current.lastPush?.at || 0)) { current.lastPush = old.lastPush; }
     put(a, k, current);
   });
 }
 function history(a: Account, t: Target, name: string, at: number, count = 0) {
   const k = kindOf(t);
-  if (!k || !validId(t.id)) return;
+
+  if (!k || !validId(t.id)) { return; }
   const row = initial(t.id, name, 'history', at);
+
   if (count) {
     row.lastInteraction = at;
     row.interactions = count;
@@ -325,13 +358,14 @@ function history(a: Account, t: Target, name: string, at: number, count = 0) {
 }
 function summarize(items: Contact[]) {
   const stats = { total: 0, active: 0, removed: 0, yes: 0, no: 0, unknown: 0 };
+
   for (const { reach, server } of items) {
-    if (server) continue;
+    if (server) { continue; }
     stats.total++;
-    if (reach?.relation === 'active') stats.active++;
-    if (reach?.relation === 'removed') stats.removed++;
-    else stats[reach?.proactive ?? 'unknown']++;
+    if (reach?.relation === 'active') { stats.active++; }
+    if (reach?.relation === 'removed') { stats.removed++; } else { stats[reach?.proactive ?? 'unknown']++; }
   }
+
   return stats;
 }
 /** Account-scoped contact state shared by all plugins in this host. */

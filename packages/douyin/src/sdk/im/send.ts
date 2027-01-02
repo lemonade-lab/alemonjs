@@ -65,8 +65,8 @@ export async function send(ctx: SendContext, options: SendMessageItem): Promise<
     logger.info('[douyin:im] 消息已提交，审核中（10502），对方可能延迟可见');
   } else if (result.statusCode !== 0) {
     logger.warn(
-      `[douyin:im] 发送被拒: conversationId=${options.conversationId} ` +
-        `statusCode=${result.statusCode} check=${result.checkCode ?? '-'} detail=${result.statusMsg}`
+      `[douyin:im] 发送被拒: conversationId=${options.conversationId} `
+        + `statusCode=${result.statusCode} check=${result.checkCode ?? '-'} detail=${result.statusMsg}`
     );
   }
 

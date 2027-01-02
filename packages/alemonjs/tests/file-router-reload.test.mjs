@@ -52,7 +52,7 @@ for (const mode of ['route', 'middleware', 'import', 'unload', 'cached', 'chain'
       try {
         await app.dispose();
       } finally {
-        delete globalThis[key];
+        Reflect.deleteProperty(globalThis, key);
         await rm(dir, { recursive: true, force: true });
         await rm(other, { recursive: true, force: true });
       }

@@ -225,10 +225,10 @@ export function withMedia(actions: Driver['actions'], supported: readonly string
       if (!types[type] || !supported.includes(type)) {
         throw new Error('Invalid media type');
       }
-      const source =
-        params.url ??
-        params.file ??
-        (params.filePath ? new URL(`file://${resolve(params.filePath)}`).href : params.data ? `base64://${params.data}` : undefined);
+      const source
+        = params.url
+        ?? params.file
+        ?? (params.filePath ? new URL(`file://${resolve(params.filePath)}`).href : params.data ? `base64://${params.data}` : undefined);
 
       if (!source) {
         throw new Error('Missing media source');

@@ -251,11 +251,11 @@ export class RestClient {
     const value = response.status === 204 ? {} : await response.json();
 
     if (
-      !response.ok ||
-      value.error ||
-      (value.errcode !== undefined && value.errcode !== 0) ||
-      (value.code !== undefined && typeof value.code === 'number' && value.code !== 0) ||
-      value.result === 'error'
+      !response.ok
+      || value.error
+      || (value.errcode !== undefined && value.errcode !== 0)
+      || (value.code !== undefined && typeof value.code === 'number' && value.code !== 0)
+      || value.result === 'error'
     ) {
       throw new Error(`API ${response.status}: ${value.error?.message ?? value.errmsg ?? value.msg ?? value.message ?? 'request rejected'}`);
     }
@@ -337,10 +337,10 @@ export function withMedia(actions: Driver['actions'], supported: readonly string
       if (!types[type] || !supported.includes(type)) {
         throw new Error('Invalid media type');
       }
-      const source =
-        params.url ??
-        params.file ??
-        (params.filePath ? new URL(`file://${resolve(params.filePath)}`).href : params.data ? `base64://${params.data}` : undefined);
+      const source
+        = params.url
+        ?? params.file
+        ?? (params.filePath ? new URL(`file://${resolve(params.filePath)}`).href : params.data ? `base64://${params.data}` : undefined);
 
       if (!source) {
         throw new Error('Missing media source');

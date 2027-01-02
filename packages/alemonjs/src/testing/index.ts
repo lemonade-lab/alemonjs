@@ -175,8 +175,8 @@ export function createTestApp(options: TestAppOptions = {}) {
       if (content !== undefined && nodes.length === 0) {
         // Semantic content has its own schema; preserve it rather than guessing Format nodes.
         message.text = typeof content === 'string' ? content : content?.text ?? content?.markdown?.content ?? '';
-        message.commands =
-          content?.keyboard?.rows?.flatMap(row => row.filter(button => button.action.type === 'command').map(button => button.action.data)) ?? [];
+        message.commands
+          = content?.keyboard?.rows?.flatMap(row => row.filter(button => button.action.type === 'command').map(button => button.action.data)) ?? [];
       }
       if (execution) {
         executionMessages.get(execution)?.push(message);
@@ -232,8 +232,7 @@ export function createTestApp(options: TestAppOptions = {}) {
     const next = (...args: boolean[]) => {
       nextCalls.push(args);
     };
-    const task = inScope(() =>
-      runtimeExecution.run(execution, async () => {
+    const task = inScope(() => runtimeExecution.run(execution, async () => {
         let timer: ReturnType<typeof setTimeout>;
         const work = async () => {
           let value: Awaited<T>;
@@ -390,6 +389,7 @@ export function createTestApp(options: TestAppOptions = {}) {
             }
             let register: NonNullable<childrenCallbackRes>;
             let cycle = lifecycle;
+
             openResources(name);
             const app = new ChildrenApp(name);
 

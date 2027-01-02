@@ -17,8 +17,7 @@ export function createDriver(ctx: Context, SDK: any = { wechat, WechatAPI }) {
         return value;
       }
 
-      return (...args: any[]) =>
-        new Promise((resolve, reject) => {
+      return (...args: any[]) => new Promise((resolve, reject) => {
           value.call(target, ...args, (error: any, result: any) => {
             if (error) {
               reject(error);
@@ -52,9 +51,11 @@ export function createDriver(ctx: Context, SDK: any = { wechat, WechatAPI }) {
   });
   const actions = {
     'social.directory': async ({ params: { kind, after } }: any) => {
-      if (kind !== 'friends') throw Error('Expected followers');
+      if (kind !== 'friends') { throw Error('Expected followers'); }
       const r = await client.getFollowers(after);
-      if (r.errcode || (!r.data?.openid && r.count !== 0)) throw Error('Invalid follower page');
+
+      if (r.errcode || (!r.data?.openid && r.count !== 0)) { throw Error('Invalid follower page'); }
+
       return { items: (r.data?.openid ?? []).map((id: string) => ({ id })), next: r.next_openid };
     },
     ...sendActions(
@@ -89,8 +90,8 @@ export function createDriver(ctx: Context, SDK: any = { wechat, WechatAPI }) {
         const results = [];
 
         for (const m of prepared) {
-          const r: any =
-            m.type === 'image'
+          const r: any
+            = m.type === 'image'
               ? await client.sendImage(t.id, m.id)
               : m.type === 'voice'
               ? await client.sendVoice(t.id, m.id)
@@ -116,8 +117,7 @@ export function createDriver(ctx: Context, SDK: any = { wechat, WechatAPI }) {
     start: async () => {
       close = await webhook(
         c.callback ?? {},
-        (req, raw) =>
-          new Promise((resolve, reject) => {
+        (req, raw) => new Promise((resolve, reject) => {
             (req as any).rawBody = raw.toString();
             (req as any).query = Object.fromEntries(new URL(req.url ?? '/', 'http://localhost').searchParams);
             const query = (req as any).query;

@@ -397,10 +397,10 @@ export function normalizeDesktopTextMessageContent(content: string, msgType: num
     }
     const record = value as Record<string, unknown>;
     const keys = Object.keys(record);
-    const isPlainText =
-      typeof record['text'] === 'string' &&
-      keys.every(key => ['text', 'aweType', 'type', 'richTextInfos'].includes(key)) &&
-      (!Array.isArray(record['richTextInfos']) || record['richTextInfos'].length === 0);
+    const isPlainText
+      = typeof record['text'] === 'string'
+      && keys.every(key => ['text', 'aweType', 'type', 'richTextInfos'].includes(key))
+      && (!Array.isArray(record['richTextInfos']) || record['richTextInfos'].length === 0);
 
     return isPlainText ? buildDesktopTextContent(record['text'] as string) : content;
   } catch {

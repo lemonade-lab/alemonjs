@@ -40,16 +40,17 @@ export function createDriver(ctx: Context, SDK: any = { chat, GoogleAuth, OAuth2
   };
   const actions = {
     'social.directory': async ({ params: { kind, after } }: any) => {
-      if (kind !== 'groups') throw Error('Expected groups');
+      if (kind !== 'groups') { throw Error('Expected groups'); }
       const r = (await client.spaces.list({ pageSize: 100, pageToken: after })).data;
+
       return {
         items: (r.spaces ?? []).filter((x: any) => x.spaceType !== 'DIRECT_MESSAGE' && x.type !== 'DM').map((x: any) => ({ id: x.name, name: x.displayName })),
         next: r.nextPageToken
       };
     },
     ...sendActions(async (t, f, p) => {
-      let space =
-        (isContextTarget(p, t) ? p.event?.ChannelId ?? p.event?.value?.space?.name : undefined) ?? (t.scope === 'direct' || !t.private ? t.id : undefined);
+      let space
+        = (isContextTarget(p, t) ? p.event?.ChannelId ?? p.event?.value?.space?.name : undefined) ?? (t.scope === 'direct' || !t.private ? t.id : undefined);
 
       if (!space && t.private) {
         space = (await client.spaces.findDirectMessage({ name: t.id.startsWith('users/') ? t.id : `users/${t.id}` })).data.name;
@@ -70,12 +71,12 @@ export function createDriver(ctx: Context, SDK: any = { chat, GoogleAuth, OAuth2
     'channel.list': async (p: any) => (await client.spaces.list({ pageSize: p.params?.limit, pageToken: p.params?.after })).data,
     'member.list': async (p: any) => {
       const result = (await client.spaces.members.list({ parent: p.GuildId, pageSize: p.params?.limit, pageToken: p.params?.after })).data;
+
       return { ...result, members: (result.memberships ?? result.members ?? []).filter((m: any) => m.member?.name || m.user_id) };
     },
     'message.get': async (p: any) => (await client.spaces.messages.get({ name: p.MessageId })).data,
     'message.delete': async (p: any) => (await client.spaces.messages.delete({ name: p.MessageId })).data,
-    'message.edit': async (p: any) =>
-      (await client.spaces.messages.patch({ name: p.MessageId, updateMask: 'text', requestBody: { text: text(p.params?.format) } })).data,
+    'message.edit': async (p: any) => (await client.spaces.messages.patch({ name: p.MessageId, updateMask: 'text', requestBody: { text: text(p.params?.format) } })).data,
     'history.list': async (p: any) => (await client.spaces.messages.list({ parent: p.ChannelId, pageSize: p.params?.limit, pageToken: p.params?.after })).data
   };
 

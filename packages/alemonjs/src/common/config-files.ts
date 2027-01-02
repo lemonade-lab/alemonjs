@@ -25,8 +25,8 @@ export function isFragment(path: string, name: string) {
 
 export function readConfigFiles(path: string) {
   const dir = dirname(path);
-  const extra =
-    basename(path) === 'alemon.config.yaml' && existsSync(dir)
+  const extra
+    = basename(path) === 'alemon.config.yaml' && existsSync(dir)
       ? readdirSync(dir, { withFileTypes: true })
           .filter(e => e.isFile() && isFragment(path, e.name))
           .map(e => e.name)
@@ -35,10 +35,11 @@ export function readConfigFiles(path: string) {
   const files = [path, ...extra.map(name => join(dir, name))].map(file => {
     // A missing main file is a virtual empty document. Fragments still participate.
     let raw: string | undefined;
+
     try {
       raw = readFileSync(file, 'utf8');
     } catch (error) {
-      if (file !== path || (error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+      if (file !== path || (error as NodeJS.ErrnoException).code !== 'ENOENT') { throw error; }
     }
     const doc: YAML.Document = YAML.parseDocument(raw ?? '', { prettyErrors: false });
 
@@ -136,7 +137,7 @@ function commitFiles(snapshot: Snapshot, writes: Map<string, string | null>) {
       const raw = previous.get(file);
 
       if (raw === undefined) {
-        if (text === null || !Object.keys(YAML.parse(text) ?? {}).length) continue;
+        if (text === null || !Object.keys(YAML.parse(text) ?? {}).length) { continue; }
         mkdirSync(dirname(file), { recursive: true });
         const fd = openSync(file, 'wx', 0o600);
 

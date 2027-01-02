@@ -63,8 +63,7 @@ export function createDriver(ctx: Context, SDK: any = { App }) {
     ['reaction_added', 'reaction.add'],
     ['reaction_removed', 'reaction.remove']
   ]) {
-    app.event(native, ({ event }: any) =>
-      ctx.emit({
+    app.event(native, ({ event }: any) => ctx.emit({
         name,
         user: event.user,
         id: `${event.event_ts}:${event.reaction}`,
@@ -74,15 +73,13 @@ export function createDriver(ctx: Context, SDK: any = { App }) {
       })
     );
   }
-  const channel = async (target: any) =>
-    target.private && target.scope !== 'direct' ? (await client.conversations.open({ users: target.id })).channel.id : target.id;
+  const channel = async (target: any) => target.private && target.scope !== 'direct' ? (await client.conversations.open({ users: target.id })).channel.id : target.id;
   const send = async (target: any, format: any[], p: any) => {
     const files = [];
     const results = [];
     const buttons = format.filter(n => ['ButtonGroup', 'BT.group'].includes(n.type));
     const content = format.filter(n => !['Image', 'ImageURL', 'ImageFile', 'Attachment', 'Audio', 'Video', 'ButtonGroup', 'BT.group'].includes(n.type));
-    const blocks = buttons.flatMap(group =>
-      group.value.map((row: any) => ({
+    const blocks = buttons.flatMap(group => group.value.map((row: any) => ({
         type: 'actions',
         elements: row.value.map((b: any, index: number) => ({
           type: 'button',
@@ -94,10 +91,12 @@ export function createDriver(ctx: Context, SDK: any = { App }) {
     );
 
     const body = text(content) || '操作';
+
     for (const node of format.filter(n => !content.includes(n) && !buttons.includes(n))) {
       files.push({ file: await bytes(node.value), filename: node.options?.filename ?? 'upload' });
     }
     const ch = await channel(target);
+
     if (content.length || blocks.length) {
       const r = await client.chat.postMessage({
         channel: ch,
@@ -130,6 +129,7 @@ export function createDriver(ctx: Context, SDK: any = { App }) {
     'social.directory': async ({ params: { kind, after } }: any) => {
       if (kind === 'friends') {
         const r = await client.users.list({ cursor: after, limit: 200 });
+
         return {
           items: r.members
             .filter((u: any) => !u.deleted && !u.is_bot && u.id !== 'USLACKBOT')
@@ -138,6 +138,7 @@ export function createDriver(ctx: Context, SDK: any = { App }) {
         };
       }
       const r = await client.conversations.list({ types: 'public_channel,private_channel', exclude_archived: true, cursor: after, limit: 200 });
+
       return {
         items: r.channels.filter((x: any) => x.is_member !== false).map((x: any) => ({ id: x.id, name: x.name })),
         next: r.response_metadata?.next_cursor
@@ -153,8 +154,7 @@ export function createDriver(ctx: Context, SDK: any = { App }) {
     'guild.leave': (p: any) => client.conversations.leave({ channel: p.GuildId }),
     'member.list': (p: any) => client.conversations.members({ channel: p.GuildId, cursor: p.params?.after, limit: p.params?.limit }),
     'member.kick': (p: any) => client.conversations.kick({ channel: p.GuildId, user: p.UserId }),
-    'history.list': (p: any) =>
-      client.conversations.history({ channel: p.ChannelId, latest: p.params?.before, oldest: p.params?.after, limit: p.params?.limit }),
+    'history.list': (p: any) => client.conversations.history({ channel: p.ChannelId, latest: p.params?.before, oldest: p.params?.after, limit: p.params?.limit }),
     'message.edit': (p: any) => client.chat.update({ channel: p.ChannelId, ts: p.MessageId, text: text(p.params?.format) }),
     'message.delete': (p: any) => client.chat.delete({ channel: p.ChannelId ?? p.event?.ChannelId, ts: p.MessageId }),
     'message.pin': (p: any) => client.pins.add({ channel: p.ChannelId, timestamp: p.MessageId }),

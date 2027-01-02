@@ -465,6 +465,7 @@ export class QQBotAPI {
     const seq = Number.isSafeInteger(explicit) && explicit >= 0 ? explicit : entry.seq + 1;
 
     entry.seq = Math.max(entry.seq, seq);
+
     return seq;
   }
 
@@ -559,7 +560,7 @@ export class QQBotAPI {
     const sha256 = createHash('sha256');
     const md5 = createHash('md5');
     const sha1 = createHash('sha1');
-    const md5_10m = createHash('md5');
+    const md510m = createHash('md5');
     let firstBytes = 0;
     const firstLimit = 10_002_432;
 
@@ -572,7 +573,7 @@ export class QQBotAPI {
       if (firstBytes < firstLimit) {
         const length = Math.min(data.length, firstLimit - firstBytes);
 
-        md5_10m.update(data.subarray(0, length));
+        md510m.update(data.subarray(0, length));
         firstBytes += length;
       }
     }
@@ -581,7 +582,7 @@ export class QQBotAPI {
       sha256: sha256.digest('hex'),
       md5: md5.digest('hex'),
       sha1: sha1.digest('hex'),
-      md5_10m: md5_10m.digest('hex')
+      md5_10m: md510m.digest('hex')
     };
   }
 
@@ -642,12 +643,12 @@ export class QQBotAPI {
       const length = Number(part.block_size);
 
       if (
-        !Number.isSafeInteger(part.index) ||
-        part.index < 0 ||
-        indexes.has(part.index) ||
-        !Number.isSafeInteger(length) ||
-        length <= 0 ||
-        length !== Math.min(blockSize, total - part.index * blockSize)
+        !Number.isSafeInteger(part.index)
+        || part.index < 0
+        || indexes.has(part.index)
+        || !Number.isSafeInteger(length)
+        || length <= 0
+        || length !== Math.min(blockSize, total - part.index * blockSize)
       ) {
         throw new Error(`QQ returned invalid upload part index/size: ${part.index}`);
       }
@@ -665,8 +666,7 @@ export class QQBotAPI {
       const body = hasBuffer ? params.data.subarray(offset, offset + length) : undefined;
       const partMd5 = body ? createHash('md5').update(body).digest('hex') : await this.#getFilePartHash(params.filePath, offset, length);
 
-      await this.#retryStoragePut(() =>
-        axios.put(part.presigned_url, body || createReadStream(params.filePath, { start: offset, end: offset + length - 1 }), {
+      await this.#retryStoragePut(() => axios.put(part.presigned_url, body || createReadStream(params.filePath, { start: offset, end: offset + length - 1 }), {
           timeout: 300_000,
           maxBodyLength: Infinity,
           maxContentLength: Infinity,
@@ -730,35 +730,35 @@ export class QQBotAPI {
   /**
    *
    * @param openid
-   * @param message_id
+   * @param messageId
    * @returns
    */
-  userMessageDelete(openid: string, message_id: string) {
+  userMessageDelete(openid: string, messageId: string) {
     return this.groupService({
-      url: `/v2/users/${openid}/messages/${message_id}`,
+      url: `/v2/users/${openid}/messages/${messageId}`,
       method: 'delete'
     });
   }
 
   /**
    * 群聊-撤回消息
-   * @param group_openid 群 OpenID
-   * @param message_id 消息 ID
+   * @param groupOpenid 群 OpenID
+   * @param messageId 消息 ID
    */
-  groupMessageDelete(group_openid: string, message_id: string) {
+  groupMessageDelete(groupOpenid: string, messageId: string) {
     return this.groupService({
-      url: `/v2/groups/${group_openid}/messages/${message_id}`,
+      url: `/v2/groups/${groupOpenid}/messages/${messageId}`,
       method: 'delete'
     });
   }
 
   /**
    * @deprecated 方法名拼写错误，请使用 groupMessageDelete 代替
-   * @param group_openid 群 OpenID
-   * @param message_id 消息 ID
+   * @param groupOpenid 群 OpenID
+   * @param messageId 消息 ID
    */
-  grouMessageDelte(group_openid: string, message_id: string) {
-    return this.groupMessageDelete(group_openid, message_id);
+  grouMessageDelte(groupOpenid: string, messageId: string) {
+    return this.groupMessageDelete(groupOpenid, messageId);
   }
 
   /** 生成添加机器人好友的分享链接。 */
@@ -782,48 +782,48 @@ export class QQBotAPI {
     return this.groupService({ url: '/v2/panels', method: 'post', data });
   }
 
-  panelsGet(panel_id: string): Promise<QQBotPanelRecord> {
-    return this.groupService({ url: `/v2/panels/${panel_id}`, method: 'get' });
+  panelsGet(panelId: string): Promise<QQBotPanelRecord> {
+    return this.groupService({ url: `/v2/panels/${panelId}`, method: 'get' });
   }
 
-  panelsPut(panel_id: string, data: { panel: QQBotPanel }): Promise<{ version: number }> {
-    return this.groupService({ url: `/v2/panels/${panel_id}`, method: 'put', data });
+  panelsPut(panelId: string, data: { panel: QQBotPanel }): Promise<{ version: number }> {
+    return this.groupService({ url: `/v2/panels/${panelId}`, method: 'put', data });
   }
 
-  panelsDelete(panel_id: string) {
-    return this.groupService({ url: `/v2/panels/${panel_id}`, method: 'delete' });
+  panelsDelete(panelId: string) {
+    return this.groupService({ url: `/v2/panels/${panelId}`, method: 'delete' });
   }
 
-  panelsTargetPut(panel_id: string, data: { op: 'add' | 'del'; user_openids?: string[]; group_openids?: string[] }) {
-    return this.groupService({ url: `/v2/panels/${panel_id}/target`, method: 'put', data });
+  panelsTargetPut(panelId: string, data: { op: 'add' | 'del'; user_openids?: string[]; group_openids?: string[] }) {
+    return this.groupService({ url: `/v2/panels/${panelId}/target`, method: 'put', data });
   }
 
-  groupsMembers(group_openid: string, params?: { cursor?: string }): Promise<{ members: QQBotGroupMember[]; next_cursor: string }> {
-    return this.groupService({ url: `/v2/groups/${group_openid}/members`, method: 'get', params });
+  groupsMembers(groupOpenid: string, params?: { cursor?: string }): Promise<{ members: QQBotGroupMember[]; next_cursor: string }> {
+    return this.groupService({ url: `/v2/groups/${groupOpenid}/members`, method: 'get', params });
   }
 
   groupsBatchRemoveMembers(
-    group_openid: string,
+    groupOpenid: string,
     data: { member_openids: string[]; add_to_member_blacklist?: boolean }
   ): Promise<{ remove_members_result: string; add_to_member_blacklist_fail_openids: string[] }> {
-    return this.groupService({ url: `/v2/groups/${group_openid}/batch_remove_members`, method: 'post', data });
+    return this.groupService({ url: `/v2/groups/${groupOpenid}/batch_remove_members`, method: 'post', data });
   }
 
-  groupsMemberBlacklist(group_openid: string, params?: QQBotPage): Promise<{ users: QQBotBlacklistUser[]; next_cursor: string }> {
-    return this.groupService({ url: `/v2/groups/${group_openid}/member_blacklist`, method: 'get', params });
+  groupsMemberBlacklist(groupOpenid: string, params?: QQBotPage): Promise<{ users: QQBotBlacklistUser[]; next_cursor: string }> {
+    return this.groupService({ url: `/v2/groups/${groupOpenid}/member_blacklist`, method: 'get', params });
   }
 
-  groupsMemberBlacklistPost(group_openid: string, data: { op: 'add' | 'del'; member_openids: string[] }): Promise<{ fail_openids: string[] }> {
-    return this.groupService({ url: `/v2/groups/${group_openid}/member_blacklist`, method: 'post', data });
+  groupsMemberBlacklistPost(groupOpenid: string, data: { op: 'add' | 'del'; member_openids: string[] }): Promise<{ fail_openids: string[] }> {
+    return this.groupService({ url: `/v2/groups/${groupOpenid}/member_blacklist`, method: 'post', data });
   }
 
   // ─── 群管理 ───
 
   /**
    * 获取群基本信息
-   * @param group_openid 群 OpenID
+   * @param groupOpenid 群 OpenID
    */
-  groupsInfo(group_openid: string): Promise<{
+  groupsInfo(groupOpenid: string): Promise<{
     group_openid: string;
     group_name: string;
     owner_openid?: string;
@@ -836,16 +836,16 @@ export class QQBotAPI {
     union_group_openid?: string;
   }> {
     return this.groupService({
-      url: `/v2/groups/${group_openid}/info`,
+      url: `/v2/groups/${groupOpenid}/info`,
       method: 'get'
     });
   }
 
   /**
    * 获取机器人群内状态
-   * @param group_openid 群 OpenID
+   * @param groupOpenid 群 OpenID
    */
-  groupsBotState(group_openid: string): Promise<{
+  groupsBotState(groupOpenid: string): Promise<{
     member_openid: string;
     joined_at: string;
     member_role: string;
@@ -855,7 +855,7 @@ export class QQBotAPI {
     [key: string]: any;
   }> {
     return this.groupService({
-      url: `/v2/groups/${group_openid}/bot_state`,
+      url: `/v2/groups/${groupOpenid}/bot_state`,
       method: 'get'
     });
   }
@@ -875,24 +875,24 @@ export class QQBotAPI {
 
   /**
    * 获取群成员详情
-   * @param group_openid 群 OpenID
-   * @param member_openid 群成员的 openid
+   * @param groupOpenid 群 OpenID
+   * @param memberOpenid 群成员的 openid
    */
-  groupsMembersMessage(group_openid: string, member_openid: string) {
+  groupsMembersMessage(groupOpenid: string, memberOpenid: string) {
     return this.groupService({
-      url: `/v2/groups/${group_openid}/members/${member_openid}`,
+      url: `/v2/groups/${groupOpenid}/members/${memberOpenid}`,
       method: 'get'
     });
   }
 
   /**
    * 拉取入群申请列表
-   * @param group_openid 群 OpenID
+   * @param groupOpenid 群 OpenID
    * @param params 分页参数
    */
-  groupsJoinRequestList(group_openid: string, params?: { cursor?: string; limit?: number }) {
+  groupsJoinRequestList(groupOpenid: string, params?: { cursor?: string; limit?: number }) {
     return this.groupService({
-      url: `/v2/groups/${group_openid}/join_request_list`,
+      url: `/v2/groups/${groupOpenid}/join_request_list`,
       method: 'get',
       params
     });
@@ -900,17 +900,17 @@ export class QQBotAPI {
 
   /**
    * 审批入群申请
-   * @param group_openid 群 OpenID
-   * @param member_openid 成员 OpenID
+   * @param groupOpenid 群 OpenID
+   * @param memberOpenid 成员 OpenID
    * @param data 审批参数
    */
   groupsApprovalJoinRequest(
-    group_openid: string,
-    member_openid: string,
+    groupOpenid: string,
+    memberOpenid: string,
     data: { op: 'approve' | 'decline'; join_request_id?: string; reject_reason?: string; add_to_member_blacklist?: boolean }
   ) {
     return this.groupService({
-      url: `/v2/groups/${group_openid}/approval_join_request/${member_openid}`,
+      url: `/v2/groups/${groupOpenid}/approval_join_request/${memberOpenid}`,
       method: 'post',
       data
     });
@@ -918,23 +918,23 @@ export class QQBotAPI {
 
   /**
    * 查询群禁言状态
-   * @param group_openid 群 OpenID
+   * @param groupOpenid 群 OpenID
    */
-  groupsRestrictChatSetting(group_openid: string) {
+  groupsRestrictChatSetting(groupOpenid: string) {
     return this.groupService({
-      url: `/v2/groups/${group_openid}/restrict_chat_setting`,
+      url: `/v2/groups/${groupOpenid}/restrict_chat_setting`,
       method: 'get'
     });
   }
 
   /**
    * 设置群成员禁言
-   * @param group_openid 群 OpenID
+   * @param groupOpenid 群 OpenID
    * @param data 禁言设置
    */
-  groupsRestrictChatSettingPost(group_openid: string, data: { members?: SetMemberMuteState[] }) {
+  groupsRestrictChatSettingPost(groupOpenid: string, data: { members?: SetMemberMuteState[] }) {
     return this.groupService({
-      url: `/v2/groups/${group_openid}/restrict_chat_setting`,
+      url: `/v2/groups/${groupOpenid}/restrict_chat_setting`,
       method: 'post',
       data
     });
@@ -966,12 +966,12 @@ export class QQBotAPI {
 
   /**
    * 修改入群自动审批策略
-   * @param strategy_id 策略 ID
+   * @param strategyId 策略 ID
    * @param data 修改参数
    */
-  groupsJoinApprovalStrategyPatch(strategy_id: string, data: { is_enable?: 'on' | 'off'; expire_at?: string; group_action?: GroupAction; remark?: string }) {
+  groupsJoinApprovalStrategyPatch(strategyId: string, data: { is_enable?: 'on' | 'off'; expire_at?: string; group_action?: GroupAction; remark?: string }) {
     return this.groupService({
-      url: `/v2/groups/join_approval_strategy/${strategy_id}`,
+      url: `/v2/groups/join_approval_strategy/${strategyId}`,
       method: 'patch',
       data
     });
@@ -979,34 +979,34 @@ export class QQBotAPI {
 
   /**
    * 删除入群自动审批策略
-   * @param strategy_id 策略 ID
+   * @param strategyId 策略 ID
    */
-  groupsJoinApprovalStrategyDelete(strategy_id: string) {
+  groupsJoinApprovalStrategyDelete(strategyId: string) {
     return this.groupService({
-      url: `/v2/groups/join_approval_strategy/${strategy_id}`,
+      url: `/v2/groups/join_approval_strategy/${strategyId}`,
       method: 'delete'
     });
   }
 
   /**
    * 执行入群自动审批策略
-   * @param strategy_id 策略 ID
+   * @param strategyId 策略 ID
    */
-  groupsJoinApprovalStrategyExecute(strategy_id: string) {
+  groupsJoinApprovalStrategyExecute(strategyId: string) {
     return this.groupService({
-      url: `/v2/groups/join_approval_strategy/${strategy_id}/execute`,
+      url: `/v2/groups/join_approval_strategy/${strategyId}/execute`,
       method: 'post'
     });
   }
 
   /**
    * 修改入群自动审批策略白名单
-   * @param strategy_id 策略 ID
+   * @param strategyId 策略 ID
    * @param data 白名单参数
    */
-  groupsJoinApprovalStrategyWhitelistUsers(strategy_id: string, data: { op: 'add' | 'del'; whitelist_users: string[] }) {
+  groupsJoinApprovalStrategyWhitelistUsers(strategyId: string, data: { op: 'add' | 'del'; whitelist_users: string[] }) {
     return this.groupService({
-      url: `/v2/groups/join_approval_strategy/${strategy_id}/whitelist_users`,
+      url: `/v2/groups/join_approval_strategy/${strategyId}/whitelist_users`,
       method: 'post',
       data
     });
@@ -1100,13 +1100,13 @@ export class QQBotAPI {
 
   /**
    *
-   * @param channel_id
+   * @param channelId
    * @param message
    * @param image
    * @returns
    */
   async channelsMessages(
-    channel_id: string,
+    channelId: string,
     message: {
       content?: string;
       embed?: any;
@@ -1139,7 +1139,7 @@ export class QQBotAPI {
 
     return this.guildServer({
       method: 'post',
-      url: `/channels/${channel_id}/messages`,
+      url: `/channels/${channelId}/messages`,
       headers: {
         'Content-Type': `multipart/form-data; boundary=${dary}`
       },
@@ -1154,7 +1154,7 @@ export class QQBotAPI {
    * @returns
    */
   async dmsMessages(
-    guild_id: string,
+    guildId: string,
     message: {
       content?: string;
       embed?: any;
@@ -1187,7 +1187,7 @@ export class QQBotAPI {
 
     return this.guildServer({
       method: 'post',
-      url: `/dms/${guild_id}/messages`,
+      url: `/dms/${guildId}/messages`,
       headers: {
         'Content-Type': `multipart/form-data; boundary=${dary}`
       },
@@ -1234,13 +1234,13 @@ export class QQBotAPI {
 
   /**
    * 获取频道详细
-   * @param guild_id
+   * @param guildId
    * @returns
    */
-  guilds(guild_id: string) {
+  guilds(guildId: string) {
     return this.guildServer({
       method: 'get',
-      url: `/guilds/${guild_id}`
+      url: `/guilds/${guildId}`
     });
   }
 
@@ -1252,35 +1252,35 @@ export class QQBotAPI {
 
   /**
    * 获取子频道列表
-   * @param guild_id
+   * @param guildId
    * @returns
    */
-  guildsChannels(guild_id: string) {
+  guildsChannels(guildId: string) {
     return this.guildServer({
       method: 'get',
-      url: `/guilds/${guild_id}/channels`
+      url: `/guilds/${guildId}/channels`
     });
   }
 
   /**
    * 获取子频道详情
-   * @param channel_id
+   * @param channelId
    * @returns
    */
-  channels(channel_id: string) {
+  channels(channelId: string) {
     return this.guildServer({
       method: 'get',
-      url: `/channels/${channel_id}`
+      url: `/channels/${channelId}`
     });
   }
 
   /**
    * 创建子频道
-   * @param guild_id
+   * @param guildId
    * @returns
    */
   guildsChannelsCreate(
-    guild_id: string,
+    guildId: string,
     data: {
       name: string;
       type?: number;
@@ -1295,18 +1295,18 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'post',
-      url: `/guilds/${guild_id}/channels`,
+      url: `/guilds/${guildId}/channels`,
       data
     });
   }
 
   /**
    * 创建子频道
-   * @param channel_id
+   * @param channelId
    * @returns
    */
   guildsChannelsUpdate(
-    channel_id: string,
+    channelId: string,
     data: {
       name?: string;
       position?: number;
@@ -1317,19 +1317,19 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'PATCH',
-      url: `/channels/${channel_id}`,
+      url: `/channels/${channelId}`,
       data
     });
   }
 
   /**
    * 删除子频道
-   * @param channel_id
+   * @param channelId
    * @param data
    * @returns
    */
   guildsChannelsdelete(
-    channel_id: string,
+    channelId: string,
     data?: {
       name?: string;
       position?: number;
@@ -1340,20 +1340,20 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'DELETE',
-      url: `/channels/${channel_id}`,
+      url: `/channels/${channelId}`,
       data
     });
   }
 
   /**
    * 获取在线成员数
-   * @param channel_id
+   * @param channelId
    * @returns
    */
-  channelsChannelOnlineNums(channel_id: string) {
+  channelsChannelOnlineNums(channelId: string) {
     return this.guildServer({
       method: 'GET',
-      url: `/channels/${channel_id}/online_nums`
+      url: `/channels/${channelId}/online_nums`
     });
   }
 
@@ -1365,11 +1365,11 @@ export class QQBotAPI {
 
   /**
    * 获取频道成员列表
-   * @param guild_id
+   * @param guildId
    * @returns
    */
   guildsMembers(
-    guild_id: string,
+    guildId: string,
     params: {
       after: string;
       limit: number;
@@ -1377,21 +1377,21 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'GET',
-      url: `/guilds/${guild_id}/members`,
+      url: `/guilds/${guildId}/members`,
       params
     });
   }
 
   /**
    * 获取频道身份组成员列表
-   * @param guild_id
-   * @param role_id
+   * @param guildId
+   * @param roleId
    * @param params
    * @returns
    */
   guildsRolesMembers(
-    guild_id: string,
-    role_id: string,
+    guildId: string,
+    roleId: string,
     params: {
       start_index: string;
       limit: number;
@@ -1399,61 +1399,61 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'GET',
-      url: `/guilds/${guild_id}/roles/${role_id}/members`,
+      url: `/guilds/${guildId}/roles/${roleId}/members`,
       params
     });
   }
 
   /**
    * 获取成员详情
-   * @param guild_id
-   * @param user_id
+   * @param guildId
+   * @param userId
    * @returns
    */
-  guildsMembersMessage(guild_id: string, user_id: string) {
+  guildsMembersMessage(guildId: string, userId: string) {
     return this.guildServer({
       method: 'GET',
-      url: `/guilds/${guild_id}/members/${user_id}`
+      url: `/guilds/${guildId}/members/${userId}`
     });
   }
 
   /**
    * 删除频道成员
-   * @param guild_id
-   * @param user_id
+   * @param guildId
+   * @param userId
    * @returns
    */
-  guildsMembersDelete(guild_id: string, user_id: string) {
+  guildsMembersDelete(guildId: string, userId: string) {
     return this.guildServer({
       method: 'DELETE',
-      url: `/guilds/${guild_id}/members/${user_id}`
+      url: `/guilds/${guildId}/members/${userId}`
     });
   }
 
   /**
    * 获取指定消息
-   * @param channel_id
-   * @param message_id
+   * @param channelId
+   * @param messageId
    * @returns
    */
-  channelsMessagesById(channel_id: string, message_id: string) {
+  channelsMessagesById(channelId: string, messageId: string) {
     return this.guildServer({
       method: 'GET',
-      url: `/channels/${channel_id}/messages/${message_id}`
+      url: `/channels/${channelId}/messages/${messageId}`
     });
   }
 
   /**
    * 撤回消息
-   * @param channel_id
-   * @param message_id
+   * @param channelId
+   * @param messageId
    * @param hidetip
    * @returns
    */
-  channelsMessagesDelete(channel_id: string, message_id: string, hidetip = true) {
+  channelsMessagesDelete(channelId: string, messageId: string, hidetip = true) {
     return this.guildServer({
       method: 'DELETE',
-      url: `/channels/${channel_id}/messages/${message_id}?hidetip=${hidetip}`
+      url: `/channels/${channelId}/messages/${messageId}?hidetip=${hidetip}`
     });
   }
 
@@ -1465,19 +1465,19 @@ export class QQBotAPI {
 
   /**
    * 获取频道身份组列表
-   * @param guild_id 频道id
+   * @param guildId 频道id
    * @returns
    */
-  guildsRoles(guild_id: string) {
+  guildsRoles(guildId: string) {
     return this.guildServer({
       method: 'GET',
-      url: `/guilds/${guild_id}/roles`
+      url: `/guilds/${guildId}/roles`
     });
   }
 
   /**
    * 创建频道身份组
-   * @param guild_id 频道id
+   * @param guildId 频道id
    * @param {object} data 参数
    * @param {object?} data.name 身份组名称
    * @param {object?} data.color ARGB 的 HEX 十六进制颜色值转换后的十进制数值
@@ -1485,7 +1485,7 @@ export class QQBotAPI {
    * @returns
    */
   guildsRolesPost(
-    guild_id: string,
+    guildId: string,
     data: {
       name?: string;
       color?: number;
@@ -1494,14 +1494,14 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'POST',
-      url: `/guilds/${guild_id}/roles`,
+      url: `/guilds/${guildId}/roles`,
       data
     });
   }
 
   /**
    * 修改频道身份组
-   * @param guild_id 频道id
+   * @param guildId 频道id
    * @param {object} data 参数
    * @param {object?} data.name 身份组名称
    * @param {object?} data.color ARGB 的 HEX 十六进制颜色值转换后的十进制数值
@@ -1509,8 +1509,8 @@ export class QQBotAPI {
    * @returns
    */
   guildsRolesPatch(
-    guild_id: string,
-    role_id: string,
+    guildId: string,
+    roleId: string,
     data: {
       name?: string;
       color?: number;
@@ -1519,39 +1519,39 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/roles/${role_id}`,
+      url: `/guilds/${guildId}/roles/${roleId}`,
       data
     });
   }
 
   /**
    * 删除频道身份组
-   * @param guild_id 频道id
-   * @param role_id 身份组id
+   * @param guildId 频道id
+   * @param roleId 身份组id
    */
-  guildsRolesDelete(guild_id: string, role_id: string) {
+  guildsRolesDelete(guildId: string, roleId: string) {
     return this.guildServer({
       method: 'DELETE',
-      url: `/guilds/${guild_id}/roles/${role_id}`
+      url: `/guilds/${guildId}/roles/${roleId}`
     });
   }
 
   /**
    * 将成员添加到频道身份组
-   * @param guild_id 频道id
-   * @param channel_id 子频道id
-   * @param user_id 用户id
-   * @param role_id 身份组id
+   * @param guildId 频道id
+   * @param channelId 子频道id
+   * @param userId 用户id
+   * @param roleId 身份组id
    * @returns
    */
 
-  guildsRolesMembersPut(guild_id: string, channel_id: string, user_id: string, role_id: string) {
+  guildsRolesMembersPut(guildId: string, channelId: string, userId: string, roleId: string) {
     return this.guildServer({
       method: 'PUT',
-      url: `/guilds/${guild_id}/members/${user_id}/roles/${role_id}`,
+      url: `/guilds/${guildId}/members/${userId}/roles/${roleId}`,
       data: {
         channel: {
-          id: channel_id
+          id: channelId
         }
       }
     });
@@ -1559,20 +1559,20 @@ export class QQBotAPI {
 
   /**
    * 将成员从频道身份组移除
-   * @param guild_id 频道id
-   * @param channel_id 子频道id
-   * @param user_id 用户id
-   * @param role_id 身份组id
+   * @param guildId 频道id
+   * @param channelId 子频道id
+   * @param userId 用户id
+   * @param roleId 身份组id
    * @returns
    */
 
-  guildsRolesMembersDelete(guild_id: string, channel_id: string, user_id: string, role_id: string) {
+  guildsRolesMembersDelete(guildId: string, channelId: string, userId: string, roleId: string) {
     return this.guildServer({
       method: 'DELETE',
-      url: `/guilds/${guild_id}/members/${user_id}/roles/${role_id}`,
+      url: `/guilds/${guildId}/members/${userId}/roles/${roleId}`,
       data: {
         channel: {
-          id: channel_id
+          id: channelId
         }
       }
     });
@@ -1585,26 +1585,26 @@ export class QQBotAPI {
    */
   /**
    * 获取子频道用户权限
-   * @param channel_id 子频道id
-   * @param user_id 用户id
+   * @param channelId 子频道id
+   * @param userId 用户id
    */
-  channelsPermissions(channel_id: string, user_id: string) {
+  channelsPermissions(channelId: string, userId: string) {
     return this.guildServer({
       method: 'GET',
-      url: `/channels/${channel_id}/members/${user_id}/permissions`
+      url: `/channels/${channelId}/members/${userId}/permissions`
     });
   }
 
   /**
    * 修改子频道用户权限
-   * @param channel_id 子频道id
-   * @param user_id 用户id
+   * @param channelId 子频道id
+   * @param userId 用户id
    * @param 参数包括add和remove两个字段分别表示授予的权限以及删除的权限。要授予用户权限即把add对应位置 1，删除用户权限即把remove对应位置 1。当两个字段同一位都为 1，表现为删除权限。
    */
-  channelsPermissionsPut(channel_id: string, user_id: string, add: string, remove: string) {
+  channelsPermissionsPut(channelId: string, userId: string, add: string, remove: string) {
     return this.guildServer({
       method: 'PUT',
-      url: `/channels/${channel_id}/members/${user_id}/permissions`,
+      url: `/channels/${channelId}/members/${userId}/permissions`,
       data: {
         add,
         remove
@@ -1613,18 +1613,18 @@ export class QQBotAPI {
   }
 
   /** 获取子频道身份组权限。 */
-  channelsRolePermissions(channel_id: string, role_id: string) {
+  channelsRolePermissions(channelId: string, roleId: string) {
     return this.guildServer({
       method: 'GET',
-      url: `/channels/${channel_id}/roles/${role_id}/permissions`
+      url: `/channels/${channelId}/roles/${roleId}/permissions`
     });
   }
 
   /** 修改子频道身份组权限。 */
-  channelsRolePermissionsPut(channel_id: string, role_id: string, add: string, remove: string) {
+  channelsRolePermissionsPut(channelId: string, roleId: string, add: string, remove: string) {
     return this.guildServer({
       method: 'PUT',
-      url: `/channels/${channel_id}/roles/${role_id}/permissions`,
+      url: `/channels/${channelId}/roles/${roleId}/permissions`,
       data: { add, remove }
     });
   }
@@ -1643,13 +1643,13 @@ export class QQBotAPI {
 
   /**
    * 查询频道消息频率限制
-   * @param guild_id 频道id
+   * @param guildId 频道id
    * @returns
    */
-  guildsMessageSetting(guild_id: string) {
+  guildsMessageSetting(guildId: string) {
     return this.guildServer({
       method: 'GET',
-      url: `/guilds/${guild_id}/message/setting`
+      url: `/guilds/${guildId}/message/setting`
     });
   }
   /**
@@ -1660,47 +1660,47 @@ export class QQBotAPI {
 
   /**
    * 创建私信会话
-   * @param recipient_id 接收者 id
-   * @param source_guild_id 源频道 id
+   * @param recipientId 接收者 id
+   * @param sourceGuildId 源频道 id
    * @returns
    */
-  usersMeDms(recipient_id: string, source_guild_id: string) {
+  usersMeDms(recipientId: string, sourceGuildId: string) {
     return this.guildServer({
       method: 'POST',
       url: '/users/@me/dms',
-      data: { recipient_id, source_guild_id }
+      data: { recipient_id: recipientId, source_guild_id: sourceGuildId }
     });
   }
 
   /** 申请频道接口权限，并向指定子频道发送授权链接。 */
-  guildsApiPermissionDemand(guild_id: string, data: { channel_id: string; api_identify: { path: string; method: string }; desc?: string }) {
+  guildsApiPermissionDemand(guildId: string, data: { channel_id: string; api_identify: { path: string; method: string }; desc?: string }) {
     return this.guildServer({
       method: 'POST',
-      url: `/guilds/${guild_id}/api_permission/demand`,
+      url: `/guilds/${guildId}/api_permission/demand`,
       data
     });
   }
 
   /** @deprecated 2022-03-15 后不保证兼容；请优先使用 channelsPinsPut。 */
-  channelsAnnounces(channel_id: string, message_id: string) {
-    return this.guildServer({ method: 'POST', url: `/channels/${channel_id}/announces`, data: { message_id } });
+  channelsAnnounces(channelId: string, messageId: string) {
+    return this.guildServer({ method: 'POST', url: `/channels/${channelId}/announces`, data: { message_id: messageId } });
   }
 
   /** @deprecated 2022-03-15 后不保证兼容；请优先使用 channelsPinsDelete。 */
-  channelsAnnouncesDelete(channel_id: string, message_id: string) {
-    return this.guildServer({ method: 'DELETE', url: `/channels/${channel_id}/announces/${message_id}` });
+  channelsAnnouncesDelete(channelId: string, messageId: string) {
+    return this.guildServer({ method: 'DELETE', url: `/channels/${channelId}/announces/${messageId}` });
   }
 
   /**
    * 撤回私信
-   * @param guild_id
+   * @param guildId
    * @param data
    * @returns
    */
-  dmsMessageDelete(guild_id: string, message_id: string, hidetip = true) {
+  dmsMessageDelete(guildId: string, messageId: string, hidetip = true) {
     return this.guildServer({
       method: 'DELETE',
-      url: `/dms/${guild_id}/messages/${message_id}?hidetip=${hidetip}`
+      url: `/dms/${guildId}/messages/${messageId}?hidetip=${hidetip}`
     });
   }
 
@@ -1712,42 +1712,42 @@ export class QQBotAPI {
 
   /**
    * 全体禁言（非管理员）
-   * @param guild_id 频道id
+   * @param guildId 频道id
    * @param data { mute_end_timestamp:禁言结束时间戳, mute_seconds:禁言时长 } 两个参数必须传一个 优先级 mute_end_timestamp > mute_seconds
    * 将mute_end_timestamp或mute_seconds传值为字符串'0'，则表示解除全体禁言
    */
-  guildsMuteAll(guild_id: string, data: { mute_end_timestamp?: string; mute_seconds?: string }) {
+  guildsMuteAll(guildId: string, data: { mute_end_timestamp?: string; mute_seconds?: string }) {
     return this.guildServer({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/mute`,
+      url: `/guilds/${guildId}/mute`,
       data
     });
   }
 
   /**
    * 频道指定成员禁言
-   * @param guild_id 频道id
-   * @param user_id 用户id
+   * @param guildId 频道id
+   * @param userId 用户id
    * @param data { mute_end_timestamp:禁言结束时间戳, mute_seconds:禁言时长 } 两个参数必须传一个 优先级 mute_end_timestamp > mute_seconds
    * 将mute_end_timestamp或mute_seconds传值为字符串'0'，则表示解除禁言
    * @returns
    */
-  guildsMemberMute(guild_id: string, user_id: string, data: { mute_end_timestamp?: string; mute_seconds?: string }) {
+  guildsMemberMute(guildId: string, userId: string, data: { mute_end_timestamp?: string; mute_seconds?: string }) {
     return this.guildServer({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/members/${user_id}/mute`,
+      url: `/guilds/${guildId}/members/${userId}/mute`,
       data
     });
   }
 
   /**
    * 频道批量禁言
-   * @param guild_id 频道id
+   * @param guildId 频道id
    * @param data { mute_end_timestamp:禁言结束时间戳, mute_seconds:禁言时长, user_ids:用户id数组 } 两个参数必须传一个 优先级 mute_end_timestamp > mute_seconds
    * 将mute_end_timestamp或mute_seconds传值为字符串'0'，则表示解除禁言
    */
   guildsMute(
-    guild_id: string,
+    guildId: string,
     data: {
       mute_end_timestamp?: string;
       mute_seconds?: string;
@@ -1756,7 +1756,7 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'PATCH',
-      url: `/guilds/${guild_id}/mute`,
+      url: `/guilds/${guildId}/mute`,
       data
     });
   }
@@ -1810,42 +1810,42 @@ export class QQBotAPI {
 
   /**
    * 添加精华消息
-   * @param channel_id 频道id
-   * @param message_id 消息id
+   * @param channelId 频道id
+   * @param messageId 消息id
    * @returns  返回 PinsMessage对象 {  "guild_id": "xxxxxx",  "channel_id": "xxxxxx",  "message_ids": ["xxxxx"]}
    * @returns message_ids 为当前请求后子频道内所有精华消息 message_id 数组
    */
-  channelsPinsPut(channel_id: string, message_id: string) {
+  channelsPinsPut(channelId: string, messageId: string) {
     return this.guildServer({
       method: 'PUT',
-      url: `/channels/${channel_id}/pins/${message_id}`
+      url: `/channels/${channelId}/pins/${messageId}`
     });
   }
   /**
    * 删除精华消息
-   * @param channel_id 子频道id
-   * @param message_id 消息id
+   * @param channelId 子频道id
+   * @param messageId 消息id
    * 删除子频道内全部精华消息，请将 message_id 设置为 all
    * @returns
    */
 
-  channelsPinsDelete(channel_id: string, message_id: string) {
+  channelsPinsDelete(channelId: string, messageId: string) {
     return this.guildServer({
       method: 'DELETE',
-      url: `/channels/${channel_id}/pins/${message_id}`
+      url: `/channels/${channelId}/pins/${messageId}`
     });
   }
 
   /**
    * 获取精华消息
-   * @param channel_id 子频道id
+   * @param channelId 子频道id
    * @returns 返回 PinsMessage对象 {  "guild_id": "xxxxxx",  "channel_id": "xxxxxx",  "message_ids": ["xxxxx"]}
    * @returns message_ids 为当前请求后子频道内所有精华消息 message_id 数组
    */
-  channelsPins(channel_id: string) {
+  channelsPins(channelId: string) {
     return this.guildServer({
       method: 'GET',
-      url: `/channels/${channel_id}/pins`
+      url: `/channels/${channelId}/pins`
     });
   }
 
@@ -1969,40 +1969,40 @@ export class QQBotAPI {
 
   /**
    * 机器人发表表情表态
-   * @param channel_id 子频道id
-   * @param message_id 消息id
+   * @param channelId 子频道id
+   * @param messageId 消息id
    * @param type 表情类型 1：系统表情 2：emoji表情
    * @param id 表情id 参考https://bot.q.qq.com/wiki/develop/api-v2/openapi/emoji/model.html#Emoji%20%E5%88%97%E8%A1%A8
    * @returns
    */
 
-  channelsMessagesReactionsPut(channel_id: string, message_id: string, type: 1 | 2, id: string) {
+  channelsMessagesReactionsPut(channelId: string, messageId: string, type: 1 | 2, id: string) {
     return this.guildServer({
       method: 'PUT',
-      url: `/channels/${channel_id}/messages/${message_id}/reactions/${type}/${id}`
+      url: `/channels/${channelId}/messages/${messageId}/reactions/${type}/${id}`
     });
   }
 
   /**
    * 删除机器人发表的表情表态
-   * @param channel_id 子频道id
-   * @param message_id 消息id
+   * @param channelId 子频道id
+   * @param messageId 消息id
    * @param type 表情类型 1：系统表情 2：emoji表情
    * @param id 表情id 参考https://bot.q.qq.com/wiki/develop/api-v2/openapi/emoji/model.html#Emoji%20%E5%88%97%E8%A1%A8
    * @returns
    */
 
-  channelsMessagesReactionsDelete(channel_id: string, message_id: string, type: 1 | 2, id: string) {
+  channelsMessagesReactionsDelete(channelId: string, messageId: string, type: 1 | 2, id: string) {
     return this.guildServer({
       method: 'DELETE',
-      url: `/channels/${channel_id}/messages/${message_id}/reactions/${type}/${id}`
+      url: `/channels/${channelId}/messages/${messageId}/reactions/${type}/${id}`
     });
   }
 
   /**
    * 获取消息表情表态的用户列表
-   * @param channel_id 子频道id
-   * @param message_id 消息id
+   * @param channelId 子频道id
+   * @param messageId 消息id
    * @param type 表情类型 1：系统表情 2：emoji表情
    * @param id 表情id 参考https://bot.q.qq.com/wiki/develop/api-v2/openapi/emoji/model.html#Emoji%20%E5%88%97%E8%A1%A8
    * @param {object} data
@@ -2011,8 +2011,8 @@ export class QQBotAPI {
    * @returns data:{ users:User[], cookie:string,is_end:true|false }
    */
   channelsMessagesReactionsUsers(
-    channel_id: string,
-    message_id: string,
+    channelId: string,
+    messageId: string,
     type: 1 | 2,
     id: string,
     data: {
@@ -2022,7 +2022,7 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'GET',
-      url: `/channels/${channel_id}/messages/${message_id}/reactions/${type}/${id}`,
+      url: `/channels/${channelId}/messages/${messageId}/reactions/${type}/${id}`,
       data
     });
   }
@@ -2036,14 +2036,14 @@ export class QQBotAPI {
 
   /**
    * 音频控制
-   * @param channel_id 子频道id
+   * @param channelId 子频道id
    * @param audio_url 音频url status为0时传
    * @param status  0:开始 1:暂停 2:继续 3:停止
    * @param text 状态文本（比如：简单爱-周杰伦），可选，status为0时传，其他操作不传
    * @returns
    */
   channelsAudioPost(
-    channel_id: string,
+    channelId: string,
     data: {
       audio_url?: string;
       text?: string;
@@ -2052,32 +2052,32 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'POST',
-      url: `/channels/${channel_id}/audio`,
+      url: `/channels/${channelId}/audio`,
       data
     });
   }
 
   /**
    * 机器人上麦
-   * @param channel_id 语音子频道id
+   * @param channelId 语音子频道id
    * @returns {}
    */
-  channelsMicPut(channel_id: string) {
+  channelsMicPut(channelId: string) {
     return this.guildServer({
       method: 'PUT',
-      url: `/channels/${channel_id}/mic`
+      url: `/channels/${channelId}/mic`
     });
   }
   /**
    * 机器人下麦
-   * @param channel_id 语音子频道id
+   * @param channelId 语音子频道id
    * @returns {}
    */
 
-  channelsMicDelete(channel_id: string) {
+  channelsMicDelete(channelId: string) {
     return this.guildServer({
       method: 'DELETE',
-      url: `/channels/${channel_id}/mic`
+      url: `/channels/${channelId}/mic`
     });
   }
   /**
@@ -2091,35 +2091,35 @@ export class QQBotAPI {
 
   /**
    * 获取帖子列表
-   * @param channel_id 子频道id
+   * @param channelId 子频道id
    * @returns {threads:Thread[],is_finish:0|1}
    * @returns 返回 Thread 对象数组(详见https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/forum/model.html#Thread)
    * @returns is_finish 为 1 时，表示已拉取完 为 0 时，表示未拉取完
    */
-  channelsThreads(channel_id: string) {
+  channelsThreads(channelId: string) {
     return this.guildServer({
       method: 'GET',
-      url: `/channels/${channel_id}/threads`
+      url: `/channels/${channelId}/threads`
     });
   }
 
   /**
    * 获取帖子详情
-   * @param channel_id 子频道id
-   * @param thread_id 帖子id
+   * @param channelId 子频道id
+   * @param threadId 帖子id
    * @returns 返回 帖子详情对象(详见https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/forum/model.html#ThreadInfo)
    * 其中content字段可参考 https://bot.q.qq.com/wiki/develop/api-v2/server-inter/channel/content/forum/model.html#RichText
    */
-  channelsThreadsThread(channel_id: string, thread_id: string) {
+  channelsThreadsThread(channelId: string, threadId: string) {
     return this.guildServer({
       method: 'GET',
-      url: `/channels/${channel_id}/threads/${thread_id}`
+      url: `/channels/${channelId}/threads/${threadId}`
     });
   }
 
   /**
    * 发表帖子
-   * @param channel_id 子频道id
+   * @param channelId 子频道id
    * @param title 帖子标题
    * @param content 帖子内容
    * @param format 帖子内容格式 1:纯文本 2:HTML 3:Markdown 4:JSON
@@ -2127,7 +2127,7 @@ export class QQBotAPI {
    */
 
   channelsThreadsPut(
-    channel_id: string,
+    channelId: string,
     data: {
       title: string;
       content: string;
@@ -2136,21 +2136,21 @@ export class QQBotAPI {
   ) {
     return this.guildServer({
       method: 'PUT',
-      url: `/channels/${channel_id}/threads`,
+      url: `/channels/${channelId}/threads`,
       data
     });
   }
   /**
    * 删除帖子
-   * @param channel_id 子频道id
-   * @param thread_id 帖子id
+   * @param channelId 子频道id
+   * @param threadId 帖子id
    * @returns
    */
 
-  channelsThreadsDelete(channel_id: string, thread_id: string) {
+  channelsThreadsDelete(channelId: string, threadId: string) {
     return this.guildServer({
       method: 'DELETE',
-      url: `/channels/${channel_id}/threads/${thread_id}`
+      url: `/channels/${channelId}/threads/${threadId}`
     });
   }
   /**
@@ -2161,12 +2161,12 @@ export class QQBotAPI {
 
   /**
    * 获得频道可用权限列表
-   * @param guild_id
+   * @param guildId
    * @returns
    */
-  guildApiPermission(guild_id: string) {
+  guildApiPermission(guildId: string) {
     return this.guildServer({
-      url: `/guilds/${guild_id}/api_permission`
+      url: `/guilds/${guildId}/api_permission`
     });
   }
 
@@ -2204,8 +2204,7 @@ export class QQBotAPI {
     const entry = { code, task: undefined as Promise<unknown>, settled: false, expiresAt: now + 5 * 60 * 1000 };
 
     entry.task = Promise.resolve()
-      .then(() =>
-        this.groupService({
+      .then(() => this.groupService({
           method: 'PUT',
           url: `/interactions/${interactionId}`,
           data: { code }

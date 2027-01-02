@@ -68,13 +68,15 @@ const matrix: Record<string, Rules> = {
 // Avoid a capability RPC on simple legacy messages. Only check single items
 // if this built-in driver has a conversion or validation for them.
 export function needsMatrix(items: DataEnums[], platform?: string) {
-  if (!platform || !Object.hasOwn(matrix, platform)) return false;
+  if (!platform || !Object.hasOwn(matrix, platform)) { return false; }
   const rules = matrix[platform];
-  if (rules.maxParts !== undefined && items.length > rules.maxParts) return true;
+
+  if (rules.maxParts !== undefined && items.length > rules.maxParts) { return true; }
+
   return items.some(item => {
-    if (item.type === 'Select' || item.type === 'Embed' || item.type === 'ButtonGroup' || item.type === 'BT.group') return true;
-    const mediaKind =
-      item.type === 'Audio'
+    if (item.type === 'Select' || item.type === 'Embed' || item.type === 'ButtonGroup' || item.type === 'BT.group') { return true; }
+    const mediaKind
+      = item.type === 'Audio'
         ? 'audio'
         : item.type === 'Video'
         ? 'video'
@@ -83,28 +85,35 @@ export function needsMatrix(items: DataEnums[], platform?: string) {
         : ['Image', 'ImageURL', 'ImageFile'].includes(item.type)
         ? 'image'
         : undefined;
-    if (!mediaKind) return false;
+
+    if (!mediaKind) { return false; }
+
     return rules.linkOnly?.includes(mediaKind) || rules.httpsOnly?.includes(mediaKind) || (rules.portable && !rules.portable.native.includes(mediaKind));
   });
 }
 
 const negative = new Map<string, number>();
 const ttl = 30 * 60_000;
+
 function scopeKey(context: ActionContext, target?: ActionTarget) {
   const bot = target?.BotId ?? context.BotId;
-  if (context.Platform && bot && target?.scope) return JSON.stringify([context.Platform, bot, target.scope]);
+
+  if (context.Platform && bot && target?.scope) { return JSON.stringify([context.Platform, bot, target.scope]); }
 }
 
 // Only called for a single definitive pre-delivery rejection. Do not retain IDs
 // of recipients, file names, button data or message text.
 export function learnKeyboardLimit(items: DataEnums[], context: ActionContext, target?: ActionTarget) {
   const scope = scopeKey(context, target);
-  if (!scope || !items.some(i => i.type === 'BT.group' || i.type === 'ButtonGroup')) return;
+
+  if (!scope || !items.some(i => i.type === 'BT.group' || i.type === 'ButtonGroup')) { return; }
   const markdown = items.some(i => i.type === 'Markdown' || i.type === 'MarkdownOriginal');
   const files = items.filter(i => ['Image', 'ImageURL', 'ImageFile', 'Audio', 'Video', 'Attachment'].includes(i.type));
-  if (files.length > 1 || (markdown && files.length)) return;
+
+  if (files.length > 1 || (markdown && files.length)) { return; }
   const type = files[0]?.type;
-  if (!markdown && !type && !items.some(i => ['Text', 'Link', 'Mention'].includes(i.type))) return;
+
+  if (!markdown && !type && !items.some(i => ['Text', 'Link', 'Mention'].includes(i.type))) { return; }
   const body: Body = markdown
     ? 'markdown'
     : !type
@@ -117,37 +126,43 @@ export function learnKeyboardLimit(items: DataEnums[], context: ActionContext, t
     ? 'attachment'
     : 'image';
   const key = scope + body;
+
   negative.delete(key);
-  if (negative.size >= 1024) negative.delete(negative.keys().next().value!);
+  if (negative.size >= 1024) { negative.delete(negative.keys().next().value); }
   negative.set(key, Date.now() + ttl);
+
   return body;
 }
 
 export function effectiveCapabilities(context: ActionContext, target?: ActionTarget, reported?: MediaCapabilities): MediaCapabilities | undefined {
   const platform = context.Platform;
   let defaults = platform && Object.hasOwn(matrix, platform) ? matrix[platform] : undefined;
+
   // Old QQ adapters without a combination contract and guild channels retain
   // their own routing. The markdownToText switch must take precedence.
-  if (platform === 'qq-bot' && (!reported?.combinations || !target || !['group', 'c2c'].includes(target.scope) || reported.combinations.buttonGroup?.asText))
-    defaults = undefined;
+  if (platform === 'qq-bot' && (!reported?.combinations || !target || !['group', 'c2c'].includes(target.scope) || reported.combinations.buttonGroup?.asText)) { defaults = undefined; }
   const scope = scopeKey(context, target);
   const rules: Rules = structuredClone({ ...defaults, ...reported?.combinations });
-  if (defaults?.buttonGroup) rules.buttonGroup = { ...defaults.buttonGroup, ...reported?.combinations?.buttonGroup };
+
+  if (defaults?.buttonGroup) { rules.buttonGroup = { ...defaults.buttonGroup, ...reported?.combinations?.buttonGroup }; }
   if (platform === 'qq-bot' && defaults) {
     // Keep conservative defaults for older adapters, but honor explicit native keyboard support.
     for (const body of ['text', ...media] as Body[]) {
       const native = (body === 'text' || body === 'image') && reported?.combinations?.[body]?.buttonGroup === true;
+
       rules[body] = { ...rules[body], ...defaults[body], ...(native && { buttonGroup: true }) };
     }
   }
-  if (scope)
+  if (scope) {
     for (const body of ['text', 'markdown', ...media] as Body[]) {
       const until = negative.get(scope + body);
-      if (until === undefined) continue;
-      if (until <= Date.now()) negative.delete(scope + body);
-      else rules[body] = { ...rules[body], buttonGroup: false };
+
+      if (until === undefined) { continue; }
+      if (until <= Date.now()) { negative.delete(scope + body); } else { rules[body] = { ...rules[body], buttonGroup: false }; }
     }
-  if (!Object.keys(rules).length) return reported;
+  }
+  if (!Object.keys(rules).length) { return reported; }
   const fallback = rules.portable ? createPortableFormat(rules.portable.native, rules.portable.markdownImageUrl).capabilities.usages : {};
+
   return { ...reported, usages: { ...fallback, ...reported?.usages }, combinations: rules };
 }

@@ -143,11 +143,14 @@ export function sendActions(send: (target: Destination, format: any[], payload: 
         action,
         (p: any) => {
           const format = messageFormat(p.params);
+
           return send(destination(p, action), portable?.convert(format) ?? format, p);
         }
       ])
   );
-  if (portable) actions['media.resource.capabilities'] = () => portable.capabilities;
+
+  if (portable) { actions['media.resource.capabilities'] = () => portable.capabilities; }
+
   return actions;
 }
 

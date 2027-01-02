@@ -172,6 +172,7 @@ export const formatDiscordContent = (format: DataEnums[], hideUnsupported?: bool
           return markdownToDiscordText(item.value, hideUnsupported);
         case 'MarkdownOriginal': {
           const text = markdownRawToDiscordText(item.value, hideUnsupported);
+
           return text ? `\n\n${text}\n\n` : '';
         }
         case 'Text':

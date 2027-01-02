@@ -2,27 +2,31 @@ import { randomUUID } from 'node:crypto';
 
 const stream = randomUUID();
 const capacity = 500;
+
 type Row = { seq: number; time: number; level: string; plugin: string; text: string; operationId?: string };
 const rows: Row[] = [];
 let seq = 0;
 let traceId: () => string | undefined = () => undefined;
+
 export function setLogTrace(resolve: typeof traceId) {
   traceId = resolve;
 }
 let owner: () => string | undefined = () => undefined;
+
 export function setLogOwner(resolve: typeof owner) {
   owner = resolve;
 }
 
 // Never retain arbitrary object payloads, headers, stacks or event bodies.
 function summary(value: unknown): string {
-  if (typeof value === 'string') return value.slice(0, 1024);
-  if (typeof value === 'number' || typeof value === 'boolean') return String(value);
+  if (typeof value === 'string') { return value.slice(0, 1024); }
+  if (typeof value === 'number' || typeof value === 'boolean') { return String(value); }
   if (value && typeof value === 'object') {
     const message = Object.getOwnPropertyDescriptor(value, 'message')?.value;
 
-    if (typeof message === 'string') return message.slice(0, 1024);
+    if (typeof message === 'string') { return message.slice(0, 1024); }
   }
+
   return '[省略]';
 }
 
@@ -49,6 +53,7 @@ export function recentLogs(input: { stream?: string; after?: number }) {
   const first = seq - rows.length + 1;
   const items: Row[] = [];
 
-  for (let i = reset ? first : Math.max(first, after + 1); i <= seq; i++) items.push(rows[(i - 1) % capacity]);
+  for (let i = reset ? first : Math.max(first, after + 1); i <= seq; i++) { items.push(rows[(i - 1) % capacity]); }
+
   return { stream, seq, gap: reset ? !!input.stream : after + 1 < first, items };
 }

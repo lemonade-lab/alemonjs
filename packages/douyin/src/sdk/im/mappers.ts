@@ -21,8 +21,8 @@ export function mapProtoConversationListItem(raw: Record<string, unknown>): Grou
   if (isGroupConversationId(conversationId) && !avatar) {
     // 群头像缺失：dump decode 原始字段辅助定位数据源
     logger.debug(
-      `[douyin:im] 群头像缺失: keys=${JSON.stringify(Object.keys(raw))} ` +
-        `core=${JSON.stringify(core)?.slice(0, 400)} ext=${JSON.stringify(ext)?.slice(0, 400)}`
+      `[douyin:im] 群头像缺失: keys=${JSON.stringify(Object.keys(raw))} `
+        + `core=${JSON.stringify(core)?.slice(0, 400)} ext=${JSON.stringify(ext)?.slice(0, 400)}`
     );
   }
   const ownerUid = String(ext?.['ownerUid'] ?? ext?.['owner'] ?? core?.['owner'] ?? '');

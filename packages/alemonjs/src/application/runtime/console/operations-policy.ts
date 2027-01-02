@@ -43,19 +43,24 @@ export type Operations = { generation?: number; updates: UpdateRule[]; commands:
 const defaults = (): Operations => ({ updates: [], commands: [], backupHour: -1 });
 let file = '',
   cached: Operations;
+
 export function policies(): Operations {
-  if (runtimeScope.getStore()) return defaults();
+  if (runtimeScope.getStore()) { return defaults(); }
   const path = getConfig().path;
-  if (!path) return defaults();
+
+  if (!path) { return defaults(); }
   const next = join(path + '.console', 'operations.json');
+
   if (next !== file || !cached) {
     cached = existsSync(next) ? { ...defaults(), ...JSON.parse(readFileSync(next, 'utf8')) } : defaults();
     file = next;
   }
+
   return cached;
 }
 export function savePolicy(patch: Partial<Operations>) {
   const next = { ...policies(), ...patch, generation: (policies().generation ?? 0) + 1 };
+
   writeAtomicFileSync(file, JSON.stringify(next), 0o600);
   cached = next;
 }

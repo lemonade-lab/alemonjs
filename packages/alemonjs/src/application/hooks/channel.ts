@@ -9,8 +9,7 @@ import { resolveActionContext, resolveActionTarget } from './action-context';
  */
 export const useChannel = <T extends EventKeys>(event?: Events[T] | ActionContext) => {
   const valueEvent = resolveActionContext(event as ActionContext | undefined);
-  const target = (channelId?: string) =>
-    resolveActionTarget(valueEvent) ?? (channelId ? { scope: 'channel' as const, targetId: channelId, BotId: valueEvent.BotId } : undefined);
+  const target = (channelId?: string) => resolveActionTarget(valueEvent) ?? (channelId ? { scope: 'channel' as const, targetId: channelId, BotId: valueEvent.BotId } : undefined);
 
   /**
    * 获取频道信息
@@ -137,8 +136,8 @@ export const useChannel = <T extends EventKeys>(event?: Events[T] | ActionContex
 
   const channel = {
     createText(params: { guildId: string; name: string }) {
-      if (valueEvent.Platform !== 'discord' && valueEvent.Platform !== 'kook')
-        return Promise.resolve(createResult(ResultCode.Warn, '不支持创建文字频道', null));
+      if (valueEvent.Platform !== 'discord' && valueEvent.Platform !== 'kook') { return Promise.resolve(createResult(ResultCode.Warn, '不支持创建文字频道', null)); }
+
       return create({ ...params, type: valueEvent.Platform === 'discord' ? '0' : '1' });
     },
     info,

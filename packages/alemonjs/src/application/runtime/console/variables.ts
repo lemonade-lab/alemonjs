@@ -27,10 +27,10 @@ export function providers(event?: Message) {
     }
     for (const [key, provider] of Object.entries<ConsoleVariable>(child.register?.consoleVariables ?? {})) {
       if (
-        !/^[\w.-]{1,80}$/.test(key) ||
-        typeof provider?.resolve !== 'function' ||
-        typeof provider.title !== 'string' ||
-        !['string', 'number', 'boolean'].includes(typeof provider.example)
+        !/^[\w.-]{1,80}$/.test(key)
+        || typeof provider?.resolve !== 'function'
+        || typeof provider.title !== 'string'
+        || !['string', 'number', 'boolean'].includes(typeof provider.example)
       ) {
         continue;
       }
@@ -72,8 +72,7 @@ export async function resolveValues(blocks: ReplyBlock[], event: Message, extra:
     'message.text': event.MessageText ?? '',
     'time.date': new Date().toLocaleDateString('zh-CN')
   };
-  const texts = blocks.flatMap(block =>
-    block.type === 'embed'
+  const texts = blocks.flatMap(block => block.type === 'embed'
       ? [block.title, block.text]
       : block.type === 'markdown'
       ? block.items
@@ -83,13 +82,14 @@ export async function resolveValues(blocks: ReplyBlock[], event: Message, extra:
       ? [block.text]
       : []
   );
+
   for (const image of blocks.flatMap(imagesIn)) {
-    if (image.type === 'canvas') for (const layer of image.canvas.layers) if (layer.type === 'text') texts.push(layer.text);
+    if (image.type === 'canvas') { for (const layer of image.canvas.layers) { if (layer.type === 'text') { texts.push(layer.text); } } }
   }
   const keys = new Set(texts.flatMap(text => Array.from(text.matchAll(token), m => m[1])));
 
   for (const [key, resolve] of Object.entries(extra)) {
-    if (keys.has(key) && !Object.hasOwn(values, key) && !key.startsWith('plugin:') && key !== '__proto__') values[key] = resolve();
+    if (keys.has(key) && !Object.hasOwn(values, key) && !key.startsWith('plugin:') && key !== '__proto__') { values[key] = resolve(); }
   }
   if (!Array.from(keys).some(k => k.startsWith('plugin:'))) {
     return values;

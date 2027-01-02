@@ -52,7 +52,7 @@ test('external API dependencies refresh and waiting requests cannot enter a reti
   );
   const key = Symbol.for(name);
   const shared = (globalThis[key] = { calls: 0 });
-  t.after(() => delete globalThis[key]);
+  t.after(() => Reflect.deleteProperty(globalThis, key));
   const state = `globalThis[Symbol.for('${name}')]`;
   const switchGuard = async version => {
     const label = version % 2 ? 'B' : 'A';

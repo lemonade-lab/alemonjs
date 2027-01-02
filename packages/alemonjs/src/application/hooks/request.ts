@@ -11,11 +11,14 @@ export function socialRequestDetails(event: Record<string, any>) {
   const tag = String(event.tag ?? event._tag ?? '');
   const friend = event.name === 'private.friend.add';
   const invitation = event.name === 'private.guild.add' && (raw.sub_type === 'invite' || tag === 'milky.group_invitation');
-  if (!friend && !invitation) return;
-  if (event.Platform === 'onebot' && !raw.flag && !tag.startsWith('REQUEST_')) return;
+
+  if (!friend && !invitation) { return; }
+  if (event.Platform === 'onebot' && !raw.flag && !tag.startsWith('REQUEST_')) { return; }
   const data = raw.data ?? raw;
   const flag = String(raw.flag || (friend ? data.initiator_uid : data.invitation_seq) || event.MessageId || '');
-  if (!flag) return;
+
+  if (!flag) { return; }
+
   return {
     kind: friend ? ('friend' as const) : ('invitation' as const),
     flag,
@@ -106,8 +109,7 @@ export const useRequest = (context?: ActionContext) => {
       updateWhitelist: (params: MessagingActionMap['request.policy.whitelist'][0]) => call('request.policy.whitelist', params)
     },
     friend,
-    invitation: (params: { flag: string; guildId: string; approve: boolean }) =>
-      event.Platform === 'milky' ? call('request.guild.invitation', params) : guild({ ...params, subType: 'invite' }),
+    invitation: (params: { flag: string; guildId: string; approve: boolean }) => event.Platform === 'milky' ? call('request.guild.invitation', params) : guild({ ...params, subType: 'invite' }),
     guild
   };
 

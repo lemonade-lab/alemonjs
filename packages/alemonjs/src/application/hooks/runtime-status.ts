@@ -6,6 +6,7 @@ import { listRuntimeApps } from '../runtime/store.js';
 function frameworkVersion(): string | null {
   try {
     const pkg = JSON.parse(readFileSync(new URL('../../../package.json', import.meta.url), 'utf8'));
+
     return pkg.name === 'alemonjs' ? pkg.version : null;
   } catch {
     return null;
@@ -19,6 +20,7 @@ export function useRuntimeStatus() {
   const { tasks } = schedulePanel();
   const last = samples[samples.length - 1];
   const warmed = samples.length > 1 && Date.now() - last.time < 15000;
+
   return {
     version,
     uptime,

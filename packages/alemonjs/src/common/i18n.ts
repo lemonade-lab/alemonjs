@@ -231,7 +231,6 @@ export function withLanguage<T>(language: Language, callback: () => T): T {
 
 /** Resolve framework copy at use time so configuration reloads take effect. */
 export function translate(key: MessageKey, params: Record<string, string | number> = {}): string {
-  return messages[key][getLanguage()].replace(/\{(\w+)\}/g, (token, name) =>
-    Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : token
+  return messages[key][getLanguage()].replace(/\{(\w+)\}/g, (token, name) => Object.prototype.hasOwnProperty.call(params, name) ? String(params[name]) : token
   );
 }

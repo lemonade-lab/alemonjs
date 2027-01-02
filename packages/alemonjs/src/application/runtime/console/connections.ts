@@ -40,12 +40,13 @@ function remember(Platform: string, BotId: string, state?: string, reconnects?: 
 }
 // Resolve legacy proactive calls from the existing roster without issuing another action.
 export function observedSender(platform?: string, botId?: string) {
-  if (platform && botId) return { platform, botId: String(botId) };
-  if (runtimeScope.getStore()) return;
+  if (platform && botId) { return { platform, botId: String(botId) }; }
+  if (runtimeScope.getStore()) { return; }
   const candidates = [...bots.values()].filter(
     bot => (!platform || platform === bot.Platform) && (!botId || String(botId) === bot.BotId) && (bot.state === 'ready' || bot.state === 'observed')
   );
-  if (candidates.length === 1) return { platform: candidates[0].Platform, botId: candidates[0].BotId };
+
+  if (candidates.length === 1) { return { platform: candidates[0].Platform, botId: candidates[0].BotId }; }
 }
 
 export function observeConnection(event: EventsEnum) {

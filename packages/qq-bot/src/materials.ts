@@ -24,12 +24,12 @@ const materialReasons: Partial<Record<number, string>> = {
   40035009: 'MEDIA_EXPIRED',
   40035010: 'MEDIA_SCOPE_MISMATCH'
 };
-export const materialReason = (error: any) =>
-  error?.code === 'MEDIA_VERIFICATION_FAILED' ||
-  error?.code === 'MEDIA_BUSY' ||
-  error?.code === 'MEDIA_SCOPE_MISMATCH' ||
-  error?.code === 'MEDIA_QUOTA_EXCEEDED' ||
-  error?.code === 'MEDIA_EXPIRED'
+
+export const materialReason = (error: any) => error?.code === 'MEDIA_VERIFICATION_FAILED'
+  || error?.code === 'MEDIA_BUSY'
+  || error?.code === 'MEDIA_SCOPE_MISMATCH'
+  || error?.code === 'MEDIA_QUOTA_EXCEEDED'
+  || error?.code === 'MEDIA_EXPIRED'
     ? String(error.code)
     : error instanceof MaterialError
     ? error.reason
@@ -53,6 +53,7 @@ const supported: Record<string, string[]> = { 'image/png': ['.png'], 'image/jpeg
 // such as null, empty strings, exponents and unsafe integers before GC.
 function unsignedInteger(value: unknown): number | undefined {
   const n = typeof value === 'string' && /^[0-9]+$/.test(value) ? Number(value) : value;
+
   return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 ? n : undefined;
 }
 
@@ -62,6 +63,7 @@ function inventoryError(code: string) {
 
 function positiveSeconds(value: unknown): number | undefined {
   const seconds = unsignedInteger(value);
+
   return seconds && Number.isSafeInteger(seconds * 1000) ? seconds : undefined;
 }
 
@@ -72,25 +74,25 @@ export class QQImageMaterials {
   readonly gc?: framework.MediaGC<MediaResource>;
   constructor(private readonly client: QQBotAPI, private readonly botId: string, directory?: string, policy: MediaGCConfig = {}) {
     // Legacy cores still use the in-memory cache below.
-    if (!botId || !framework.MediaGC) return;
+    if (!botId || !framework.MediaGC) { return; }
     const lastWarning = new Map<string, number>();
     let recoveries = 0,
       recovered = 0;
+
     this.gc = new framework.MediaGC<MediaResource>({
       namespace: ['qq-bot', botId, 'markdown', 'image'],
       directory,
       maxItems: markdownStorage.maxItems, // Older cores read this field directly.
       capability: markdownStorage,
-      owns: r =>
-        r.kind === 'media-resource' &&
-        r.type === 'image' &&
-        r.usage === 'markdown' &&
-        r.owner?.platform === 'qq-bot' &&
-        r.owner.botId === botId &&
-        typeof r.id === 'string' &&
-        !!r.id &&
-        typeof r.reference === 'string' &&
-        r.reference.startsWith('qqbot-media://image/v1/'),
+      owns: r => r.kind === 'media-resource'
+        && r.type === 'image'
+        && r.usage === 'markdown'
+        && r.owner?.platform === 'qq-bot'
+        && r.owner.botId === botId
+        && typeof r.id === 'string'
+        && !!r.id
+        && typeof r.reference === 'string'
+        && r.reference.startsWith('qqbot-media://image/v1/'),
       validUntil: (r, now) => Math.min(now + (r.expiration?.windowSeconds ?? 90 * 86400) * 1000, r.expiration?.expiresAt ?? Infinity),
       isQuota: error => materialReason(error) === 'MEDIA_QUOTA_EXCEEDED',
       reconcile: {
@@ -100,13 +102,14 @@ export class QQImageMaterials {
         observeUndated: r => r.id.startsWith(botId + '_') && r.id.length > botId.length + 1,
         rejected: error => responseStatus(error) >= 400 && responseStatus(error) < 500 && responseStatus(error) !== 408,
         rateLimited: error => responseStatus(error) === 429,
-        unavailable: error =>
-          responseStatus(error) >= 500 || ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN'].includes((error as NodeJS.ErrnoException)?.code),
+        unavailable: error => responseStatus(error) >= 500 || ['ETIMEDOUT', 'ECONNRESET', 'ECONNREFUSED', 'EAI_AGAIN'].includes((error as NodeJS.ErrnoException)?.code),
         protectedIds: policy.protectedIds,
         emergencyGraceMs: 5000,
         lastUsedAt: r => {
           const expires = r.expiration?.expiresAt;
-          if (!expires || !r.createdAt || expires <= r.createdAt || !r.id.startsWith(botId + '_')) return;
+
+          if (!expires || !r.createdAt || expires <= r.createdAt || !r.id.startsWith(botId + '_')) { return; }
+
           return Math.max(r.createdAt, expires - (r.expiration?.windowSeconds ?? 90 * 86400) * 1000);
         }
       },
@@ -115,6 +118,7 @@ export class QQImageMaterials {
         const seen = new Set<string>();
         let cursor: string | undefined;
         let total: number | undefined;
+
         do {
           const page = await this.#page(cursor);
 
@@ -139,23 +143,24 @@ export class QQImageMaterials {
             throw inventoryError('INCOMPLETE_PAGE');
           }
         } while (cursor);
+
         return all;
       },
       remove: r => this.#remove(r),
       onRecovery: stats => {
         recoveries++;
-        if (stats.recovered) recovered++;
+        if (stats.recovered) { recovered++; }
         framework.logger.info('[qq-bot][MediaGC]', { stage: 'recovery', ...stats, recoveries, recoveryRate: recovered / recoveries });
       },
       onCollection: stats => {
-        if (stats.mode === 'emergency' || stats.attempted > 0) framework.logger.info('[qq-bot][MediaGC]', stats);
+        if (stats.mode === 'emergency' || stats.attempted > 0) { framework.logger.info('[qq-bot][MediaGC]', stats); }
       },
       onError: (error, stage = 'unknown', reason) => {
         const status = responseStatus(error);
         const apiCode = qqErrorCode(error);
         const transport = (error as NodeJS.ErrnoException)?.code;
-        const code =
-          Number.isSafeInteger(apiCode) && apiCode > 0
+        const code
+          = Number.isSafeInteger(apiCode) && apiCode > 0
             ? apiCode
             : status || reason || (typeof transport === 'string' && /^E[A-Z_]{2,24}$/.test(transport) ? transport : 'UNKNOWN');
         // Throttle each bounded reason independently. Never log bodies, cursors or URLs.
@@ -208,7 +213,7 @@ export class QQImageMaterials {
     if (source.filePath) {
       const info = await stat(source.filePath);
 
-      if (!info.isFile()) throw new MaterialError('MEDIA_FORMAT_UNSUPPORTED', 'Markdown image must be a regular file');
+      if (!info.isFile()) { throw new MaterialError('MEDIA_FORMAT_UNSUPPORTED', 'Markdown image must be a regular file'); }
       if (info.size > LIMIT) {
         throw new MaterialError('MEDIA_TOO_LARGE', 'Markdown image must be a regular file no larger than 10 MiB');
       }
@@ -232,7 +237,7 @@ export class QQImageMaterials {
     } else {
       const data = source.data.replace(/^base64:\/\//, '');
 
-      if (data.length > Math.ceil(LIMIT / 3) * 4) throw new MaterialError('MEDIA_TOO_LARGE', 'Markdown image exceeds 10 MiB');
+      if (data.length > Math.ceil(LIMIT / 3) * 4) { throw new MaterialError('MEDIA_TOO_LARGE', 'Markdown image exceeds 10 MiB'); }
       if (!/^[a-z\d+/]*={0,2}$/i.test(data) || data.length % 4 !== 0) {
         throw new MaterialError('MEDIA_FORMAT_UNSUPPORTED', 'Invalid base64 image');
       }
@@ -253,17 +258,20 @@ export class QQImageMaterials {
       throw new MaterialError('MEDIA_FORMAT_UNSUPPORTED', 'Image filename extension must match its actual MIME type');
     }
     const key = `${createHash('sha256').update(bytes).digest('hex')}:${name}:${detected.mime}`;
-    if (this.gc) return this.gc.resolve(key, () => this.#upload(bytes, name, detected.mime), false, onReuse, scopeId, eventScopeId);
+
+    if (this.gc) { return this.gc.resolve(key, () => this.#upload(bytes, name, detected.mime), false, onReuse, scopeId, eventScopeId); }
     const cached = this.#cache.get(key);
 
     if (cached && cached.until > Date.now()) {
       onReuse?.();
+
       return structuredClone(cached.resource);
     }
     const pending = this.#pending.get(key);
 
     if (pending !== undefined) {
       onReuse?.();
+
       return structuredClone(await pending);
     }
     if (this.#pending.size >= 100) {
@@ -275,8 +283,9 @@ export class QQImageMaterials {
 
       const now = Date.now();
       const until = Math.min(now + lifetime * 1000, resource.expiration?.expiresAt ?? Infinity);
+
       if (until > now) {
-        if (this.#cache.size >= 100 && !this.#cache.has(key)) this.#cache.delete(this.#cache.keys().next().value);
+        if (this.#cache.size >= 100 && !this.#cache.has(key)) { this.#cache.delete(this.#cache.keys().next().value); }
         this.#cache.set(key, { resource, until });
       }
 
@@ -356,6 +365,7 @@ export class QQImageMaterials {
     if (items.length > total) {
       throw inventoryError('PAGE_OVERFLOW');
     }
+
     return { Items: items, NextCursor: raw.next_cursor || undefined, Total: total };
   }
 
@@ -408,21 +418,24 @@ export class QQImageMaterials {
   }
 
   async hold(items: DataEnums[]) {
-    if (!this.gc) return;
+    if (!this.gc) { return; }
     const refs = new Set<string>();
     const visit = (item: DataEnums | DataMarkDown['value'][number]) => {
       if (item.type === 'Markdown' || item.type === 'MD.blockquote') {
-        if (Array.isArray(item.value)) item.value.forEach(visit);
+        if (Array.isArray(item.value)) { item.value.forEach(visit); }
       }
       if ('value' in item && typeof item.value === 'string' && item.value.includes('qqbot-media://')) {
-        for (const ref of item.value.match(/qqbot-media:\/\/image\/v1\/[^)\s<>"]+/g) ?? []) refs.add(ref);
+        for (const ref of item.value.match(/qqbot-media:\/\/image\/v1\/[^)\s<>"]+/g) ?? []) { refs.add(ref); }
       }
     };
+
     items.forEach(visit);
-    if (!refs.size) return;
+    if (!refs.size) { return; }
     const release = await this.gc.hold(refs);
+
     try {
       await this.gc.verifyReferences?.(refs);
+
       return release;
     } catch (error) {
       await release();
@@ -431,22 +444,22 @@ export class QQImageMaterials {
   }
 
   async delete(resource: MediaResource) {
-    if (this.gc?.delete) await this.gc.delete(resource);
-    else {
+    if (this.gc?.delete) { await this.gc.delete(resource); } else {
       await this.#remove(resource);
       await this.gc?.forget(resource.reference);
     }
+
     return {};
   }
 
   async #remove(resource: MediaResource) {
     if (
-      resource.owner?.platform !== 'qq-bot' ||
-      resource.owner.botId !== this.botId ||
-      resource.usage !== 'markdown' ||
-      !resource.id ||
-      resource.id === '.' ||
-      resource.id === '..'
+      resource.owner?.platform !== 'qq-bot'
+      || resource.owner.botId !== this.botId
+      || resource.usage !== 'markdown'
+      || !resource.id
+      || resource.id === '.'
+      || resource.id === '..'
     ) {
       throw new Error('Image resource does not belong to this bot and usage');
     }

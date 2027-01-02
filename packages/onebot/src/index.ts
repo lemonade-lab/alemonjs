@@ -14,6 +14,7 @@ export * from './hook';
 
 const main = () => {
   const config = getOneBotConfig();
+
   validateOneBotConfig(config);
   const client = new OneBotClient({
     // url
@@ -27,6 +28,7 @@ const main = () => {
     version: config.version,
     default_bot: config.default_bot
   });
+
   setConnectionStatusProvider(() => client.getConnectionStatus());
 
   void client.connect();
@@ -56,8 +58,7 @@ const main = () => {
     return message.some(item => item.type === 'at' && String(item.data?.qq ?? '') === String(botId));
   };
 
-  const getV12Text = (message: any[] = []) =>
-    message
+  const getV12Text = (message: any[] = []) => message
       .filter(item => item.type === 'text')
       .map(item => String(item.data?.text ?? ''))
       .join('')
@@ -65,18 +66,17 @@ const main = () => {
 
   const getV12Bot = (event: any) => {
     const self = event.self || {};
+
     return {
       key: `${String(self.platform ?? 'onebot')}:${String(self.user_id ?? '')}`,
       self: { platform: String(self.platform ?? 'onebot'), user_id: String(self.user_id ?? '') }
     };
   };
 
-  const extractV12Media = (message: any[] = []): MessageMediaItem[] =>
-    message
+  const extractV12Media = (message: any[] = []): MessageMediaItem[] => message
       .filter(item => ['image', 'voice', 'audio', 'video', 'file'].includes(item.type))
       .map(
-        item =>
-          ({
+        item => ({
             Type: item.type === 'voice' ? 'audio' : item.type,
             Url: item.data?.url,
             FileId: item.data?.file_id,
@@ -150,6 +150,7 @@ const main = () => {
 
     if (detail === 'message.group') {
       const IsAtMe = message.some(item => item.type === 'mention' && String(item.data?.user_id) === self.user_id);
+
       cbp.send(
         FormatEvent.create('message.create')
           .addPlatform({ Platform: platform, value: event, BotId, IsAtMe, IsPrivate: false })
@@ -207,6 +208,7 @@ const main = () => {
             .addGuild({ GuildId: groupId, SpaceId: groupId })
             .addChannel({ ChannelId: groupId })
         : FormatEvent.create('private.message.delete').addPlatform({ Platform: platform, value: event, BotId });
+
       cbp.send(formatted.addMessage({ MessageId: String(event.message_id ?? '') }).add({ tag: `onebot.v12.${detail}` }).value);
     }
   });
@@ -777,11 +779,13 @@ const main = () => {
     try {
       if (client.isV12) {
         const result = await client.sendV12Message('group', ChannelId, val, item => dataEnumToText(item, getOneBotConfig().hideUnsupported), self, replyId);
+
         return [createResult(ResultCode.Ok, 'client.groupOpenMessages', result)];
       }
       const socket = client.__ws;
       const message = await DataToMessage(val);
-      if (client.__ws !== socket) throw Error('[OneBot] 消息准备期间连接已更换');
+
+      if (client.__ws !== socket) { throw Error('[OneBot] 消息准备期间连接已更换'); }
       const effectiveMessage = message.filter(m => !(m.type === 'text' && !m.data?.text));
 
       if (effectiveMessage.length <= 0) {
@@ -792,7 +796,7 @@ const main = () => {
         return [];
       }
 
-      if (replyId) effectiveMessage.unshift({ type: 'reply', data: { id: replyId } });
+      if (replyId) { effectiveMessage.unshift({ type: 'reply', data: { id: replyId } }); }
       const res = await client.sendGroupMessage({ group_id: ChannelId, message: effectiveMessage });
 
       return [createResult(ResultCode.Ok, 'client.groupOpenMessages', res)];
@@ -814,11 +818,13 @@ const main = () => {
     try {
       if (client.isV12) {
         const result = await client.sendV12Message('private', UserId, val, item => dataEnumToText(item, getOneBotConfig().hideUnsupported), self, replyId);
+
         return [createResult(ResultCode.Ok, 'client.groupOpenMessages', result)];
       }
       const socket = client.__ws;
       const message = await DataToMessage(val);
-      if (client.__ws !== socket) throw Error('[OneBot] 消息准备期间连接已更换');
+
+      if (client.__ws !== socket) { throw Error('[OneBot] 消息准备期间连接已更换'); }
       const effectiveMessage = message.filter(m => !(m.type === 'text' && !m.data?.text));
 
       if (effectiveMessage.length <= 0) {
@@ -829,7 +835,7 @@ const main = () => {
         return [];
       }
 
-      if (replyId) effectiveMessage.unshift({ type: 'reply', data: { id: replyId } });
+      if (replyId) { effectiveMessage.unshift({ type: 'reply', data: { id: replyId } }); }
       const res = await client.sendPrivateMessage({ user_id: UserId, message: effectiveMessage });
 
       return [createResult(ResultCode.Ok, 'client.groupOpenMessages', res)];
@@ -863,14 +869,16 @@ const main = () => {
           return [];
         }
         const BotId = event.BotId ?? (event as any).value?.BotId;
-        const self =
-          typeof BotId === 'string' && BotId.includes(':')
+        const self
+          = typeof BotId === 'string' && BotId.includes(':')
             ? (() => {
                 const platform = BotId.slice(0, BotId.indexOf(':'));
-                const user_id = BotId.slice(platform.length + 1);
-                return { platform, user_id };
+                const userId = BotId.slice(platform.length + 1);
+
+                return { platform, user_id: userId };
               })()
             : undefined;
+
         if (event['name'] === 'private.message.create') {
           return sendPrivate(String(event.UserId ?? ''), val, self);
         } else if (event['name'] === 'message.create' || (event.ChannelId && event.name?.startsWith('member.'))) {
@@ -917,7 +925,8 @@ const main = () => {
         return new Promise<User[]>(resolve => resolve([]));
       },
       delete(messageId: string, self?: { platform: string; user_id: string }) {
-        if (client.isV12) return client.deleteV12Message(messageId, self);
+        if (client.isV12) { return client.deleteV12Message(messageId, self); }
+
         return client.deleteMsg({ message_id: String(messageId) });
       },
       file: {
@@ -933,20 +942,23 @@ const main = () => {
 
   const onactions = async (data, consume) => {
     const ids = [data.payload?.BotId, data.payload?.event?.BotId, data.payload?.target?.BotId, data.payload?.params?.target?.BotId]
-      .filter(id => id != null && id !== '')
+      .filter(id => id !== null && id !== undefined && id !== '')
       .map(String);
     const botId = ids[0];
     const split = typeof botId === 'string' ? botId.indexOf(':') : -1;
-    if (data.action !== 'connection.status' && botId != null && botId !== '') {
+
+    if (data.action !== 'connection.status' && botId !== null && botId !== undefined && botId !== '') {
       const valid = client.isV12 ? split > 0 && split < botId.length - 1 : String(botId) === BotMe.id;
+
       if (!valid || ids.some(id => id !== botId)) {
         return consume([createResult(ResultCode.FailParams, 'OneBot 目标账号与连接不匹配', null)]);
       }
     }
     const self = client.isV12 && split > 0 ? { platform: botId.slice(0, split), user_id: botId.slice(split + 1) } : undefined;
+
     if (
-      client.isV12 &&
-      [
+      client.isV12
+      && [
         'member.ban',
         'member.unban',
         'member.kick',
@@ -971,6 +983,7 @@ const main = () => {
     switch (data.action) {
       case 'guild.capabilities': {
         const rename = await client.supportsGroupRename(self).catch(() => false);
+
         return consume([createResult(ResultCode.Ok, data.action, { rename })]);
       }
       case 'connection.status': {
@@ -980,7 +993,9 @@ const main = () => {
           state: status.state === 'ready' && bot.online ? 'ready' : 'offline',
           canRouteByBotId: client.isV12
         }));
-        if (!client.isV12 && !bots.length && BotMe.id) bots.push({ BotId: String(BotMe.id), state: status.state, canRouteByBotId: false });
+
+        if (!client.isV12 && !bots.length && BotMe.id) { bots.push({ BotId: String(BotMe.id), state: status.state, canRouteByBotId: false }); }
+
         return consume([createResult(ResultCode.Ok, data.action, { Platform: platform, state: status.state, bots })]);
       }
       case 'me.info': {

@@ -65,6 +65,7 @@ export const dataToBridgeMessage = (format: DataEnums[] = [], hideUnsupported?: 
     }
     if (!hideUnsupported && (item.type === 'ButtonGroup' || item.type === 'BT.group')) {
       const value = item.value.map(row => row.value.map(button => '[' + button.value + ']').join(' ')).join('\n');
+
       text += value;
       segments.push({ type: 'text', text: value });
       continue;

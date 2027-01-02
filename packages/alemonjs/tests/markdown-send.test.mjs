@@ -92,6 +92,16 @@ test('QQ media fallback preserves quote boundaries and honors hiding', async () 
   assert.equal(calls[0].media.file_info, 'uploaded');
 });
 
+test('portable Markdown rejects C0 controls in links and accepts Unicode paths', async () => {
+  const { portableFormat } = await import('alemonjs/markdown');
+  const render = path => portableFormat([{ type: 'ImageURL', value: 'https://example.org/' + path }], []);
+
+  for (let code = 0; code < 32; code++) {
+    assert.throws(() => render('a' + String.fromCharCode(code) + 'b'), /HTTP/);
+  }
+  assert.doesNotThrow(() => render('图片🌙'));
+});
+
 test('every adapter resolves the workspace markdown entry and the packaged ESM export loads', () => {
   const packages = new URL('../../', import.meta.url);
   const core = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));

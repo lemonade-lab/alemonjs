@@ -105,7 +105,7 @@ export const dispatchAppReady = async (appName: string, store: { response: any[]
   const app = getChildrenApp(appName);
   const handler = app?.cycle?.onReady;
 
-  if (handler) await runLifecycle(appName, () => handler(store));
+  if (handler) { await runLifecycle(appName, () => handler(store)); }
   const probe = app?.cycle?.onHealthCheck;
 
   if (probe && (await runLifecycle(appName, () => probe.call(app.cycle))) !== true) {
@@ -145,10 +145,11 @@ export function reportCommand(
   outcome: CommandFinishedContext['outcome']
 ) {
   const id = JSON.stringify([app, kind, command]);
+
   finishCommand(event, id, outcome);
   if (outcome === 'completed') { traceCommand(event, id); }
   traceStep(event, outcome === 'denied' ? '权限拒绝' : outcome === 'failed' ? '指令异常' : '指令完成', app);
-  if ((name !== 'message.create' && name !== 'private.message.create') || !event.Platform || !event.BotId || event.IsBot || blockedCommands.has(event)) return;
+  if ((name !== 'message.create' && name !== 'private.message.create') || !event.Platform || !event.BotId || event.IsBot || blockedCommands.has(event)) { return; }
   const record: CommandFinishedContext = {
     platform: String(event.Platform),
     botId: String(event.BotId),
@@ -158,9 +159,11 @@ export function reportCommand(
     command,
     outcome
   };
+
   for (const observer of getChildrenApps()) {
     const callback = observer.cycle?.onCommandFinished;
-    if (!callback || !isRuntimeAppEventReady(observer.name) || skipConfiguredEvent(name, event as any, observer.name)) continue;
+
+    if (!callback || !isRuntimeAppEventReady(observer.name) || skipConfiguredEvent(name, event as any, observer.name)) { continue; }
     void trackRuntimeTask(
       Promise.resolve()
         .then(() => withAppContext(observer.name, () => callback({ ...record })))

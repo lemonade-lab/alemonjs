@@ -151,8 +151,8 @@ export const createConversationService = (options: ConversationOptions = {}, now
 
         if (referenceId) {
           const elements = event.MessageContent?.elements ?? [];
-          const element =
-            elements.find(item => item.referenceId === referenceId) ?? (elements.length === 1 && !elements[0].referenceId ? elements[0] : undefined);
+          const element
+            = elements.find(item => item.referenceId === referenceId) ?? (elements.length === 1 && !elements[0].referenceId ? elements[0] : undefined);
           const indexed = record.references.find(item => item.referenceId === referenceId || item.id === referenceId);
 
           quote = { referenceId, source: 'missing' };

@@ -30,6 +30,7 @@ const loggerError = (err: any) => {
 
 // Preserve HTTP evidence without adding fields to public QQ errors.
 const responses = new WeakMap<object, { status?: number; nonReplayable: boolean }>();
+
 export const responseStatus = (error: any): number | undefined => responses.get(error)?.status;
 
 /** Preserve native platform failure payloads for existing SDK and Action callers. */
@@ -54,16 +55,17 @@ export const createAxiosInstance = async (service: AxiosInstance, options: Axios
     }
     const body = err?.response?.data;
     const failure = body ?? err;
+
     // Quota is a recoverable signal here. The pool reports recovery, and
     // the action boundary reports terminal failures with their original code.
-    if (!/^\/v2\/media-images\/(prepare|complete)$/.test(options.url ?? '') || qqErrorCode(failure) !== 40035007) loggerError(err);
+    if (!/^\/v2\/media-images\/(prepare|complete)$/.test(options.url ?? '') || qqErrorCode(failure) !== 40035007) { loggerError(err); }
     if (failure && typeof failure === 'object') {
       responses.set(failure, {
         status: err?.response?.status,
         nonReplayable: Boolean(
-          (options.data?.keyboard || options.data?.markdown?.force_verify_image_resource) &&
-            options.method?.toLowerCase() === 'post' &&
-            options.url?.endsWith('/messages')
+          (options.data?.keyboard || options.data?.markdown?.force_verify_image_resource)
+            && options.method?.toLowerCase() === 'post'
+            && options.url?.endsWith('/messages')
         )
       });
     }

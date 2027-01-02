@@ -1,3 +1,4 @@
+import { hasControlCharacter } from '../../common/control-character.js';
 import { deliverMedia, sendDeferredControls, inspectMessageMedia, MediaPreparationError, needsMediaPreparation } from '../media.js';
 import type { DeliveryStrategy, MediaSendResult, MediaResource } from '../../types/media-resource.js';
 import { translate } from '../../common/i18n.js';
@@ -66,8 +67,7 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
 
     try {
       const { strategy: _strategy, ...deliveryOptions } = options ?? {};
-      const submit = (format: DataEnums[]) =>
-        sendAction({
+      const submit = (format: DataEnums[]) => sendAction({
           action: 'message.send',
           payload: {
             event: valueEvent,
@@ -80,14 +80,14 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
             }
           }
         });
-      const { prepared, result } =
-        needsMediaPreparation(val, valueEvent.Platform) || options?.strategy !== undefined
+      const { prepared, result }
+        = needsMediaPreparation(val, valueEvent.Platform) || options?.strategy !== undefined
           ? await deliverMedia(val, valueEvent, options?.target ?? resolveActionTarget(valueEvent), options?.strategy, submit)
           : { prepared: { resources: [], delivery: undefined, controls: undefined }, result: await submit(val) };
+
       resources = prepared.resources;
       const controls = await sendDeferredControls(valueEvent.Platform, val, prepared.controls, result, submit);
-      const results: MediaSendResult[] = (Array.isArray(result) ? result : [result]).map(item =>
-        prepared.delivery
+      const results: MediaSendResult[] = (Array.isArray(result) ? result : [result]).map(item => prepared.delivery
           ? {
               ...item,
               delivery: prepared.delivery,
@@ -133,9 +133,11 @@ export const useMessage = <T extends EventKeys>(event?: Events[T] | ActionContex
     /** A normalized reference, never an implicit fallback to the trigger message. */
     replyReference() {
       const ctx = valueEvent as ActionContext;
-      const valid = (id: unknown) => typeof id === 'string' && id.length <= 512 && /^[^\s\x00-\x1f\x7f]+$/.test(id) && !['0', 'undefined', 'null'].includes(id);
-      if (!valid(ctx.ReplyId) || ctx.ReplyId === ctx.MessageId) return null;
-      return { messageId: ctx.ReplyId!, userId: valid(ctx.ReplyUserId) ? ctx.ReplyUserId : undefined };
+      const valid = (id: unknown) => typeof id === 'string' && id.length <= 512 && /^[^\s\x7f]+$/.test(id) && !hasControlCharacter(id) && !['0', 'undefined', 'null'].includes(id);
+
+      if (!valid(ctx.ReplyId) || ctx.ReplyId === ctx.MessageId) { return null; }
+
+      return { messageId: ctx.ReplyId, userId: valid(ctx.ReplyUserId) ? ctx.ReplyUserId : undefined };
     },
     /** Inspect a Format without uploading resources or sending messages. */
     inspect(format: Format | DataEnums[], options: Pick<MessageParams, 'strategy' | 'target'> = {}) {

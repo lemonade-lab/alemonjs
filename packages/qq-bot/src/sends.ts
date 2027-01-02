@@ -70,9 +70,9 @@ const createButtonsData = (rows: DataButtonRow[], startId = 0) => {
 
         // 点击确认弹窗：优先 options.modal，兼容 data 对象写法 { click, confirm, cancel }
         const data = options?.data as string | { click: string; confirm: string; cancel: string } | undefined;
-        const modal =
-          options?.modal ??
-          (typeof data === 'object' && data
+        const modal
+          = options?.modal
+          ?? (typeof data === 'object' && data
             ? {
                 content: data.click,
                 confirmText: data.confirm,
@@ -219,12 +219,14 @@ const formatMention = (item: DataMention, mode: MentionMode): string => {
 /** 从消息数据中提取文本内容 */
 const extractContent = (val: DataEnums[], mode: MentionMode): string => {
   const { hideUnsupported } = getQQBotConfig();
+
   return val
     .map(item => {
-      if (item.type === 'Link') return `[${item.value}](${item.options?.link})`;
-      if (item.type === 'Mention') return formatMention(item, mode);
-      if (item.type === 'Text') return item.value;
-      if (item.type === 'Embed' || item.type === 'Select') return dataEnumToText(item, hideUnsupported);
+      if (item.type === 'Link') { return `[${item.value}](${item.options?.link})`; }
+      if (item.type === 'Mention') { return formatMention(item, mode); }
+      if (item.type === 'Text') { return item.value; }
+      if (item.type === 'Embed' || item.type === 'Select') { return dataEnumToText(item, hideUnsupported); }
+
       return '';
     })
     .join('');
@@ -248,8 +250,7 @@ const buildBaseParams = (tag: string | undefined, messageId: string | undefined,
 /** 构建 Markdown 和按钮参数 */
 const buildMdAndButtonsParams = (val: DataEnums[], context: QQMarkdownContext = 'group'): Record<string, any> | null => {
   const items = (val as any[]).filter(
-    item =>
-      item.type === 'Markdown' || item.type === 'MarkdownOriginal' || item.type === 'BT.group' || item.type === 'ButtonGroup' || item.type === 'ButtonTemplate'
+    item => item.type === 'Markdown' || item.type === 'MarkdownOriginal' || item.type === 'BT.group' || item.type === 'ButtonGroup' || item.type === 'ButtonTemplate'
   );
 
   if (items.length === 0) {
@@ -446,8 +447,7 @@ const resolveMediaUrl = async (media: DataEnums[], uploadMedia: (data: { file_ty
 };
 
 /** 移除富媒体占位符（dataEnumToText 降级产生的 [视频]/[音频]/[附件]） */
-const stripMediaPlaceholders = (text: string): string =>
-  text
+const stripMediaPlaceholders = (text: string): string => text
     .replace(/\[附件[^\]]*\]/g, '')
     .replace(/\[音频\]/g, '')
     .replace(/\[视频\]/g, '')
@@ -491,11 +491,13 @@ const sendOpenApiMessage = async (
   const media = filterMedia(val);
   const rows = val.flatMap(item => (item.type === 'BT.group' || item.type === 'ButtonGroup' ? item.value : []));
   const oversized = !mdToText && (rows.length > MAX_BUTTON_ROWS || rows.some(row => row.value.length > MAX_BUTTONS_PER_ROW));
+
   if (media.length > 1 || oversized) {
     const rejected = {
       ...createResult(ResultCode.FailParams, oversized ? '按钮组最多 5 行，每行最多 5 个按钮' : 'QQ 每条富媒体消息只能包含一个附件，请分开发送', null),
       media: { stage: 'prepare', reason: 'MESSAGE_COMBINATION_UNSUPPORTED', resources: [] }
     };
+
     return [rejected];
   }
 
@@ -771,15 +773,17 @@ const sendFailure = (error: any) => {
       failure: qqFailure(error.failure),
       ...(error.body === 'image' || error.body === 'text' ? { rejectedBeforeDelivery: true } : {})
     };
+
     return { ...createResult(ResultCode.Fail, error.message, null), media };
   }
   const result = createResult(ResultCode.Fail, error?.response?.data ?? error?.message ?? error, null);
   const reason = materialReason(error);
   const failure = qqFailure(error);
-  const rejected =
-    responseStatus(error) === 400 &&
-    ['MEDIA_EXPIRED', 'MEDIA_TRANSFER_FAILED'].includes(reason) &&
-    ![failure, failure?.data].some(obj => obj && typeof obj === 'object' && ['id', 'message_id', 'messageId', 'MessageId', 'msg_id'].some(key => key in obj));
+  const rejected
+    = responseStatus(error) === 400
+    && ['MEDIA_EXPIRED', 'MEDIA_TRANSFER_FAILED'].includes(reason)
+    && ![failure, failure?.data].some(obj => obj && typeof obj === 'object' && ['id', 'message_id', 'messageId', 'MessageId', 'msg_id'].some(key => key in obj));
+
   return reason ? { ...result, media: { stage: 'send', resources: [], reason, failure, ...(rejected && { rejectedBeforeDelivery: true }) } } : result;
 };
 

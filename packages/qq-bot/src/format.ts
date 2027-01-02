@@ -80,8 +80,7 @@ export const formatQQContent = (
           return '';
         }
         const text = item.value
-          .map(row =>
-            row.value
+          .map(row => row.value
               .map(button => {
                 if (Number(hideUnsupported) >= 3) {
                   return '';
@@ -259,6 +258,7 @@ export const dataEnumToText = (item: DataEnums, hideUnsupported?: boolean | numb
         .join('\n');
     case 'Embed': {
       const card = item.value;
+
       return [
         card.author?.name,
         card.title,

@@ -73,7 +73,7 @@ const validatePanel = (panel: CommandPanel) => {
     if (!item.name || textLength(item.name) > 14 || (item.description && textLength(item.description) > 30)) {
       throw new Error('Panel item name/description exceeds its limit');
     }
-    if (item.type === 'link' && (!item.url || !item.url.startsWith('https://'))) {
+    if (item.type === 'link' && (!item.url?.startsWith('https://'))) {
       throw new Error('Panel link items require an https URL');
     }
   }
@@ -94,6 +94,7 @@ const validatePanelAudience = (scope: string, audience: string | undefined, user
   }
   if (audience === 'specific') {
     const ids = scope === 'group' ? guildIds : userIds;
+
     nonEmptyIds(ids, 20, scope === 'group' ? 'group IDs' : 'user IDs');
   } else if (userIds?.length || guildIds?.length) {
     throw new Error('Panel audience IDs require audience: specific');
@@ -126,8 +127,7 @@ const policyBody = (p: any) => ({
   expire_at: p.expiresAt,
   remark: p.remark
 });
-const fromMenuItem = (item: any): MenuItem =>
-  ({
+const fromMenuItem = (item: any): MenuItem => ({
     name: item.name,
     ...(item.type === 'send_message'
       ? { type: 'message', text: item.send_message }
@@ -272,11 +272,11 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
   const payload = data.payload ?? {};
   const p = payload.params ?? {};
   const event = payload.event ?? {};
-  const target: ActionTarget | undefined =
-    p.target ??
-    payload.target ??
-    event.Target ??
-    (event.SpaceId?.startsWith('GROUP:')
+  const target: ActionTarget | undefined
+    = p.target
+    ?? payload.target
+    ?? event.Target
+    ?? (event.SpaceId?.startsWith('GROUP:')
       ? { scope: 'group', targetId: event.ChannelId || event.GuildId }
       : event.SpaceId?.startsWith('GUILD:')
       ? { scope: 'channel', targetId: event.ChannelId || event.SpaceId.slice(6) }
@@ -316,25 +316,25 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
     if (p.wakeup && target?.scope === 'group') {
       throw new Error('QQ wakeup messages require a c2c target');
     }
-    const origin =
-      event.Target ??
-      (event.SpaceId?.startsWith('GROUP:')
+    const origin
+      = event.Target
+      ?? (event.SpaceId?.startsWith('GROUP:')
         ? { scope: 'group', targetId: event.SpaceId.slice(6) }
         : event.IsPrivate && event.UserId
         ? { scope: 'c2c', targetId: event.UserId }
         : undefined);
     const sameBot = !(origin?.BotId ?? event.BotId) || (origin?.BotId ?? event.BotId) === botId;
     const sameConversation = sameBot && (!origin || !target || (origin.scope === target.scope && origin.targetId === target.targetId));
-    const eventReply =
-      sameConversation &&
-      /^(INTERACTION_CREATE|GROUP_ADD_ROBOT|GROUP_BOT_RECV_SCOPE_CHANGE|GROUP_MSG_RECEIVE|C2C_MSG_RECEIVE|FRIEND_ADD)/.test(event._tag ?? '');
+    const eventReply
+      = sameConversation
+      && /^(INTERACTION_CREATE|GROUP_ADD_ROBOT|GROUP_BOT_RECV_SCOPE_CHANGE|GROUP_MSG_RECEIVE|C2C_MSG_RECEIVE|FRIEND_ADD)/.test(event._tag ?? '');
 
     if (
-      p.replyId &&
-      p.replyId === event.MessageId &&
-      origin?.scope === 'group' &&
-      target?.scope === 'c2c' &&
-      (!sameBot || !/^(GROUP_AT_MESSAGE_CREATE|GROUP_MESSAGE_CREATE)$/.test(event._tag ?? '') || target.targetId !== event.UserId)
+      p.replyId
+      && p.replyId === event.MessageId
+      && origin?.scope === 'group'
+      && target?.scope === 'c2c'
+      && (!sameBot || !/^(GROUP_AT_MESSAGE_CREATE|GROUP_MESSAGE_CREATE)$/.test(event._tag ?? '') || target.targetId !== event.UserId)
     ) {
       throw new Error('Private group replies require the original author, message and bot');
     }
@@ -486,8 +486,7 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
 
       return blacklistResult(r);
     },
-    'member.mute.batch': () =>
-      client.groupsRestrictChatSettingPost(requireGroup(), {
+    'member.mute.batch': () => client.groupsRestrictChatSettingPost(requireGroup(), {
         members: nonEmptyIds(
           p.members?.map((m: any) => m.userId),
           20,
@@ -507,8 +506,7 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
         r
       );
     },
-    'request.guild.decide': () =>
-      client.groupsApprovalJoinRequest(requireGroup(), need(p.userId, 'userId'), {
+    'request.guild.decide': () => client.groupsApprovalJoinRequest(requireGroup(), need(p.userId, 'userId'), {
         op: p.approve ? 'approve' : 'decline',
         join_request_id: p.requestId,
         reject_reason: p.reason,
@@ -578,8 +576,8 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
       if (t.scope !== 'c2c') {
         throw new Error('QQ streaming is only available in c2c');
       }
-      const state =
-        p.state === 'finished' || (p.state === 'complete' && p.suggestions !== undefined)
+      const state
+        = p.state === 'finished' || (p.state === 'complete' && p.suggestions !== undefined)
           ? 20
           : p.state === 'suggesting'
           ? 11
@@ -658,12 +656,9 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
         );
       },
       'member.kick': async () => removal(await client.groupsBatchRemoveMembers(requireGroup(), { member_openids: [need(userId, 'userId')] })),
-      'member.ban': async () =>
-        removal(await client.groupsBatchRemoveMembers(requireGroup(), { member_openids: [need(userId, 'userId')], add_to_member_blacklist: true })),
-      'member.unban': async () =>
-        blacklistResult(await client.groupsMemberBlacklistPost(requireGroup(), { op: 'del', member_openids: [need(userId, 'userId')] })),
-      'member.mute': () =>
-        client.groupsRestrictChatSettingPost(requireGroup(), {
+      'member.ban': async () => removal(await client.groupsBatchRemoveMembers(requireGroup(), { member_openids: [need(userId, 'userId')], add_to_member_blacklist: true })),
+      'member.unban': async () => blacklistResult(await client.groupsMemberBlacklistPost(requireGroup(), { op: 'del', member_openids: [need(userId, 'userId')] })),
+      'member.mute': () => client.groupsRestrictChatSettingPost(requireGroup(), {
           members: [
             {
               member_openid: need(userId, 'userId'),
@@ -697,8 +692,7 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
     };
   }
   if (data.action === 'message.delete' && target && ['group', 'c2c'].includes(target.scope)) {
-    actions['message.delete'] = () =>
-      target.scope === 'group'
+    actions['message.delete'] = () => target.scope === 'group'
         ? client.groupMessageDelete(target.targetId, need(payload.MessageId, 'MessageId'))
         : client.userMessageDelete(target.targetId, need(payload.MessageId, 'MessageId'));
   }
@@ -739,10 +733,10 @@ export const handleFrameworkAction = async (client: QQBotAPI, data: { action: st
     // Only endpoints below /channels/{channel_id} need a channel target.
     // Guild/member/role operations are scoped by GuildId and must work in
     // proactive jobs that intentionally have no source channel.
-    const requiresChannelTarget =
-      /^(permission|reaction|schedule|forum|audio)\./.test(data.action) ||
-      /^channel\.(info|update|delete|legacy-announcement\.|api-permission\.request)/.test(data.action) ||
-      /^message\.(get|edit|pin|unpin)$/.test(data.action);
+    const requiresChannelTarget
+      = /^(permission|reaction|schedule|forum|audio)\./.test(data.action)
+      || /^channel\.(info|update|delete|legacy-announcement\.|api-permission\.request)/.test(data.action)
+      || /^message\.(get|edit|pin|unpin)$/.test(data.action);
 
     if (requiresChannelTarget && target?.scope !== 'channel' && target?.scope !== 'direct') {
       return [

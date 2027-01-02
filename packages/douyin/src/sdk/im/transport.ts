@@ -6,8 +6,8 @@ import { encodeRequest, decodeResponseRaw } from './protocol/index.js';
 import type { DouyinHttp } from '../http/client.js';
 
 /** 官方 PC 客户端 UA（媒体上传与 Cookie 通道共用） */
-export const DESKTOP_PC_UA =
-  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) douyin/8.5.302 Chrome/136.0.7103.59 Electron/36.4.0-rs.31.release.pgo.7 TTElectron/36.4.0-rs.31.release.pgo.7 Safari/537.36 awemePcClient/8.5.302 buildId/469548567 osName/Windows';
+export const DESKTOP_PC_UA
+  = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) douyin/8.5.302 Chrome/136.0.7103.59 Electron/36.4.0-rs.31.release.pgo.7 TTElectron/36.4.0-rs.31.release.pgo.7 Safari/537.36 awemePcClient/8.5.302 buildId/469548567 osName/Windows';
 
 /** Desktop Cookie 通道 profile（对照官方 native ImOption；设备身份走 URL query 而非 envelope headers） */
 const DESKTOP_IM_PROFILE = {
@@ -21,8 +21,8 @@ const DESKTOP_IM_PROFILE = {
 } as const;
 
 /** 官方桌面 IM 客户端 UA */
-const DESKTOP_IM_UA =
-  'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) douyinim/1.2.1 Chrome/130.0.6723.58 Electron/33.2.0 Safari/537.36';
+const DESKTOP_IM_UA
+  = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) douyinim/1.2.1 Chrome/130.0.6723.58 Electron/33.2.0 Safari/537.36';
 
 /** config/v2 与 batch_play_info 共用的 desktop 指纹 query（媒体上传用）。 */
 export function desktopFingerprintParams(deviceId: string, guid: string): URLSearchParams {

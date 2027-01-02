@@ -28,7 +28,8 @@ const readJSON = (path: string): Record<string, unknown> => {
   try {
     return JSON.parse(readFileSync(path, 'utf8')) as Record<string, unknown>;
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { throw error; }
+
     return {};
   }
 };
@@ -74,7 +75,7 @@ const appendEvent = (directory: string, event: Record<string, unknown>) => {
   try {
     lines = readFileSync(path, 'utf8').split('\n').filter(Boolean);
   } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') { throw error; }
   }
 
   lines.push(JSON.stringify(event));

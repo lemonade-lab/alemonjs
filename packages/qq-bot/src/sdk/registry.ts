@@ -96,6 +96,7 @@ export class QQBotRegistry {
 
   disconnect() {
     const pending = Array.from(this.#bots.values(), ({ client }) => client.disconnect());
+
     this.#streams.clear();
 
     return Promise.all(pending).then(() => undefined);
@@ -129,8 +130,10 @@ export class QQBotRegistry {
     if (data?.action === 'connection.reconnect') {
       const { Platform, BotId, instance } = data.payload ?? {};
       const client = this.#bots.get(BotId)?.client;
+
       if (Platform !== 'qq-bot' || instance !== this.#instance || !client || this.#reconnecting.has(BotId)) {
         consume([createResult(ResultCode.FailParams, '账号不匹配或正在重连', null)]);
+
         return;
       }
       this.#reconnecting.add(BotId);
@@ -143,6 +146,7 @@ export class QQBotRegistry {
       } finally {
         this.#reconnecting.delete(BotId);
       }
+
       return;
     }
     if (data?.action === 'connection.status') {

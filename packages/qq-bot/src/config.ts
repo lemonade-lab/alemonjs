@@ -72,7 +72,7 @@ export const getQQBotBots = (): { bots: Map<string, sdkOptions>; defaultBot?: st
   const config = getQQBotConfig();
   const {
     bots: configuredBots,
-    default_bot,
+    default_bot: defaultBot,
     master_id: _masterId,
     master_key: _masterKey,
     markdownToText: _markdown,
@@ -83,18 +83,18 @@ export const getQQBotBots = (): { bots: Map<string, sdkOptions>; defaultBot?: st
 
   if (configuredBots && Object.keys(configuredBots).length) {
     for (const [botId, value] of Object.entries(configuredBots)) {
-      if (value.app_id && value.app_id !== botId) throw new Error(`qq-bot bots.${botId}.app_id must match its map key`);
-      if (!value.secret) throw new Error(`qq-bot bots.${botId}.secret is required`);
+      if (value.app_id && value.app_id !== botId) { throw new Error(`qq-bot bots.${botId}.app_id must match its map key`); }
+      if (!value.secret) { throw new Error(`qq-bot bots.${botId}.secret is required`); }
       bots.set(botId, { ...common, ...value, app_id: botId, secret: value.secret });
     }
   } else if (config.app_id && config.secret) {
     bots.set(config.app_id, common as sdkOptions);
   }
 
-  if (bots.size > 1 && !default_bot) throw new Error('qq-bot.default_bot is required when multiple bots are configured');
-  if (default_bot && !bots.has(default_bot)) throw new Error(`qq-bot.default_bot ${default_bot} is not configured`);
+  if (bots.size > 1 && !defaultBot) { throw new Error('qq-bot.default_bot is required when multiple bots are configured'); }
+  if (defaultBot && !bots.has(defaultBot)) { throw new Error(`qq-bot.default_bot ${defaultBot} is not configured`); }
 
-  return { bots, defaultBot: default_bot || (bots.size === 1 ? bots.keys().next().value : undefined) };
+  return { bots, defaultBot: defaultBot || (bots.size === 1 ? bots.keys().next().value : undefined) };
 };
 export const getIdentity = (UserId: string) => {
   const isMasterUser = UserId ? isMaster(UserId, platform) : false;

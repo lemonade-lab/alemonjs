@@ -15,8 +15,7 @@ export const formatWechatText = (format: DataEnums[] = []): string => {
         case 'BT.group':
         case 'ButtonGroup':
           return item.value
-            .map(row =>
-              row.value.map(button => (button.options?.type === 'link' ? button.value + ' (' + button.options.data + ')' : '[' + button.value + ']')).join(' ')
+            .map(row => row.value.map(button => (button.options?.type === 'link' ? button.value + ' (' + button.options.data + ')' : '[' + button.value + ']')).join(' ')
             )
             .join('\n');
         case 'Select':

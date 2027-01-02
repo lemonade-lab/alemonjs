@@ -70,8 +70,9 @@ export const useGuild = (event?: ActionContext) => {
       const { Platform: platform, BotId: botId } = valueEvent;
       const data = result.data as { allowsProactiveMessages?: boolean; AllowProactiveMessages?: boolean } | undefined;
       const enabled = data?.allowsProactiveMessages ?? data?.AllowProactiveMessages;
-      if (platform === 'qq-bot' && botId && params.guildId && result.code === ResultCode.Ok && typeof enabled === 'boolean')
-        socialContacts.recordPermission({ platform, botId }, params.guildId, enabled, started);
+
+      if (platform === 'qq-bot' && botId && params.guildId && result.code === ResultCode.Ok && typeof enabled === 'boolean') { socialContacts.recordPermission({ platform, botId }, params.guildId, enabled, started); }
+
       return result;
     },
     /** Read-only role and explicit grants. A route being registered is not a permission grant. */
@@ -79,34 +80,39 @@ export const useGuild = (event?: ActionContext) => {
       const { Platform, BotId, GuildId } = valueEvent;
       const unknown = { verified: false, role: 'unknown', permissions: [] as { permission: string; authorized: boolean }[] };
       const target = resolveActionTarget(valueEvent);
+
       if (
-        !Platform ||
-        !BotId ||
-        !GuildId ||
-        valueEvent.IsPrivate ||
-        (event?.BotId && event.BotId !== BotId) ||
-        (target && (target.scope === 'group' ? target.targetId !== GuildId : target.scope !== 'channel'))
-      )
-        return unknown;
+        !Platform
+        || !BotId
+        || !GuildId
+        || valueEvent.IsPrivate
+        || (event?.BotId && event.BotId !== BotId)
+        || (target && (target.scope === 'group' ? target.targetId !== GuildId : target.scope !== 'channel'))
+      ) { return unknown; }
       if (Platform === 'qq-bot') {
-        if (target?.scope !== 'group') return unknown;
+        if (target?.scope !== 'group') { return unknown; }
         const result = await call('guild.bot.info', { guildId: GuildId });
-        if (result.code !== ResultCode.Ok || !result.data?.userId) return unknown;
+
+        if (result.code !== ResultCode.Ok || !result.data?.userId) { return unknown; }
         const { role, adminPermissions } = result.data;
         const permissions = Array.isArray(adminPermissions)
           ? adminPermissions
               .filter(p => typeof p?.permission === 'string' && typeof p.authorized === 'boolean')
               .map(({ permission, authorized }) => ({ permission, authorized }))
           : [];
+
         return { verified: true, role: String(role || 'unknown'), permissions };
       }
-      if (!['onebot', 'icqq', 'milky', 'telegram'].includes(Platform)) return unknown;
+      if (!['onebot', 'icqq', 'milky', 'telegram'].includes(Platform)) { return unknown; }
       const userId = Platform === 'onebot' && guildCapabilities(Platform).v12 ? BotId.slice(BotId.indexOf(':') + 1) : BotId;
-      if (!userId) return unknown;
+
+      if (!userId) { return unknown; }
       const result = await useMember(valueEvent)[0].info({ userId, guildId: GuildId });
-      if (result.code !== ResultCode.Ok) return unknown;
+
+      if (result.code !== ResultCode.Ok) { return unknown; }
       try {
         const { role } = guildMemberProfile(Platform, result.data, GuildId, userId, true);
+
         return { ...unknown, verified: true, role };
       } catch {
         return unknown;
@@ -114,17 +120,22 @@ export const useGuild = (event?: ActionContext) => {
     },
     async capabilities() {
       const features = guildCapabilities(valueEvent.Platform ?? '');
-      if (!features.v12 && valueEvent.Platform !== 'telegram') return features;
+
+      if (!features.v12 && valueEvent.Platform !== 'telegram') { return features; }
       const live = await call('guild.capabilities', { guildId: valueEvent.GuildId });
-      if (!features.v12) return { ...features, muteAll: live.code === ResultCode.Ok && live.data?.muteAll === true };
+
+      if (!features.v12) { return { ...features, muteAll: live.code === ResultCode.Ok && live.data?.muteAll === true }; }
+
       return { ...features, rename: live.code === ResultCode.Ok && live.data?.rename === true };
     },
     async muteState(params: MessagingActionMap['guild.mute.get'][0] = {}): Promise<Result<MessagingActionMap['guild.mute.get'][1]>> {
-      if (guildCapabilities(valueEvent.Platform ?? '').muteState !== 'derived') return call('guild.mute.get', params);
+      if (guildCapabilities(valueEvent.Platform ?? '').muteState !== 'derived') { return call('guild.mute.get', params); }
       const guildId = params.guildId ?? valueEvent.GuildId;
-      if (!guildId) return createResult(ResultCode.FailParams, '缺少群 ID', null);
+
+      if (!guildId) { return createResult(ResultCode.FailParams, '缺少群 ID', null); }
       const result = await useMember(valueEvent)[0].list({ guildId });
-      if (result.code !== ResultCode.Ok) return createResult(result.code, result.message, null);
+
+      if (result.code !== ResultCode.Ok) { return createResult(result.code, result.message, null); }
       try {
         return createResult(ResultCode.Ok, 'guild.mute.get', memberMuteState(result.data, guildId));
       } catch {
@@ -183,8 +194,8 @@ export const useGuild = (event?: ActionContext) => {
         });
         const result = results.find(item => item.code === ResultCode.Ok);
 
-        if (result && result.data !== false && valueEvent.Platform && valueEvent.BotId)
-          socialContacts.recordRemoval({ platform: valueEvent.Platform, botId: valueEvent.BotId }, { scope: 'group', id: gid }, started);
+        if (result && result.data !== false && valueEvent.Platform && valueEvent.BotId) { socialContacts.recordRemoval({ platform: valueEvent.Platform, botId: valueEvent.BotId }, { scope: 'group', id: gid }, started); }
+
         return result || results[0] || createResult(ResultCode.Warn, translate('result.leave.not.supported.or.failed'), null);
       } catch {
         return createResult(ResultCode.Fail, translate('result.failed.to.leave.guild'), null);

@@ -11,19 +11,22 @@ export const formatBubbleContent = (items: DataEnums[], hideUnsupported?: boolea
       if (item.type === 'Text') {
         const wraps: Record<string, string> = { block: '`', italic: '*', bold: '**', strikethrough: '~~' };
         const wrap = wraps[item.options?.style];
+
         return wrap ? `${wrap}${item.value}${wrap}` : item.value;
       }
       if (item.type === 'Link') {
         return `[${item.value}](${item.options?.link ?? item.value})`;
       }
       if (item.type === 'Mention') {
-        if (!item.value || item.value === 'everyone' || item.value === 'all') return '<@everyone>';
-        if (item.options?.belong === 'user') return `<@${item.value}>`;
-        if (item.options?.belong === 'channel') return `<#${item.value}>`;
+        if (!item.value || item.value === 'everyone' || item.value === 'all') { return '<@everyone>'; }
+        if (item.options?.belong === 'user') { return `<@${item.value}>`; }
+        if (item.options?.belong === 'channel') { return `<#${item.value}>`; }
+
         return '';
       }
-      if (item.type === 'Image' || item.type === 'ImageFile' || item.type === 'ImageURL') return '';
+      if (item.type === 'Image' || item.type === 'ImageFile' || item.type === 'ImageURL') { return ''; }
       const fallback = dataEnumToBubbleText(item, hideUnsupported);
+
       return fallback ? `\n\n${fallback}\n\n` : '';
     })
     .join('');
@@ -244,6 +247,7 @@ export const buildBubbleMdContent = (mdAndButtons: DataEnums[]): string => {
             return String(value);
           }
         });
+
         contentMd += joinMarkdownParts(md, parts);
       } else if ((item.type === 'BT.group' || item.type === 'ButtonGroup') && item.value.length > 0 && typeof item.value !== 'string') {
         contentMd += `<box  classWind="mt-2" variant="borderless" >${item.value

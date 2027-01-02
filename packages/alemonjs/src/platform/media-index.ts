@@ -64,17 +64,17 @@ export class MediaIndex {
         throw new Error('Unexpected media index version or namespace');
       }
     }
-    const validIndex =
-      index?.version && Array.isArray(index.entries) && index.entries.every(valid) && new Set(index.entries.map(e => e.key)).size === index.entries.length;
-    const validState =
-      state?.version &&
-      (state.capacity === undefined || validCapacity(state.capacity)) &&
-      validLeases(state.leases) &&
-      timestamps(state.grace) &&
-      (state.validity === undefined || timestamps(state.validity)) &&
-      (state.sent === undefined || timestamps(state.sent)) &&
-      timestamps(state.retired) &&
-      Number.isFinite(state.quietUntil);
+    const validIndex
+      = index?.version && Array.isArray(index.entries) && index.entries.every(valid) && new Set(index.entries.map(e => e.key)).size === index.entries.length;
+    const validState
+      = state?.version
+      && (state.capacity === undefined || validCapacity(state.capacity))
+      && validLeases(state.leases)
+      && timestamps(state.grace)
+      && (state.validity === undefined || timestamps(state.validity))
+      && (state.sent === undefined || timestamps(state.sent))
+      && timestamps(state.retired)
+      && Number.isFinite(state.quietUntil);
     const legacy = index?.version === 1;
     const uncertain = !validState && (side !== undefined || (raw !== undefined && (!validIndex || !legacy || !validLeases(index.leases ?? {}))));
 

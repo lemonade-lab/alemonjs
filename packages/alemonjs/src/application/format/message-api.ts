@@ -24,16 +24,18 @@ async function sendDirectRequest(
   const event = getCurrentEvent();
   const bot = typeof destination === 'string' ? BotId : destination.BotId;
   const platform = !bot || bot === event?.BotId ? event?.Platform : undefined;
-  if (!needsMediaPreparation(items, platform)) return submit(items);
+
+  if (!needsMediaPreparation(items, platform)) { return submit(items); }
   let target: ActionTarget;
+
   if (typeof destination === 'string') {
     const match = /^(GROUP|C2C):(.+)$/.exec(destination);
-    if (match) target = { scope: match[1] === 'GROUP' ? 'group' : 'c2c', targetId: match[2], BotId };
-    else if (platform && legacyScope && platform !== 'qq-bot') target = { scope: legacyScope, targetId: destination, BotId: bot ?? event?.BotId };
-    else return submit(items);
-  } else target = destination;
+
+    if (match) { target = { scope: match[1] === 'GROUP' ? 'group' : 'c2c', targetId: match[2], BotId }; } else if (platform && legacyScope && platform !== 'qq-bot') { target = { scope: legacyScope, targetId: destination, BotId: bot ?? event?.BotId }; } else { return submit(items); }
+  } else { target = destination; }
   const context = { BotId: target.BotId ?? event?.BotId, Platform: platform };
   const { prepared, result } = await deliverMedia(items, context, target, undefined, submit);
+
   return result.concat(await sendDeferredControls(platform, items, prepared.controls, result, submit));
 }
 
@@ -96,8 +98,7 @@ export class MessageDirect {
       const results = await sendDirect(
         params.format,
         params.SpaceId,
-        format =>
-          sendAction({
+        format => sendAction({
             action: 'message.send.channel',
             payload: {
               ChannelId: params.SpaceId,
@@ -141,8 +142,7 @@ export class MessageDirect {
       const results = await sendDirect(
         params.format,
         params.OpenID,
-        format =>
-          sendAction({
+        format => sendAction({
             action: 'message.send.user',
             payload: {
               UserId: params.OpenID,
@@ -181,8 +181,7 @@ export class MessageDirect {
     markEventSendAttempt();
 
     try {
-      const results = await sendDirect(params.format, params.target, format =>
-        sendAction({
+      const results = await sendDirect(params.format, params.target, format => sendAction({
           action: 'message.send.target',
           payload: {
             target: params.target,

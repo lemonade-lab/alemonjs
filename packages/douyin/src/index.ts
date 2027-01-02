@@ -134,8 +134,8 @@ const main = () => {
     const actor = notice.type?.startsWith('group.member-') || notice.type === 'group.admin' ? notice.target : notice.operator ?? notice.sender ?? notice.target;
     const UserId = String(actor?.id ?? '');
     const [IsMaster, UserKey] = getMaster(UserId);
-    const name =
-      notice.type === 'message.reaction' && isGroup
+    const name
+      = notice.type === 'message.reaction' && isGroup
         ? notice.is_set === false
           ? 'message.reaction.remove'
           : 'message.reaction.add'
@@ -286,10 +286,10 @@ const main = () => {
       return consume([createResult(ResultCode.FailParams, 'BotId 或会话范围无效', null)]);
     }
     if (
-      data.action === 'message.send' ||
-      data.action === 'message.send.target' ||
-      data.action === 'message.send.channel' ||
-      data.action === 'message.send.user'
+      data.action === 'message.send'
+      || data.action === 'message.send.target'
+      || data.action === 'message.send.channel'
+      || data.action === 'message.send.user'
     ) {
       const conversationId = String(event?.conversation_id ?? event?.conversation_short_id ?? target?.targetId ?? payload.ChannelId ?? payload.UserId ?? '');
       const conversationType = event?.conversation_type ?? (target?.scope === 'group' || data.action === 'message.send.channel' ? 'group' : 'private');

@@ -90,7 +90,7 @@ export async function renderCanvas(canvas: ReplyCanvas, values: Values, avatar?:
       } else if (layer.type === 'text') {
         if (drawText(ctx, layer, substitute(layer.text, values))) {
           clipped = true;
-          for (const match of layer.text.matchAll(token)) clippedKeys.add(match[1]);
+          for (const match of layer.text.matchAll(token)) { clippedKeys.add(match[1]); }
         }
       } else {
         const dynamic = layer.asset === '@avatar';

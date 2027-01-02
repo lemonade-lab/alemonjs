@@ -49,19 +49,21 @@ export function createDriver(ctx: Context, SDK: any = IRC) {
     return { queued: true };
   };
   const joined = new Set<string>();
+
   client.on('join', (e: any) => {
-    if (e.nick === client.user.nick) joined.add(e.channel);
+    if (e.nick === client.user.nick) { joined.add(e.channel); }
   });
   client.on('part', (e: any) => {
-    if (e.nick === client.user.nick) joined.delete(e.channel);
+    if (e.nick === client.user.nick) { joined.delete(e.channel); }
   });
   client.on('kick', (e: any) => {
-    if (e.kicked === client.user.nick) joined.delete(e.channel);
+    if (e.kicked === client.user.nick) { joined.delete(e.channel); }
   });
   client.on('close', () => joined.clear());
   const actions = {
     'social.directory': ({ params: { kind } }: any) => {
-      if (kind !== 'groups') throw Error('Expected channels');
+      if (kind !== 'groups') { throw Error('Expected channels'); }
+
       return { items: [...joined].map(id => ({ id, name: id })) };
     },
     ...sendActions((t, f) => {
@@ -94,8 +96,7 @@ export function createDriver(ctx: Context, SDK: any = IRC) {
   return {
     client,
     actions,
-    start: () =>
-      client.connect({
+    start: () => client.connect({
         host: c.host,
         port: c.port ?? 6697,
         tls: c.tls !== false,

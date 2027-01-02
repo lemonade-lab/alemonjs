@@ -14,8 +14,8 @@ export function startDirectAdapter(
   } = {}
 ) {
   const cbp = dependencies.cbp ?? cbpPlatform(`ws://127.0.0.1:${process.env.port || 17117}`);
-  const manager =
-    dependencies.manager ?? createAccountManager({ accountsDir: config.accounts_dir, disabledAccounts: config.disabled_accounts, warmupOnRestore: false });
+  const manager
+    = dependencies.manager ?? createAccountManager({ accountsDir: config.accounts_dir, disabledAccounts: config.disabled_accounts, warmupOnRestore: false });
   const adapter = new DouyinAdapter(manager.accounts, event => cbp.send(event), config.bot_id);
   let stopped = false;
   const controller = new AbortController();

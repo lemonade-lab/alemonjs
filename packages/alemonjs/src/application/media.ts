@@ -51,14 +51,14 @@ export const assertMediaOwner = (image: MediaImage, context: ActionContext, targ
   const botId = target?.BotId ?? context.BotId;
 
   if (
-    typeof image.id !== 'string' ||
-    !image.id ||
-    typeof image.reference !== 'string' ||
-    !image.reference ||
-    typeof image.owner?.platform !== 'string' ||
-    !image.owner.platform ||
-    typeof image.owner.botId !== 'string' ||
-    !image.owner.botId
+    typeof image.id !== 'string'
+    || !image.id
+    || typeof image.reference !== 'string'
+    || !image.reference
+    || typeof image.owner?.platform !== 'string'
+    || !image.owner.platform
+    || typeof image.owner.botId !== 'string'
+    || !image.owner.botId
   ) {
     throw new Error('Invalid media resource');
   }
@@ -72,8 +72,8 @@ export const assertMediaOwner = (image: MediaImage, context: ActionContext, targ
     throw new InvalidResource('Image resource has expired', 'MEDIA_EXPIRED');
   }
   if (
-    image.target &&
-    ((image.target.BotId && image.target.BotId !== image.owner.botId) || image.target.scope !== target?.scope || image.target.targetId !== target.targetId)
+    image.target
+    && ((image.target.BotId && image.target.BotId !== image.owner.botId) || image.target.scope !== target?.scope || image.target.targetId !== target.targetId)
   ) {
     throw new InvalidResource('Media resource belongs to a different conversation');
   }
@@ -85,16 +85,14 @@ export class MediaPreparationError extends Error {
   }
 }
 
-export const hasStructuredMedia = (items: any[]): boolean =>
-  items.some(
+export const hasStructuredMedia = (items: any[]): boolean => items.some(
     item => Boolean(item.media) || ((item.type === 'Markdown' || item.type === 'MD.blockquote') && Array.isArray(item.value) && hasStructuredMedia(item.value))
   );
 
 // Legacy URL and Buffer nodes can also form unsupported combinations.
-export const needsMediaPreparation = (items: DataEnums[], platform?: string) =>
-  hasStructuredMedia(items) ||
-  needsPlan(items, platform) ||
-  (platform === 'qq-bot' && items.some(item => item.type === 'Markdown' && hasImageNode(item.value)));
+export const needsMediaPreparation = (items: DataEnums[], platform?: string) => hasStructuredMedia(items)
+  || needsPlan(items, platform)
+  || (platform === 'qq-bot' && items.some(item => item.type === 'Markdown' && hasImageNode(item.value)));
 
 function hasImageNode(items: ReadonlyArray<{ type: string; value?: unknown }>): boolean {
   return items.some(item => item.type === 'MD.image' || (item.type === 'MD.blockquote' && Array.isArray(item.value) && hasImageNode(item.value)));
@@ -115,11 +113,13 @@ function validateImages(snapshot: DataEnums[], context: ActionContext, target?: 
       }
     }
   };
+
   validate(snapshot);
 }
 
 async function capabilities(call: ReturnType<typeof createActionCaller>) {
   const result = await call('media.resource.capabilities', {});
+
   return result.code === ResultCode.Ok ? result.data : undefined;
 }
 
@@ -131,11 +131,13 @@ export async function inspectMessageMedia(
   strategy: DeliveryStrategy = 'auto'
 ): Promise<MessageInspection> {
   const snapshot = cloneDeep(format);
+
   try {
-    if (!snapshot?.length) throw new InvalidResource('Empty message', 'MESSAGE_CONVERSION_FAILED');
+    if (!snapshot?.length) { throw new InvalidResource('Empty message', 'MESSAGE_CONVERSION_FAILED'); }
     validateImages(snapshot, context, target);
   } catch (error) {
     const requested = snapshot?.some(item => item.type === 'Markdown' || item.type === 'MarkdownOriginal') ? 'markdown' : 'message';
+
     return {
       strategy,
       supported: false,
@@ -191,13 +193,13 @@ export const prepareMessageMedia = async (
           const md = caps?.usages?.markdown;
 
           if (
-            storage &&
-            usage === 'markdown' &&
-            image.kind === 'media-source' &&
-            !image.source.url &&
-            md?.externalUrl &&
-            md.available !== false &&
-            (reason === 'MEDIA_QUOTA_EXCEEDED' || reason === 'MEDIA_TOO_LARGE' || reason === 'MEDIA_USAGE_UNSUPPORTED')
+            storage
+            && usage === 'markdown'
+            && image.kind === 'media-source'
+            && !image.source.url
+            && md?.externalUrl
+            && md.available !== false
+            && (reason === 'MEDIA_QUOTA_EXCEEDED' || reason === 'MEDIA_TOO_LARGE' || reason === 'MEDIA_USAGE_UNSUPPORTED')
           ) {
             const value = await storage.upload(image.source);
 
@@ -215,8 +217,7 @@ export const prepareMessageMedia = async (
         if (resource.usage !== usage) {
           throw new Error('Adapter returned a resource for a different usage');
         }
-        if (image.kind === 'media-resource' || (result as { reused?: boolean }).reused) reused = true;
-        else uploaded = true;
+        if (image.kind === 'media-resource' || (result as { reused?: boolean }).reused) { reused = true; } else { uploaded = true; }
         resources.push(resource);
         output.push({ ...item, value: resource.reference, media: usage === 'message' ? resource : undefined });
       } else {
@@ -230,9 +231,9 @@ export const prepareMessageMedia = async (
   try {
     validateImages(snapshot, context, target);
     if (
-      strategy !== undefined ||
-      needsPlan(snapshot, context.Platform) ||
-      (storage && snapshot.some(item => item.type === 'Markdown') && hasStructuredMedia(snapshot))
+      strategy !== undefined
+      || needsPlan(snapshot, context.Platform)
+      || (storage && snapshot.some(item => item.type === 'Markdown') && hasStructuredMedia(snapshot))
     ) {
       caps = effectiveCapabilities(context, target, await capabilities(call));
     }
@@ -246,24 +247,25 @@ export const prepareMessageMedia = async (
       decision = planMedia(cloneDeep(snapshot), strategy ?? 'auto', caps, undefined, resolveUrl);
       uploaded = !!resolveUrl;
     }
-    if (decision.error) throw new MediaPreparationError(decision.error.message, resources, undefined, decision.error.code);
+    if (decision.error) { throw new MediaPreparationError(decision.error.message, resources, undefined, decision.error.code); }
     let prepared: DataEnums[];
     let controls: DataEnums[] | undefined;
+
     try {
       prepared = await walk(decision.format);
     } catch (error) {
       // Only known preparation failures are safe to retry. No message has been sent yet.
       if (
-        !(error instanceof MediaPreparationError) ||
-        (strategy !== 'fallback' && (strategy === 'strict' || context.Platform !== 'qq-bot' || error.reason !== 'MEDIA_QUOTA_EXCEEDED')) ||
-        decision.inspection.plan.degraded ||
-        !['MEDIA_QUOTA_EXCEEDED', 'MEDIA_TOO_LARGE', 'MEDIA_USAGE_UNSUPPORTED'].includes(error.reason)
-      )
-        throw error;
+        !(error instanceof MediaPreparationError)
+        || (strategy !== 'fallback' && (strategy === 'strict' || context.Platform !== 'qq-bot' || error.reason !== 'MEDIA_QUOTA_EXCEEDED'))
+        || decision.inspection.plan.degraded
+        || !['MEDIA_QUOTA_EXCEEDED', 'MEDIA_TOO_LARGE', 'MEDIA_USAGE_UNSUPPORTED'].includes(error.reason)
+      ) { throw error; }
       const recovery = recoverImage(snapshot, caps, error.reason, context.Platform === 'qq-bot');
+
       decision = recovery.decision;
       controls = recovery.controls;
-      if (decision.error || !decision.inspection.plan.degraded) throw error;
+      if (decision.error || !decision.inspection.plan.degraded) { throw error; }
       prepared = await walk(decision.format);
     }
     const delivery = decision.inspection.plan;
@@ -271,6 +273,7 @@ export const prepareMessageMedia = async (
     if (resources.length || uploaded) {
       Object.assign(delivery, { reused, uploaded });
     }
+
     return { format: prepared, resources, delivery, controls };
   } catch (error) {
     if (error instanceof MediaPreparationError) {
@@ -321,23 +324,24 @@ export async function keyboardRecovery(
 ) {
   const failure = results[0]?.media;
   const receipt = results[0]?.data;
-  if (receipt && typeof receipt === 'object' && ('id' in receipt || 'message_id' in receipt || 'messageId' in receipt || 'MessageId' in receipt)) return;
+
+  if (receipt && typeof receipt === 'object' && ('id' in receipt || 'message_id' in receipt || 'messageId' in receipt || 'MessageId' in receipt)) { return; }
   if (
-    results.length !== 1 ||
-    results[0].code !== ResultCode.Fail ||
-    failure?.stage !== 'send' ||
-    failure.reason !== 'MESSAGE_COMBINATION_UNSUPPORTED' ||
-    failure.rejectedBeforeDelivery !== true ||
-    !prepared.delivery ||
-    prepared.delivery.degraded ||
-    !prepared.format.some(i => i.type === 'BT.group' || i.type === 'ButtonGroup')
-  )
-    return;
+    results.length !== 1
+    || results[0].code !== ResultCode.Fail
+    || failure?.stage !== 'send'
+    || failure.reason !== 'MESSAGE_COMBINATION_UNSUPPORTED'
+    || failure.rejectedBeforeDelivery !== true
+    || !prepared.delivery
+    || prepared.delivery.degraded
+    || !prepared.format.some(i => i.type === 'BT.group' || i.type === 'ButtonGroup')
+  ) { return; }
   const learned = learnKeyboardLimit(prepared.format, context, target);
-  if (prepared.delivery.actual !== 'message' || strategy === 'strict' || (learned && learned !== 'image' && learned !== 'text')) return;
+
+  if (prepared.delivery.actual !== 'message' || strategy === 'strict' || (learned && learned !== 'image' && learned !== 'text')) { return; }
   const replacement = await prepareMessageMedia(prepared.format, context, target, 'auto', sendScope);
-  if (replacement.controls || (replacement.delivery.actual === 'markdown' && replacement.delivery.converted && !replacement.delivery.degraded))
-    return replacement;
+
+  if (replacement.controls || (replacement.delivery.actual === 'markdown' && replacement.delivery.converted && !replacement.delivery.degraded)) { return replacement; }
 }
 
 // The application sees the final plan even when the adapter runs remotely.
@@ -352,21 +356,22 @@ const newDelivery = () => ({
   expiredResourceRecovered: 0
 });
 const deliveries = new Map<string, ReturnType<typeof newDelivery>>();
+
 function deliveryKey(context: ActionContext) {
   return JSON.stringify([context.Platform, context.BotId]);
 }
 export function deliveryStats(context: ActionContext) {
   const counts = deliveries.get(deliveryKey(context)) ?? newDelivery();
+
   return { ...counts, degradedRate: counts.delivered ? counts.degraded / counts.delivered : 0 };
 }
 
 function containsReference(items: ReadonlyArray<{ type: string; value?: unknown; media?: MediaImage }>): boolean {
   return items.some(
-    i =>
-      i.media?.kind === 'media-resource' ||
-      i.type === 'MarkdownOriginal' ||
-      (typeof i.value === 'string' && i.value.includes('qqbot-media://')) ||
-      (['Markdown', 'MD.blockquote'].includes(i.type) && Array.isArray(i.value) && containsReference(i.value))
+    i => i.media?.kind === 'media-resource'
+      || i.type === 'MarkdownOriginal'
+      || (typeof i.value === 'string' && i.value.includes('qqbot-media://'))
+      || (['Markdown', 'MD.blockquote'].includes(i.type) && Array.isArray(i.value) && containsReference(i.value))
   );
 }
 
@@ -380,7 +385,8 @@ export function deliverMedia(
   return runMediaSend(async scope => {
     const key = deliveryKey({ ...context, BotId: target?.BotId ?? context.BotId });
     const counts = deliveries.get(key) ?? newDelivery();
-    if (!deliveries.has(key) && deliveries.size >= 256) deliveries.delete(deliveries.keys().next().value);
+
+    if (!deliveries.has(key) && deliveries.size >= 256) { deliveries.delete(deliveries.keys().next().value); }
     deliveries.set(key, counts);
     counts.attempts++;
     try {
@@ -390,21 +396,23 @@ export function deliverMedia(
       let result = await submitMedia(prepared, submit);
       const failure = (result[0] as { media?: { stage?: string; reason?: string; rejectedBeforeDelivery?: boolean } })?.media;
       const transfer = failure?.reason === 'MEDIA_TRANSFER_FAILED';
-      if (transfer) counts.imageTransferFailed++;
-      const recoverImageSend =
-        context.Platform === 'qq-bot' &&
-        result.length === 1 &&
-        result[0].code === ResultCode.Fail &&
-        failure?.stage === 'send' &&
-        failure.rejectedBeforeDelivery === true &&
-        (transfer || failure.reason === 'MEDIA_EXPIRED') &&
-        !result[0].data &&
-        prepared.format.some(i => i.type === 'Markdown' && hasImageNode(i.value)) &&
-        !prepared.delivery?.degraded &&
-        !containsReference(original);
+
+      if (transfer) { counts.imageTransferFailed++; }
+      const recoverImageSend
+        = context.Platform === 'qq-bot'
+        && result.length === 1
+        && result[0].code === ResultCode.Fail
+        && failure?.stage === 'send'
+        && failure.rejectedBeforeDelivery === true
+        && (transfer || failure.reason === 'MEDIA_EXPIRED')
+        && !result[0].data
+        && prepared.format.some(i => i.type === 'Markdown' && hasImageNode(i.value))
+        && !prepared.delivery?.degraded
+        && !containsReference(original);
       const retry = recoverImageSend
         ? await prepareMessageMedia(original, context, target, strategy, scope)
         : await keyboardRecovery(result, prepared, context, target, strategy, scope);
+
       if (retry) {
         prepared = retry;
         result = await submitMedia(retry, submit);
@@ -412,11 +420,11 @@ export function deliverMedia(
       if (result?.some(r => r.code === ResultCode.Ok)) {
         counts.delivered++;
         if (recoverImageSend) {
-          if (transfer) counts.imageTransferRecovered++;
-          else counts.expiredResourceRecovered++;
+          if (transfer) { counts.imageTransferRecovered++; } else { counts.expiredResourceRecovered++; }
         }
-        if (prepared.delivery?.degraded) counts.degraded++;
-      } else counts.failed++;
+        if (prepared.delivery?.degraded) { counts.degraded++; }
+      } else { counts.failed++; }
+
       return { prepared, result };
     } catch (error) {
       counts.failed++;
@@ -428,6 +436,7 @@ export function deliverMedia(
 // Process-local counts for successfully delivered QQ image bodies with buttons.
 // Count a split only once, regardless of the outcome of the second request.
 const cards = { delivered: 0, split: 0, controlsFailed: 0 };
+
 export async function sendDeferredControls(
   platform: string | undefined,
   original: DataEnums[],
@@ -435,22 +444,25 @@ export async function sendDeferredControls(
   results: readonly { code: number }[],
   submit: (items: DataEnums[]) => Promise<Result[]>
 ): Promise<Result[]> {
-  if (results.length !== 1 || results[0].code !== ResultCode.Ok) return [];
+  if (results.length !== 1 || results[0].code !== ResultCode.Ok) { return []; }
   const card = platform === 'qq-bot' && original.some(i => i.type === 'Image') && original.some(i => i.type === 'BT.group' || i.type === 'ButtonGroup');
-  if (card) cards.delivered++;
-  if (!controls?.length) return [];
-  if (card) cards.split++;
+
+  if (card) { cards.delivered++; }
+  if (!controls?.length) { return []; }
+  if (card) { cards.split++; }
   // Keep the image receipt first. Never replay it even when the second request fails.
   let receipts: Result[] = [];
+
   try {
     receipts = await submit([{ type: 'Markdown', value: [{ type: 'MD.content', value: '快捷操作' }] }, ...controls]);
   } catch {
     // Ambiguous transport failure. Only report it, never retry.
   }
-  if (!receipts?.length) receipts = [{ code: ResultCode.Fail, message: 'No receipt for deferred controls', data: null }];
+  if (!receipts?.length) { receipts = [{ code: ResultCode.Fail, message: 'No receipt for deferred controls', data: null }]; }
   if (card) {
-    if (receipts.some(r => r.code !== ResultCode.Ok)) cards.controlsFailed++;
+    if (receipts.some(r => r.code !== ResultCode.Ok)) { cards.controlsFailed++; }
     logger.info('[qq-bot][MediaDelivery]', { ...cards, splitRate: cards.split / cards.delivered });
   }
+
   return receipts;
 }

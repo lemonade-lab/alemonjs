@@ -42,13 +42,16 @@ export const createCallHandler = valueEvent => {
         return;
       }
       const reason = pluginAdmission(valueEvent, meta?.appName);
+
       if (reason) {
         traceStep(valueEvent, reason, meta?.appName);
-        if (reason === '维护中' && meta?.notifyMaintenance?.()) await maintenanceReply(valueEvent).catch(() => {});
+        if (reason === '维护中' && meta?.notifyMaintenance?.()) { await maintenanceReply(valueEvent).catch(() => {}); }
         advance();
+
         return;
       }
       const release = enterHandler(meta?.appName);
+
       traceStep(valueEvent, '进入处理器', meta?.appName);
       const started = performance.now();
       const owner = index;
@@ -64,7 +67,7 @@ export const createCallHandler = valueEvent => {
           phase: meta?.phase
         });
 
-        if (advanced || res !== true || owner === currents.length - 1) meta?.report?.('completed');
+        if (advanced || res !== true || owner === currents.length - 1) { meta?.report?.('completed'); }
         countHandler(meta?.appName, performance.now() - started, false);
         // return true → 局部中间件放行，继续执行 children handler
         // return void/false → 处理完毕或拦截，停止当前链
@@ -86,8 +89,8 @@ export const createCallHandler = valueEvent => {
           return;
         }
         finishCurrentTrace('error');
-        const shouldContinue =
-          meta?.appName && meta?.phase
+        const shouldContinue
+          = meta?.appName && meta?.phase
             ? await dispatchEventError({
                 event: valueEvent,
                 error: err,

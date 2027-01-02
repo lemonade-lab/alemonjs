@@ -109,9 +109,9 @@ export async function startDingtalk(
           InteractionData: typeof data.interaction === 'string' ? data.interaction : JSON.stringify(data.interaction)
         });
       }
-      const target =
-        data.target ??
-        (data.private ? { scope: 'c2c', targetId: data.open ?? data.user } : data.channel ? { scope: 'channel', targetId: data.channel } : undefined);
+      const target
+        = data.target
+        ?? (data.private ? { scope: 'c2c', targetId: data.open ?? data.user } : data.channel ? { scope: 'channel', targetId: data.channel } : undefined);
 
       if (key) {
         sending.add(key);

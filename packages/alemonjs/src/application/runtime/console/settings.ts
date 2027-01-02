@@ -68,10 +68,10 @@ export function pluginFields(s: Settings, name: string) {
       const key = def?.name;
 
       if (
-        typeof key !== 'string' ||
-        !/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(key) ||
-        Object.hasOwn(Object.prototype, key) ||
-        !['string', 'number', 'boolean'].includes(def.type)
+        typeof key !== 'string'
+        || !/^[a-zA-Z][a-zA-Z0-9_-]*$/.test(key)
+        || Object.hasOwn(Object.prototype, key)
+        || !['string', 'number', 'boolean'].includes(def.type)
       ) {
         return [];
       }
@@ -204,8 +204,7 @@ export function configureApp(s: Settings, name: string, patch: Record<string, un
     const path = ['apps', name, key];
 
     if (key === 'access') {
-      if (value === null) s.doc.deleteIn(path);
-      else {
+      if (value === null) { s.doc.deleteIn(path); } else {
         check(mapping(value), '无效范围');
         s.doc.setIn(path, value);
       }
@@ -243,10 +242,10 @@ function validateTree(value: unknown, depth = 0) {
 
 function validScope(s: Settings, name: string) {
   return (
-    isValidPackageName(name) &&
-    s.apps.some(app => app.name === name) &&
-    !['apps', 'processor', 'main', 'disabled_selects', 'constructor', 'prototype', '__proto__'].includes(name) &&
-    !fields.some(f => keys(f.path)[0] === name)
+    isValidPackageName(name)
+    && s.apps.some(app => app.name === name)
+    && !['apps', 'processor', 'main', 'disabled_selects', 'constructor', 'prototype', '__proto__'].includes(name)
+    && !fields.some(f => keys(f.path)[0] === name)
   );
 }
 
@@ -419,7 +418,8 @@ export function restoreConfiguration(s: Settings, data: Record<string, unknown>)
   validateTree(data);
   for (const field of fields) {
     const value = keys(field.path).reduce((v, k) => v?.[k], data);
-    if (value !== undefined) validateField(field, value);
+
+    if (value !== undefined) { validateField(field, value); }
   }
   validateAccessConfig(data);
   normalizeAppsConfig(data.apps);

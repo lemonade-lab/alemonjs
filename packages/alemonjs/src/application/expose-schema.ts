@@ -1,8 +1,7 @@
 import type { ExposeValueSchema } from '../types/expose/index.js';
 
 const own = (value: object, key: string) => Object.prototype.hasOwnProperty.call(value, key);
-const plain = (value: unknown): value is Record<string, unknown> =>
-  !!value && typeof value === 'object' && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
+const plain = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && (Object.getPrototypeOf(value) === Object.prototype || Object.getPrototypeOf(value) === null);
 
 /** 注册阶段先检查契约自身，避免未实现的 JSON Schema 约束被当成已经校验。 */
 export function assertExposeSchema(schema: ExposeValueSchema, depth = 0): void {
@@ -30,8 +29,8 @@ export function assertExposeSchema(schema: ExposeValueSchema, depth = 0): void {
   if (schema.description !== undefined && typeof schema.description !== 'string') {
     throw new Error('Invalid schema description');
   }
-  const bounds =
-    schema.type === 'string'
+  const bounds
+    = schema.type === 'string'
       ? ['minLength', 'maxLength']
       : schema.type === 'array'
       ? ['minItems', 'maxItems']
@@ -50,9 +49,9 @@ export function assertExposeSchema(schema: ExposeValueSchema, depth = 0): void {
     throw new Error('Invalid schema bounds');
   }
   if (
-    schema.type === 'string' &&
-    schema.enum !== undefined &&
-    (!Array.isArray(schema.enum) || !schema.enum.length || schema.enum.some(value => typeof value !== 'string'))
+    schema.type === 'string'
+    && schema.enum !== undefined
+    && (!Array.isArray(schema.enum) || !schema.enum.length || schema.enum.some(value => typeof value !== 'string'))
   ) {
     throw new Error('Invalid schema enum');
   }
@@ -64,8 +63,8 @@ export function assertExposeSchema(schema: ExposeValueSchema, depth = 0): void {
       throw new Error('Object schemas must declare properties and additionalProperties: false');
     }
     if (
-      schema.required !== undefined &&
-      (!Array.isArray(schema.required) || schema.required.some(key => typeof key !== 'string' || !own(schema.properties, key)))
+      schema.required !== undefined
+      && (!Array.isArray(schema.required) || schema.required.some(key => typeof key !== 'string' || !own(schema.properties, key)))
     ) {
       throw new Error('Invalid schema required properties');
     }
@@ -91,26 +90,26 @@ export function validateExposeValue(schema: ExposeValueSchema, value: unknown, p
       }
       const length = [...value].length;
 
-      return (schema.enum && !schema.enum.includes(value)) ||
-        (schema.minLength !== undefined && length < schema.minLength) ||
-        (schema.maxLength !== undefined && length > schema.maxLength)
+      return (schema.enum && !schema.enum.includes(value))
+        || (schema.minLength !== undefined && length < schema.minLength)
+        || (schema.maxLength !== undefined && length > schema.maxLength)
         ? path
         : undefined;
     }
     case 'integer':
     case 'number':
-      return typeof value !== 'number' ||
-        !Number.isFinite(value) ||
-        (schema.type === 'integer' && !Number.isSafeInteger(value)) ||
-        (schema.minimum !== undefined && value < schema.minimum) ||
-        (schema.maximum !== undefined && value > schema.maximum)
+      return typeof value !== 'number'
+        || !Number.isFinite(value)
+        || (schema.type === 'integer' && !Number.isSafeInteger(value))
+        || (schema.minimum !== undefined && value < schema.minimum)
+        || (schema.maximum !== undefined && value > schema.maximum)
         ? path
         : undefined;
     case 'array': {
       if (
-        !Array.isArray(value) ||
-        (schema.minItems !== undefined && value.length < schema.minItems) ||
-        (schema.maxItems !== undefined && value.length > schema.maxItems)
+        !Array.isArray(value)
+        || (schema.minItems !== undefined && value.length < schema.minItems)
+        || (schema.maxItems !== undefined && value.length > schema.maxItems)
       ) {
         return path;
       }

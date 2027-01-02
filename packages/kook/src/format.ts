@@ -23,8 +23,7 @@ const mardownMap = {
     return Number(hideUnsupported) >= 2 ? v.url : `[${v.text}](${v.url})`;
   },
   'MD.image': (_: any, hideUnsupported?: boolean | number) => (hideUnsupported ? '' : '[图片]'),
-  'MD.list': (item: any) =>
-    item.value
+  'MD.list': (item: any) => item.value
       .map((li: any) => {
         if (typeof li.value === 'object') {
           return `${li.value.index}. ${li.value.text ?? ''}`;

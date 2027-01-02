@@ -61,7 +61,7 @@ export class QQBotClients extends QQBotAPI {
   }
 
   async #loadSession() {
-    if (this.#sessionLoaded) return;
+    if (this.#sessionLoaded) { return; }
     this.#sessionLoaded = true;
     const botId = String(this.config.get('app_id') || '');
     const session = botId ? await this.#sessionStore.load(botId) : null;
@@ -74,21 +74,23 @@ export class QQBotClients extends QQBotAPI {
 
   #persistSession(immediate: boolean) {
     const botId = String(this.config.get('app_id') || '');
-    if (!botId || !this.#sessionId || this.#sequence === null) return;
+
+    if (!botId || !this.#sessionId || this.#sequence === null) { return; }
     this.#sessionWriter.save({ botId, sessionId: this.#sessionId, sequence: this.#sequence }, immediate);
   }
 
   #clearSession() {
     const botId = String(this.config.get('app_id') || '');
+
     this.#sessionId = null;
     this.#sequence = null;
-    if (botId) this.#sessionWriter.clear(botId);
+    if (botId) { this.#sessionWriter.clear(botId); }
   }
 
   #clearHeartbeat() {
     this.#heartbeatStart = undefined;
     this.#heartbeatAcknowledged = true;
-    if (this.getConnectionStatus().heartbeatRttMs !== undefined) this.updateConnectionStatus({ heartbeatRttMs: undefined });
+    if (this.getConnectionStatus().heartbeatRttMs !== undefined) { this.updateConnectionStatus({ heartbeatRttMs: undefined }); }
     if (this.#heartbeatTimer) {
       clearInterval(this.#heartbeatTimer);
       this.#heartbeatTimer = null;
@@ -427,7 +429,7 @@ export class QQBotClients extends QQBotAPI {
               this.#sessionId = String(d.session_id);
             }
             this.#persistSession(t === 'READY');
-            if (isDispatch(packet)) this.#handleDispatch(packet);
+            if (isDispatch(packet)) { this.#handleDispatch(packet); }
             if (t === 'READY' || t === 'RESUMED') {
               this.#reconnectAttempts = 0;
               this.updateConnectionStatus({
@@ -475,6 +477,7 @@ export class QQBotClients extends QQBotAPI {
           11: () => {
             this.#heartbeatAcknowledged = true;
             const heartbeatRttMs = this.#heartbeatStart === undefined ? undefined : Math.round(performance.now() - this.#heartbeatStart);
+
             this.#heartbeatStart = undefined;
             this.updateConnectionStatus({ heartbeatAcknowledged: true, heartbeatRttMs });
             console.debug('[ws-qqbot] heartbeat acknowledged');

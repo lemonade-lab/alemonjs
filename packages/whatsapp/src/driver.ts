@@ -102,8 +102,7 @@ export function createDriver(ctx: Context) {
     'me.info': () => client.request(`${account}`)
   };
 
-  actions['reaction.add'] = (p: any) =>
-    client.request(`${account}/messages`, 'POST', {
+  actions['reaction.add'] = (p: any) => client.request(`${account}/messages`, 'POST', {
       messaging_product: 'whatsapp',
       to: p.UserId ?? p.event?.UserId,
       type: 'reaction',

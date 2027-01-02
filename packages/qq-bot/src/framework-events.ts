@@ -35,8 +35,7 @@ export const normalizeJoinRequest = (raw: any, guildId = raw.group_openid): Join
   verification: raw.verify_info && { method: raw.verify_info.method, message: raw.verify_info.verify_message, questions: raw.verify_info.review_qa_list },
   approvedByStrategyId: raw.auto_approved?.strategy_id
 });
-const context = (items: string[] = []) =>
-  Object.fromEntries(
+const context = (items: string[] = []) => Object.fromEntries(
     items.map(item => {
       const at = item.indexOf('=');
 
@@ -44,8 +43,7 @@ const context = (items: string[] = []) =>
     })
   );
 
-export const normalizeAttachments = (attachments: any[] = []): MessageMediaItem[] =>
-  attachments.map(item => ({
+export const normalizeAttachments = (attachments: any[] = []): MessageMediaItem[] => attachments.map(item => ({
     Type:
       item.content_type === 'voice' || item.content_type?.startsWith('audio/')
         ? 'audio'

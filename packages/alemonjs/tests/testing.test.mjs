@@ -463,7 +463,7 @@ test('invalid mocks fail explicitly; error inspection and hanging disposal have 
   const result = await app.runHandler(async () => {
     try {
       await useMessage()[0].send({ format: Format.create().addText('x') });
-    } catch {}
+    } catch { /* Inspect the captured error below. */ }
   }, app.events.groupMessage());
   assert.match(result.errors[0].message, /Invalid mock results/);
   const stuck = createTestApp({ timeoutMs: 20 });

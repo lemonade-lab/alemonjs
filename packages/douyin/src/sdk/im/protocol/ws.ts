@@ -114,7 +114,7 @@ export interface AndroidFrontierWsCallbacks {
 }
 
 function toBytes(data: RawData): Uint8Array {
-  return Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
+  return Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
 }
 
 /** Android Frontier WS：连接 / 15s 心跳 / 指数退避重连 / 帧分发 */
@@ -307,7 +307,7 @@ export class AndroidFrontierWs {
         resolve(result);
       };
       const onMessage = (data: RawData) => {
-        const bytes = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data as ArrayBuffer);
+        const bytes = Buffer.isBuffer(data) ? data : Array.isArray(data) ? Buffer.concat(data) : Buffer.from(data);
         const result = extract(bytes);
 
         if (result !== undefined) {

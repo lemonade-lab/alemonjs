@@ -45,7 +45,7 @@ export interface ScheduleItem {
   /** Cron 表达式，用于 cron */
   cron?: CronExpression;
   /** 内部定时器句柄 */
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+
   _timer?: any;
   /** 所属应用名称 */
   appName?: string;

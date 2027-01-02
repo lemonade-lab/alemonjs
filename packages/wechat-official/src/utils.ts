@@ -150,6 +150,7 @@ export function sendActions(send: (target: Destination, format: any[], payload: 
         (p: any) => {
           const format = messageFormat(p.params);
           const nodes = portable?.convert(format) ?? format;
+
           return send(
             destination(p, action),
             nodes.map(n => (n.type === 'ImageFile' && !n.value.startsWith('file://') ? { ...n, value: pathToFileURL(n.value).href } : n)),
@@ -158,7 +159,9 @@ export function sendActions(send: (target: Destination, format: any[], payload: 
         }
       ])
   );
-  if (portable) actions['media.resource.capabilities'] = () => portable.capabilities;
+
+  if (portable) { actions['media.resource.capabilities'] = () => portable.capabilities; }
+
   return actions;
 }
 
@@ -305,10 +308,10 @@ export function withMedia(actions: Driver['actions'], supported: readonly string
       if (!types[type] || !supported.includes(type)) {
         throw new Error('Invalid media type');
       }
-      const source =
-        params.url ??
-        params.file ??
-        (params.filePath ? new URL(`file://${resolve(params.filePath)}`).href : params.data ? `base64://${params.data}` : undefined);
+      const source
+        = params.url
+        ?? params.file
+        ?? (params.filePath ? new URL(`file://${resolve(params.filePath)}`).href : params.data ? `base64://${params.data}` : undefined);
 
       if (!source) {
         throw new Error('Missing media source');

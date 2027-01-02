@@ -182,7 +182,9 @@ export const useMedia = (event?: ActionContext) => {
   const capabilities = async () => {
     const result = await call('media.resource.capabilities', {});
     const data = effectiveCapabilities(valueEvent, resolveActionTarget(valueEvent), result.code === ResultCode.Ok ? result.data : undefined);
-    if (!data) return result;
+
+    if (!data) { return result; }
+
     return result.code === ResultCode.Ok ? { ...result, data } : createResult(ResultCode.Ok, 'media.resource.capabilities', data);
   };
   const media = {
@@ -193,6 +195,7 @@ export const useMedia = (event?: ActionContext) => {
     /** Process-local aggregate. Does not fetch the remote inventory. */
     async gcStats() {
       const result = await call('media.resource.stats', { usage: 'markdown' });
+
       return {
         ...result,
         data:
@@ -210,9 +213,11 @@ export const useMedia = (event?: ActionContext) => {
     /** Fetch one page for its authoritative total. Missing limits never imply unlimited capacity. */
     async quota({ usage, snapshot }: { usage: MediaUsage; snapshot?: MediaCapabilities }): Promise<Result<MediaQuota>> {
       // A caller preparing a message may already have read capabilities for this account.
-      if (snapshot) return queryMediaQuota(call, snapshot, usage);
+      if (snapshot) { return queryMediaQuota(call, snapshot, usage); }
       const capabilities = await call('media.resource.capabilities', {});
-      if (capabilities.code !== ResultCode.Ok) return { ...capabilities, data: null };
+
+      if (capabilities.code !== ResultCode.Ok) { return { ...capabilities, data: null }; }
+
       return queryMediaQuota(call, capabilities.data, usage);
     },
     prepare: (params: MessagingActionMap['media.prepare'][0]) => call('media.prepare', params),
@@ -233,12 +238,15 @@ export async function queryMediaQuota(
   usage: MediaUsage
 ): Promise<Result<MediaQuota>> {
   const spec = capabilities?.usages?.[usage];
-  if (!spec?.list) return createResult(ResultCode.Warn, 'Platform cannot query this resource quota', null);
+
+  if (!spec?.list) { return createResult(ResultCode.Warn, 'Platform cannot query this resource quota', null); }
   const result = await call('media.resource.list', { usage });
-  if (result.code !== ResultCode.Ok) return { ...result, data: null };
+
+  if (result.code !== ResultCode.Ok) { return { ...result, data: null }; }
   const count = (n?: number) => (Number.isSafeInteger(n) && n >= 0 ? n : undefined);
   const used = count(result.data?.Total);
   const limit = count(spec.maxItems);
   const remaining = used !== undefined && limit !== undefined ? Math.max(0, limit - used) : undefined;
+
   return { code: ResultCode.Ok, message: 'media.quota', data: { limit, used, remaining, scope: spec.scope, checkedAt: Date.now() } };
 }

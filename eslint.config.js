@@ -46,6 +46,12 @@ export default [
   // Prettier（关闭与 Prettier 冲突的规则）
   prettier,
 
+  // Node.js ESM 测试和脚本也使用 process、Buffer、fetch 等内置全局变量。
+  {
+    files: ['packages/**/*.mjs'],
+    languageOptions: { globals: globals.node }
+  },
+
   // 针对所有 JS 文件的全局配置（可选，根据你需要）
   {
     files: ['**/*.js'],

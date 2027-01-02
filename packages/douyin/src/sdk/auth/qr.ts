@@ -311,8 +311,8 @@ function codeEncrypt(s: string): string {
 
   for (const ch of s) {
     const c = ch.codePointAt(0) ?? 0;
-    const bytes =
-      c <= 0x7f
+    const bytes
+      = c <= 0x7f
         ? [c]
         : c <= 0x7ff
         ? [0xc0 | ((c >> 6) & 0x1f), 0x80 | (c & 0x3f)]
@@ -388,8 +388,8 @@ function pickQrBizParams(params?: Record<string, unknown>): Record<string, strin
 
 function sessionFromConfirmed(http: DouyinHttp, qrToken: string, userData?: QrUserData): QrSession {
   // 新版 uid_tt cookie 已是 hash 形态；frontier device_id / 消息过滤需要数字 uid
-  const platformUid =
-    userData?.user_id_str ?? (userData?.user_id !== null && userData?.user_id !== undefined ? String(userData.user_id) : undefined) ?? http.jar.get('uid_tt');
+  const platformUid
+    = userData?.user_id_str ?? (userData?.user_id !== null && userData?.user_id !== undefined ? String(userData.user_id) : undefined) ?? http.jar.get('uid_tt');
 
   if (!platformUid) {
     throw new Error('confirmed but no platformUid (uid_tt cookie or user_data.user_id_str)');

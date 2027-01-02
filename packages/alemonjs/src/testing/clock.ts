@@ -8,7 +8,7 @@ export function createTestClock(initial = 0) {
   }
   let time = initial;
   let sequence = 0;
-  const tasks = new Map<number, { at: number; ms: number; repeat: boolean; callback: () => void }>();
+  const tasks = new Map<number, { at: number; ms: number; repeat: boolean; callback:() => void }>();
 
   return {
     now: () => time,

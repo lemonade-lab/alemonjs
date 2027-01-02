@@ -16,10 +16,11 @@ export type TaskOptions = {
 } & ({ mode: 'main'; handler: (ctx: { signal: AbortSignal }) => void | Promise<void> } | { mode: 'worker' | 'process'; handler: string | URL; data?: unknown });
 
 export function isolatedTask(opt: Extract<TaskOptions, { mode: 'worker' | 'process' }>, signal: AbortSignal) {
-  if (runtimeScope.getStore()) throw Error('隔离测试运行时禁止启动外部任务');
+  if (runtimeScope.getStore()) { throw Error('隔离测试运行时禁止启动外部任务'); }
   const entry = new URL('./task-runner.js', import.meta.url);
   const handler = pathToFileURL(realpathSync(opt.handler)).href;
   const input = { handler, data: structuredClone(opt.data) };
+
   return new Promise<void>((resolve, reject) => {
     const worker = opt.mode === 'worker' ? new Worker(entry, { workerData: input, execArgv: [] }) : undefined;
     const child = worker
@@ -30,28 +31,25 @@ export function isolatedTask(opt: Extract<TaskOptions, { mode: 'worker' | 'proce
       failed = false,
       ended = false;
     const terminate = () => {
-      if (worker) void worker.terminate();
-      else child.kill('SIGKILL');
+      if (worker) { void worker.terminate(); } else { child.kill('SIGKILL'); }
     };
     const abort = () => {
-      if (ended) return;
+      if (ended) { return; }
       timer = setTimeout(terminate, opt.graceMs ?? 3000);
-      if (worker) worker.postMessage({ abort: true });
-      else if (child.connected) child.send({ abort: true }, () => {});
+      if (worker) { worker.postMessage({ abort: true }); } else if (child.connected) { child.send({ abort: true }, () => {}); }
     };
     const finish = () => {
-      if (ended) return;
+      if (ended) { return; }
       ended = true;
       clearTimeout(timer);
       signal.removeEventListener('abort', abort);
-      if (signal.aborted) reject(signal.reason);
-      else if (ok && !failed) resolve();
-      else reject(Error('隔离任务退出异常'));
+      if (signal.aborted) { reject(signal.reason); } else if (ok && !failed) { resolve(); } else { reject(Error('隔离任务退出异常')); }
     };
     const message = (msg: any) => {
       ok = msg?.ok === true;
-      if (worker) terminate();
+      if (worker) { terminate(); }
     };
+
     signal.addEventListener('abort', abort, { once: true });
     if (worker) {
       worker.once('message', message);
@@ -63,7 +61,7 @@ export function isolatedTask(opt: Extract<TaskOptions, { mode: 'worker' | 'proce
       child.once('message', message);
       child.on('error', () => {
         failed = true;
-        if (!child.pid) finish();
+        if (!child.pid) { finish(); }
       });
       child.once('exit', finish);
       child.send(input, err => {
@@ -73,6 +71,6 @@ export function isolatedTask(opt: Extract<TaskOptions, { mode: 'worker' | 'proce
         }
       });
     }
-    if (signal.aborted) abort();
+    if (signal.aborted) { abort(); }
   });
 }

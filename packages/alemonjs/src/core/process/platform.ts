@@ -357,6 +357,7 @@ const handleMessage = (manager: ChildProcessManager, message: unknown) => {
 
   if (data?.type === 'ipc:data') {
     forwardFromPlatform(data.data);
+
     return;
   }
 
@@ -434,7 +435,7 @@ export function startPlatformAdapterWithFallback(): Promise<void> {
     return Promise.resolve();
   }
 
-  if (platformManager?.child && platformManager.child.exitCode === null && !platformManager.child.killed) {
+  if (platformManager?.child?.exitCode === null && !platformManager.child.killed) {
     return Promise.resolve();
   }
 

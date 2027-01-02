@@ -22,14 +22,14 @@ export const startTypingIndicator = (send: (duration: number) => Promise<unknown
   const maxDurationMs = options.maxDurationMs ?? 5 * 60 * 1000;
 
   if (
-    !Number.isInteger(duration) ||
-    duration < 1 ||
-    duration > 60 ||
-    !Number.isSafeInteger(intervalMs) ||
-    intervalMs < 1 ||
-    intervalMs >= duration * 1000 ||
-    !Number.isSafeInteger(maxDurationMs) ||
-    maxDurationMs < 1
+    !Number.isInteger(duration)
+    || duration < 1
+    || duration > 60
+    || !Number.isSafeInteger(intervalMs)
+    || intervalMs < 1
+    || intervalMs >= duration * 1000
+    || !Number.isSafeInteger(maxDurationMs)
+    || maxDurationMs < 1
   ) {
     throw new Error('Invalid typing duration, refresh interval or maximum duration');
   }

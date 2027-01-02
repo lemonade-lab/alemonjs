@@ -7,11 +7,13 @@ let phase: 'starting' | 'ready' | 'stopping' | 'safe' = 'starting';
 let beat: NodeJS.Timeout;
 let last = 0,
   delay = 0;
+
 function heartbeat() {
   const now = performance.now();
+
   delay = last ? Math.max(0, Math.round(now - last - 10000)) : 0;
   last = now;
-  if (process.env.ALEMON_GUARDED === '1' && process.connected) process.send?.({ type: 'alemon.heartbeat', phase }, () => {});
+  if (process.env.ALEMON_GUARDED === '1' && process.connected) { process.send?.({ type: 'alemon.heartbeat', phase }, () => {}); }
 }
 export function markPhase(value: typeof phase) {
   phase = value;

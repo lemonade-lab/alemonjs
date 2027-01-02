@@ -62,10 +62,11 @@ export const markdownToText = (md: any[]): string => {
           }
 
           return `\n- ${item.value}`;
-        case 'MD.code':
+        case 'MD.code': {
           const lang = item.options?.language || '';
 
           return `\n\`\`\`${lang}\n${item.value}\n\`\`\`\n`;
+        }
         default:
           return String(item.value || '');
       }

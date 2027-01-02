@@ -31,19 +31,19 @@ const pairs = (v: unknown) => Array.isArray(v) && v.every(p => Array.isArray(p) 
 
 export function validCapacity(v: Snapshot) {
   return (
-    v &&
-    (v.verifiedAt === undefined || Number.isFinite(v.verifiedAt)) &&
-    (v.learned === undefined || (Number.isSafeInteger(v.learned?.maxItems) && v.learned.maxItems > 0 && Number.isFinite(v.learned.until))) &&
-    (v.count === undefined || (Number.isSafeInteger(v.count) && v.count >= 0)) &&
-    Array.isArray(v.tickets) &&
-    v.tickets.every(
+    v
+    && (v.verifiedAt === undefined || Number.isFinite(v.verifiedAt))
+    && (v.learned === undefined || (Number.isSafeInteger(v.learned?.maxItems) && v.learned.maxItems > 0 && Number.isFinite(v.learned.until)))
+    && (v.count === undefined || (Number.isSafeInteger(v.count) && v.count >= 0))
+    && Array.isArray(v.tickets)
+    && v.tickets.every(
       t => typeof t?.token === 'string' && Number.isSafeInteger(t.pid) && t.pid > 0 && (t.uncertainUntil === undefined || Number.isFinite(t.uncertainUntil))
-    ) &&
-    (v.cleared === undefined || pairs(v.cleared)) &&
-    (v.known === undefined || (Array.isArray(v.known) && v.known.every(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'string')))) &&
-    (v.missing === undefined || pairs(v.missing)) &&
-    pairs(v.added) &&
-    pairs(v.deleting)
+    )
+    && (v.cleared === undefined || pairs(v.cleared))
+    && (v.known === undefined || (Array.isArray(v.known) && v.known.every(p => Array.isArray(p) && p.length === 2 && p.every(x => typeof x === 'string'))))
+    && (v.missing === undefined || pairs(v.missing))
+    && pairs(v.added)
+    && pairs(v.deleting)
   );
 }
 

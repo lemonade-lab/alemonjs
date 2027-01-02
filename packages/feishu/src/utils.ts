@@ -249,11 +249,11 @@ export function withMedia(actions: Driver['actions'], supported: readonly string
       if (params.fileId && !prepared.includes(type)) {
         throw new Error('Prepared media IDs require the platform native send API');
       }
-      const source =
-        params.fileId ??
-        params.url ??
-        params.file ??
-        (params.filePath ? new URL(`file://${resolve(params.filePath)}`).href : params.data ? `base64://${params.data}` : undefined);
+      const source
+        = params.fileId
+        ?? params.url
+        ?? params.file
+        ?? (params.filePath ? new URL(`file://${resolve(params.filePath)}`).href : params.data ? `base64://${params.data}` : undefined);
 
       if (!source) {
         throw new Error('Missing media source');

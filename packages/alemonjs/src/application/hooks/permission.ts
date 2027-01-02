@@ -9,8 +9,7 @@ import { resolveActionContext, resolveActionTarget } from './action-context';
  */
 export const usePermission = <T extends EventKeys>(event?: Events[T] | ActionContext) => {
   const valueEvent = resolveActionContext(event as ActionContext | undefined);
-  const target = (channelId?: string) =>
-    resolveActionTarget(valueEvent) ?? (channelId ? { scope: 'channel' as const, targetId: channelId, BotId: valueEvent.BotId } : undefined);
+  const target = (channelId?: string) => resolveActionTarget(valueEvent) ?? (channelId ? { scope: 'channel' as const, targetId: channelId, BotId: valueEvent.BotId } : undefined);
 
   /**
    * 获取用户在频道中的权限
@@ -71,21 +70,21 @@ export const usePermission = <T extends EventKeys>(event?: Events[T] | ActionCon
   const getRole = async (params: { roleId: string; channelId?: string }): Promise<Result> => {
     const cid = params.channelId || (valueEvent as any).ChannelId;
 
-    return action('permission.role.get', { event: valueEvent, ChannelId: cid, RoleId: params.roleId, ...(target(cid) && { target: target(cid) }) });
+    return await action('permission.role.get', { event: valueEvent, ChannelId: cid, RoleId: params.roleId, ...(target(cid) && { target: target(cid) }) });
   };
 
   const setRole = async (params: { roleId: string; allow?: string; deny?: string; channelId?: string }): Promise<Result> => {
     const cid = params.channelId || (valueEvent as any).ChannelId;
 
-    return action('permission.role.set', { event: valueEvent, ChannelId: cid, RoleId: params.roleId, ...(target(cid) && { target: target(cid) }), params });
+    return await action('permission.role.set', { event: valueEvent, ChannelId: cid, RoleId: params.roleId, ...(target(cid) && { target: target(cid) }), params });
   };
 
   const action = async (name: string, payload: object): Promise<Result> => {
     const results = await sendAction({ action: name, payload });
 
     return (
-      results.find(item => item.code === ResultCode.Ok) ||
-      createResult(ResultCode.Fail, results[0]?.message || translate('action.failed', { action: name }), null)
+      results.find(item => item.code === ResultCode.Ok)
+      || createResult(ResultCode.Fail, results[0]?.message || translate('action.failed', { action: name }), null)
     );
   };
 

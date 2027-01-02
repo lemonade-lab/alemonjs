@@ -64,7 +64,8 @@ export const useMember = (event?: ActionContext) => {
       const result = results.find(item => item.code === ResultCode.Ok);
 
       if (result) {
-        if (result.data == null) return createResult(ResultCode.Fail, translate('result.failed.to.get.member.list'), { Items: [] });
+        if ((result.data === null || result.data === undefined)) { return createResult(ResultCode.Fail, translate('result.failed.to.get.member.list'), { Items: [] }); }
+
         return createResult(ResultCode.Ok, translate('result.successfully.retrieved.member.list'), result.data);
       }
 
@@ -186,11 +187,14 @@ export const useMember = (event?: ActionContext) => {
   const member = {
     async profile(params: { guildId?: string; userId: string }): Promise<Result<ReturnType<typeof guildMemberProfile> | null>> {
       const guildId = params.guildId ?? valueEvent.GuildId;
-      if (!guildId || !params.userId) return createResult(ResultCode.FailParams, '缺少群或成员 ID', null);
+
+      if (!guildId || !params.userId) { return createResult(ResultCode.FailParams, '缺少群或成员 ID', null); }
       const result = await info({ ...params, guildId });
-      if (result.code !== ResultCode.Ok) return createResult(result.code, result.message, null);
+
+      if (result.code !== ResultCode.Ok) { return createResult(result.code, result.message, null); }
       try {
         const channel = valueEvent.Platform === 'qq-bot' && resolveActionTarget(valueEvent)?.scope === 'channel';
+
         return createResult(ResultCode.Ok, 'member.profile', guildMemberProfile(valueEvent.Platform ?? '', result.data, guildId, params.userId, channel));
       } catch {
         return createResult(ResultCode.Fail, '成员信息不匹配', null);
@@ -198,8 +202,9 @@ export const useMember = (event?: ActionContext) => {
     },
     voiceMute(params: { guildId?: string; userId: string; enable: boolean }) {
       const guildId = params.guildId ?? valueEvent.GuildId;
-      if (!guildId || !params.userId || typeof params.enable !== 'boolean')
-        return Promise.resolve(createResult(ResultCode.FailParams, '无效的语音禁言参数', null));
+
+      if (!guildId || !params.userId || typeof params.enable !== 'boolean') { return Promise.resolve(createResult(ResultCode.FailParams, '无效的语音禁言参数', null)); }
+
       return call('member.voice.mute', { ...params, guildId });
     },
     kickMany: (params: MessagingActionMap['member.kick.batch'][0]) => call('member.kick.batch', params),

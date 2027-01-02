@@ -9,8 +9,7 @@ import { resolveActionContext, resolveActionTarget } from './action-context';
  */
 export const useReaction = <T extends EventKeys>(event?: Events[T] | ActionContext) => {
   const valueEvent = resolveActionContext(event as ActionContext | undefined);
-  const target = (channelId?: string) =>
-    resolveActionTarget(valueEvent) ?? (channelId ? { scope: 'channel' as const, targetId: channelId, BotId: valueEvent.BotId } : undefined);
+  const target = (channelId?: string) => resolveActionTarget(valueEvent) ?? (channelId ? { scope: 'channel' as const, targetId: channelId, BotId: valueEvent.BotId } : undefined);
 
   /**
    * 添加表情回应

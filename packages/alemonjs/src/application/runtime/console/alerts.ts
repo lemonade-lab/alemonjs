@@ -14,12 +14,14 @@ type Event = { time: number; key: string; text: string; result: string };
 const events: Event[] = [];
 const active = new Map<string, number>();
 const offlineSince = new Map<string, number>();
+
 export const alertHistory = () => events;
 export async function notify(rule: Alerts, key: string, text: string, action?: () => Promise<unknown>) {
   const results: string[] = [];
   const event = { time: Date.now(), key, text, result: '处理中' };
+
   events.unshift(event);
-  if (events.length > 100) events.pop();
+  if (events.length > 100) { events.pop(); }
   recordLog('warn', [text], '运行告警');
   if (action) {
     try {
@@ -38,6 +40,7 @@ export async function notify(rule: Alerts, key: string, text: string, action?: (
         redirect: 'error',
         signal: AbortSignal.timeout(5000)
       });
+
       await response.body?.cancel();
       results.push(response.ok ? 'Webhook 已送达' : 'Webhook 拒绝');
     } catch {
@@ -52,6 +55,7 @@ export async function notify(rule: Alerts, key: string, text: string, action?: (
           ? { action: 'message.send.channel', payload: { ChannelId: rule.destination, BotId: rule.bot, params } }
           : { action: 'message.send.user', payload: { UserId: rule.destination, BotId: rule.bot, params } }
       );
+
       results.push(res.some(r => r.code === ResultCode.Ok) ? '机器人已发送' : '机器人发送失败');
     } catch {
       results.push('机器人发送失败');
@@ -75,18 +79,19 @@ export async function monitor(
   const current = new Set<string>();
   const raise = async (key: string, text: string, action?: () => Promise<unknown>) => {
     current.add(key);
-    if (active.has(key) && now - active.get(key) < 300000) return;
+    if (active.has(key) && now - active.get(key) < 300000) { return; }
     active.set(key, now);
     await notify(rule, key, text, action);
   };
-  if (rule.memory && sample.memory >= rule.memory) await raise('memory', '内存占用 ' + Math.round(sample.memory) + ' MiB');
-  if (rule.disk && sample.disk < rule.disk) await raise('disk', '磁盘剩余 ' + Math.floor(sample.disk) + ' MiB');
-  if (rule.backlog && sample.pending >= rule.backlog) await raise('backlog', '发送积压 ' + sample.pending);
-  if (rule.failures && sample.total && (sample.failed * 100) / sample.total >= rule.failures)
-    await raise('failures', '近一分钟发送失败 ' + sample.failed + '/' + sample.total);
+
+  if (rule.memory && sample.memory >= rule.memory) { await raise('memory', '内存占用 ' + Math.round(sample.memory) + ' MiB'); }
+  if (rule.disk && sample.disk < rule.disk) { await raise('disk', '磁盘剩余 ' + Math.floor(sample.disk) + ' MiB'); }
+  if (rule.backlog && sample.pending >= rule.backlog) { await raise('backlog', '发送积压 ' + sample.pending); }
+  if (rule.failures && sample.total && (sample.failed * 100) / sample.total >= rule.failures) { await raise('failures', '近一分钟发送失败 ' + sample.failed + '/' + sample.total); }
   for (const [app, n] of sample.errors) {
     if (rule.errors && n >= rule.errors) {
       const pause = rule.pause && getRuntimeApp(app)?.kind === 'plugin' && getRuntimeApp(app)?.status === 'ready';
+
       await raise(
         'errors/' + app,
         app + ' 连续异常 ' + n + ' 次',
@@ -100,26 +105,30 @@ export async function monitor(
     }
   }
   const observed = new Set(sample.bots.map(bot => bot.key));
-  for (const key of offlineSince.keys()) if (!observed.has(key)) offlineSince.delete(key);
+
+  for (const key of offlineSince.keys()) { if (!observed.has(key)) { offlineSince.delete(key); } }
   for (const bot of sample.bots) {
     if (!rule.offline || !['offline', 'stopped', 'reconnecting', 'disconnected', 'failed'].includes(bot.state)) {
       offlineSince.delete(bot.key);
       continue;
     }
-    if (!offlineSince.has(bot.key)) offlineSince.set(bot.key, now);
-    if (now - offlineSince.get(bot.key) >= rule.offline * 1000)
+    if (!offlineSince.has(bot.key)) { offlineSince.set(bot.key, now); }
+    if (now - offlineSince.get(bot.key) >= rule.offline * 1000) {
       await raise(
         'offline/' + bot.key,
         bot.Platform + ' · ' + bot.BotId + ' 离线',
         rule.reconnect && bot.canReconnect ? () => reconnectAccount(bot.Platform, bot.BotId) : undefined
       );
+    }
   }
-  for (const key of active.keys()) if (!current.has(key)) active.delete(key);
+  for (const key of active.keys()) { if (!current.has(key)) { active.delete(key); } }
 }
 export async function inspectAlerts() {
   const rule = policies().alerts;
-  if (!rule) return;
+
+  if (!rule) { return; }
   const fs = statfsSync(home());
+
   await monitor(rule, {
     memory: process.memoryUsage().rss / 1048576,
     disk: (fs.bavail * fs.bsize) / 1048576,

@@ -34,9 +34,9 @@ export function mediaStorage(announce = false) {
     const { bucket, region = 'auto', accessKeyId, secretAccessKey } = raw;
 
     if (
-      ![bucket, region, accessKeyId, secretAccessKey].every(s => typeof s === 'string' && s.trim()) ||
-      !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(bucket) ||
-      !/^[\w-]+$/.test(region)
+      ![bucket, region, accessKeyId, secretAccessKey].every(s => typeof s === 'string' && s.trim())
+      || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(bucket)
+      || !/^[\w-]+$/.test(region)
     ) {
       throw new Error();
     }
@@ -217,8 +217,7 @@ export function temporaryImages(config: ReturnType<typeof mediaStorage>) {
       return;
     }
     try {
-      const work = () =>
-        admit(async ticket => {
+      const work = () => admit(async ticket => {
           if (cooling()) {
             throw new Error('Temporary storage cooling down');
           }

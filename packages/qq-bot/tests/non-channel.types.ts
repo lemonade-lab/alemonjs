@@ -22,7 +22,7 @@ panel.list({ scope: 'dm' });
 menu.set({ items: [{ type: 'message', name: 'help', send_message: '/help' }] });
 const [members] = useMember(context);
 const listed = await members.list({ pagination: { Cursor: 'next' } });
-listed.data.Items[0].UserId;
+void listed.data.Items[0].UserId;
 await members.kickMany({ userIds: ['u'], blacklist: true });
 // @ts-expect-error array required
 members.kickMany({ userIds: 'u' });
@@ -47,17 +47,17 @@ await messages.send({
 await messages.stream({ target: { scope: 'c2c', targetId: 'u' }, text: 'hello', state: 'complete', index: 0 });
 await useMedia(context)[0].prepare({ type: 'image', name: 'a.png', size: '4', hashes: { md5: 'a', sha1: 'b', headMd5: 'a' } });
 declare const notice: Events['notice.create'];
-if (notice.Notice?.type === 'subscription') notice.Notice.subscriptions[0].subscriptionId;
+if (notice.Notice?.type === 'subscription') void notice.Notice.subscriptions[0].subscriptionId;
 if (notice.Notice?.type === 'join-request')
   await requests.decide({ userId: notice.Notice.request.userId, requestId: notice.Notice.request.id, approve: false });
 declare const interaction: Events['private.interaction.create'];
-interaction.Interaction?.authorization?.scope;
+void interaction.Interaction?.authorization?.scope;
 declare const message: Events['private.message.create'];
-message.MessageContent?.elements?.[0].attachments?.[0].Transcript;
+void message.MessageContent?.elements?.[0].attachments?.[0].Transcript;
 
 await useInteraction({ BotId: 'app' })[0].ack({ InteractionId: 'stored-interaction' });
 const whitelistResult = await requests.policies.updateWhitelist({ id: 'p', operation: 'add', userIds: ['u'] });
-whitelistResult.data.whitelistCount;
+void whitelistResult.data.whitelistCount;
 // @ts-expect-error cannot mix group IDs and group numbers when creating a policy
 requests.policies.create({ guildIds: ['g'], guildNumbers: ['123'] });
 

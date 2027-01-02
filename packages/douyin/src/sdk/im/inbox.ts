@@ -81,8 +81,8 @@ export function actionResponse(decoded: Record<string, unknown>, bodyKey?: strin
   const checkDetail = parseActionCheckMessage(checkMessage);
   const checkCode = checkDetail.code ?? Number(body?.checkCode ?? 0);
   const statusCode = envelopeStatus || checkCode || actionStatus;
-  const statusMsg =
-    [checkDetail.message, checkDetail.parsed ? '' : checkMessage, body?.extraInfo, decoded['errorDesc']].map(value => String(value ?? '')).find(Boolean) ?? '';
+  const statusMsg
+    = [checkDetail.message, checkDetail.parsed ? '' : checkMessage, body?.extraInfo, decoded['errorDesc']].map(value => String(value ?? '')).find(Boolean) ?? '';
 
   return {
     statusCode,
@@ -239,8 +239,8 @@ export async function listCookieThreads(
     } | null;
     const rawMessages = (inbox?.messages ?? []) as Record<string, unknown>[];
     const rawConversations = (inbox?.conversations ?? []) as Record<string, unknown>[];
-    const threads =
-      rawConversations.length > 0
+    const threads
+      = rawConversations.length > 0
         ? rawConversations.map(conversation => mapProtoConversationMeta(conversation, rawMessages, ctx.platformUid))
         : dedupeThreads(rawMessages.map(message => mapProtoConversation(message, ctx.platformUid)));
 

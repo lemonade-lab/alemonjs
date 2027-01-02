@@ -59,7 +59,7 @@ const main = () => {
       return botUsername;
     }
 
-    if (!botUsernamePromise) {
+    if (botUsernamePromise === null) {
       botUsernamePromise = client
         .getMe()
         .then(me => {
@@ -75,7 +75,7 @@ const main = () => {
         });
     }
 
-    return botUsernamePromise;
+    return await botUsernamePromise;
   };
 
   const isAtBot = async (event: any): Promise<boolean> => {
@@ -291,10 +291,11 @@ const main = () => {
   client.on('animation', event => void handleMediaMessage(event));
 
   const emitMember = (name: 'member.add' | 'member.remove', event: any, member: any) => {
-    if (!member?.id || !event.chat?.id) return;
+    if (!member?.id || !event.chat?.id) { return; }
     const UserId = String(member.id);
     const [isMaster, UserKey] = getMaster(UserId);
     const GuildId = String(event.chat.id);
+
     cbp.send(
       FormatEvent.create(name)
         .addPlatform({ Platform: platform, value: event, BotId: botId })
@@ -305,8 +306,9 @@ const main = () => {
         .add({ tag: name === 'member.add' ? 'txt' : 'left_chat_member' }).value
     );
   };
+
   client.on('new_chat_members', event => {
-    for (const member of event.new_chat_members ?? []) emitMember('member.add', event, member);
+    for (const member of event.new_chat_members ?? []) { emitMember('member.add', event, member); }
   });
 
   // 消息编辑
@@ -395,8 +397,9 @@ const main = () => {
 
   const api = {
     use: {
-      send: (event, val: DataEnums[]) =>
-        sendTelegram(client, event?.value?.chat?.id ?? event?.value?.message?.chat?.id, val ?? [], getTGConfig().hideUnsupported),
+      send: (event, val: DataEnums[]) => (
+        sendTelegram(client, event?.value?.chat?.id ?? event?.value?.message?.chat?.id, val ?? [], getTGConfig().hideUnsupported)
+      ),
       mention: () => {
         return new Promise(resolve => {
           resolve([]);
@@ -414,12 +417,13 @@ const main = () => {
 
         consume(res);
       } else if (data.action === 'message.send.channel' || data.action === 'message.send.user' || data.action === 'message.send.target') {
-        const chatId =
-          data.action === 'message.send.target'
+        const chatId
+          = data.action === 'message.send.target'
             ? data.payload.target?.targetId
             : data.action === 'message.send.user'
             ? data.payload.UserId
             : data.payload.ChannelId;
+
         consume(await sendTelegram(client, chatId, data.payload.params?.format ?? [], getTGConfig().hideUnsupported, data.action));
       } else if (data.action === 'mention.get') {
         const res = await api.use.mention();
@@ -429,8 +433,7 @@ const main = () => {
         // ─── me ───
         const res = await client
           .getMe()
-          .then(r =>
-            createResult(ResultCode.Ok, data.action, {
+          .then(r => createResult(ResultCode.Ok, data.action, {
               UserId: String(r?.id),
               UserName: r?.username ?? r?.first_name,
               UserAvatar: '',
@@ -643,8 +646,8 @@ const main = () => {
         // Telegram 通过 setChatPermissions 实现全员禁言
         const chatId = data.payload.GuildId;
         const { enable, duration } = data.payload.params ?? {};
-        if (typeof enable !== 'boolean' && !(enable === undefined && typeof duration === 'number' && Number.isFinite(duration) && duration >= 0))
-          return consume([createResult(ResultCode.FailParams, data.action, null)]);
+
+        if (typeof enable !== 'boolean' && !(enable === undefined && typeof duration === 'number' && Number.isFinite(duration) && duration >= 0)) { return consume([createResult(ResultCode.FailParams, data.action, null)]); }
         const muted = enable ?? duration > 0;
         const res = await client
           .setChatPermissions(chatId, {

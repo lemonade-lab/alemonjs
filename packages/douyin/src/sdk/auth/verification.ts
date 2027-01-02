@@ -609,8 +609,7 @@ function safeJson(value: unknown): string {
 function escapeHtml(value: string): string {
   return value.replace(
     /[&<>"']/g,
-    char =>
-      ({
+    char => ({
         '&': '&amp;',
         '<': '&lt;',
         '>': '&gt;',

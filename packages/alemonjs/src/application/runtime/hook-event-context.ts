@@ -25,17 +25,19 @@ type EventTrace<T extends EventKeys = EventKeys> = {
 
 type EventContext<T extends EventKeys = EventKeys> = {
   event: Events[T];
-  next?: (...args: boolean[]) => void;
+  next?: (...args: boolean[]) => unknown;
   trace?: EventTrace<T>;
   appName?: string;
   phase?: EventErrorPhase;
 };
 
 const eventStore = new ImportContext<EventContext>();
+
 setLogTrace(() => currentTraceId(eventStore.getStore()?.event));
 
-export const borrowImportContext = <R>(run: () => R): R =>
-  runtimeExecution.borrow(() => borrowMediaEvent(() => borrowEventMounts(() => eventStore.borrow(run))));
+export const borrowImportContext = <R>(run: () => R): R => (
+  runtimeExecution.borrow(() => borrowMediaEvent(() => borrowEventMounts(() => eventStore.borrow(run))))
+);
 
 /** Internal background boundary: never carry a message, next callback or event trace. */
 export const withoutEventContext = <R>(runner: () => R): R => withoutMediaEvent(() => withoutEventMounts(() => eventStore.run(undefined, runner)));
@@ -157,7 +159,7 @@ const createEventTrace = <T extends EventKeys>(select: T): EventTrace<T> => {
  */
 export const withEventContext = <T extends EventKeys, R>(
   event: Events[T],
-  next: (...args: boolean[]) => void,
+  next: ((...args: boolean[]) => void) | ((...args: boolean[]) => Promise<void>),
   runner: () => R,
   options?: {
     appName?: string;
@@ -166,8 +168,7 @@ export const withEventContext = <T extends EventKeys, R>(
 ): R => {
   const current = eventStore.getStore();
 
-  return withAppContext(options?.appName ?? current?.appName, () =>
-    eventStore.run(
+  return withAppContext(options?.appName ?? current?.appName, () => eventStore.run(
       {
         event,
         next,

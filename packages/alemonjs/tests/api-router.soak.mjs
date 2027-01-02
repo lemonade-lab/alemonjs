@@ -534,7 +534,7 @@ try {
   log('unloaded', await memory());
   assert.deepEqual(generationStats(), { generations: 0, directories: 0, retired: 0, users: 0 });
 } finally {
-  if (traceImports) delete globalThis[name];
+  if (traceImports) Reflect.deleteProperty(globalThis, name);
   probe?.close();
   observer.disconnect();
   lag.disable();

@@ -46,6 +46,7 @@ export function createDriver(ctx: Context, SDK: any = { Client4, WebSocketClient
       if (kind === 'friends') {
         const page = Number(after || 0);
         const users = await client.getProfiles(page, 100);
+
         return {
           items: users.filter((u: any) => !u.delete_at && !u.is_bot).map((u: any) => ({ id: u.id, name: u.nickname || u.username })),
           next: users.length === 100 ? String(page + 1) : undefined
@@ -53,8 +54,10 @@ export function createDriver(ctx: Context, SDK: any = { Client4, WebSocketClient
       }
       const teams = await client.getMyTeams();
       const i = Number(after || 0);
-      if (!teams.length) return { items: [] };
+
+      if (!teams.length) { return { items: [] }; }
       const channels = await client.getMyChannels(teams[i].id);
+
       return {
         items: channels
           .filter((c: any) => !c.delete_at && ['O', 'P'].includes(c.type))
@@ -86,8 +89,7 @@ export function createDriver(ctx: Context, SDK: any = { Client4, WebSocketClient
     'guild.info': (p: any) => client.getTeam(p.GuildId),
     'channel.info': (p: any) => client.getChannel(p.ChannelId),
     'channel.list': (p: any) => client.getMyChannels(p.GuildId),
-    'channel.create': (p: any) =>
-      client.createChannel({
+    'channel.create': (p: any) => client.createChannel({
         team_id: p.GuildId,
         name: p.params.name,
         display_name: p.params.name,
@@ -105,8 +107,7 @@ export function createDriver(ctx: Context, SDK: any = { Client4, WebSocketClient
     'reaction.add': (p: any) => client.addReaction(bot, p.MessageId, p.EmojiId),
     'reaction.remove': (p: any) => client.removeReaction(bot, p.MessageId, p.EmojiId),
     'reaction.list': (p: any) => client.getReactionsForPost(p.MessageId),
-    'history.list': (p: any) =>
-      p.params?.before ? client.getPostsBefore(p.ChannelId, p.params.before, 0, p.params.limit ?? 20) : client.getPosts(p.ChannelId, 0, p.params?.limit ?? 20)
+    'history.list': (p: any) => p.params?.before ? client.getPostsBefore(p.ChannelId, p.params.before, 0, p.params.limit ?? 20) : client.getPosts(p.ChannelId, 0, p.params?.limit ?? 20)
   };
 
   return {

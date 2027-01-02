@@ -121,14 +121,14 @@ export function decodeWire(data: Uint8Array, depth = 0): WireField[] {
 
     const text = safeText(raw);
     const trimmed = text?.trimStart() ?? '';
-    const knownText =
-      trimmed.startsWith('{') ||
-      trimmed.startsWith('[') ||
-      /^0:\d+:/.test(trimmed) ||
-      /^\d+$/.test(trimmed) ||
-      trimmed.startsWith('MS4') ||
-      /^https?:\/\//.test(trimmed) ||
-      /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(trimmed);
+    const knownText
+      = trimmed.startsWith('{')
+      || trimmed.startsWith('[')
+      || /^0:\d+:/.test(trimmed)
+      || /^\d+$/.test(trimmed)
+      || trimmed.startsWith('MS4')
+      || /^https?:\/\//.test(trimmed)
+      || /^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(trimmed);
 
     if (text !== null && text !== undefined && knownText) {
       fields.push({ field, type: 'string', value: text });

@@ -78,8 +78,8 @@ export function createDriver(ctx: Context, SDK: any = lark) {
     if (!source || !['image', 'audio', 'video', 'file'].includes(params.type)) {
       throw new Error('Feishu upload requires a supported type and media source');
     }
-    const value =
-      params.type === 'image'
+    const value
+      = params.type === 'image'
         ? check(await client.im.image.create({ data: { image_type: 'message', image: await bytes(source) } }))
         : check(
             await client.im.file.create({
@@ -146,9 +146,11 @@ export function createDriver(ctx: Context, SDK: any = lark) {
   const actions = {
     'media.upload': upload,
     'social.directory': async ({ params: { kind, after } }: any) => {
-      if (kind !== 'groups') throw Error('Expected groups');
+      if (kind !== 'groups') { throw Error('Expected groups'); }
       const r = check(await client.im.chat.list({ params: { page_size: 100, page_token: after } }));
-      if (r.has_more && !r.page_token) throw Error('Missing chat cursor');
+
+      if (r.has_more && !r.page_token) { throw Error('Missing chat cursor'); }
+
       return { items: r.items.map((x: any) => ({ id: x.chat_id, name: x.name })), next: r.has_more ? r.page_token : undefined };
     },
     ...sendActions(async (t, f, p) => {
@@ -184,31 +186,26 @@ export function createDriver(ctx: Context, SDK: any = lark) {
     'channel.create': async (p: any) => check(await client.im.chat.create({ data: { name: p.params.name } })),
     'channel.update': async (p: any) => check(await client.im.chat.update({ path: { chat_id: p.ChannelId }, data: p.params })),
     'channel.delete': async (p: any) => check(await client.im.chat.delete({ path: { chat_id: p.ChannelId } })),
-    'member.list': async (p: any) =>
-      check(
+    'member.list': async (p: any) => check(
         await client.im.chatMembers.get({
           path: { chat_id: p.GuildId },
           params: { member_id_type: 'open_id', page_size: p.params?.limit, page_token: p.params?.after }
         })
       ),
-    'member.kick': async (p: any) =>
-      check(
+    'member.kick': async (p: any) => check(
         await client.im.chatMembers.delete({
           path: { chat_id: p.GuildId },
           params: { member_id_type: 'open_id' },
           data: { id_list: [p.UserId] }
         })
       ),
-    'history.list': async (p: any) =>
-      check(
+    'history.list': async (p: any) => check(
         await client.im.message.list({
           params: { container_id_type: 'chat', container_id: p.ChannelId, page_size: p.params?.limit, page_token: p.params?.after }
         })
       ),
-    'reaction.add': async (p: any) =>
-      check(await client.im.messageReaction.create({ path: { message_id: p.MessageId }, data: { reaction_type: { emoji_type: p.EmojiId } } })),
-    'reaction.list': async (p: any) =>
-      check(await client.im.messageReaction.list({ path: { message_id: p.MessageId }, params: { reaction_type: p.EmojiId, page_size: p.params?.limit } })),
+    'reaction.add': async (p: any) => check(await client.im.messageReaction.create({ path: { message_id: p.MessageId }, data: { reaction_type: { emoji_type: p.EmojiId } } })),
+    'reaction.list': async (p: any) => check(await client.im.messageReaction.list({ path: { message_id: p.MessageId }, params: { reaction_type: p.EmojiId, page_size: p.params?.limit } })),
     'reaction.remove': async (p: any) => {
       let page: string | undefined;
       const seen = new Set<string>();

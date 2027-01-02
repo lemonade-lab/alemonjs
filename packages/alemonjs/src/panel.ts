@@ -37,13 +37,16 @@ import { setPolicy } from './application/runtime/console/permission.js';
 // Do not hand out raw file writers. Revalidate at each mutation, including after awaits.
 export function panelWriter(ctx: Parameters<typeof requirePanelSession>[0]) {
   const allow = (action: string) => requirePanelSession(ctx, action);
+
   return {
     upload(data: Buffer) {
       allow('upload');
+
       return upload(data);
     },
     setPolicy(id: string, value: Parameters<typeof setPolicy>[1]) {
       allow('permission');
+
       return setPolicy(id, value);
     }
   };

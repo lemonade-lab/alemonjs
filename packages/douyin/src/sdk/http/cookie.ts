@@ -45,14 +45,14 @@ export class CookieJar {
       const value = part.slice(eq + 1).trim();
 
       if (
-        !name ||
-        name.toLowerCase() === 'path' ||
-        name.toLowerCase() === 'domain' ||
-        name.toLowerCase() === 'expires' ||
-        name.toLowerCase() === 'max-age' ||
-        name.toLowerCase() === 'secure' ||
-        name.toLowerCase() === 'httponly' ||
-        name.toLowerCase() === 'samesite'
+        !name
+        || name.toLowerCase() === 'path'
+        || name.toLowerCase() === 'domain'
+        || name.toLowerCase() === 'expires'
+        || name.toLowerCase() === 'max-age'
+        || name.toLowerCase() === 'secure'
+        || name.toLowerCase() === 'httponly'
+        || name.toLowerCase() === 'samesite'
       ) {
         continue;
       }

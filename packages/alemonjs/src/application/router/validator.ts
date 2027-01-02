@@ -386,8 +386,8 @@ export function validateRouteArgsForCommand(commandPath: string | undefined, raw
     return {
       valid: false,
       error:
-        schema?.messages?.tooFewArgs ??
-        (missingRequiredArg
+        schema?.messages?.tooFewArgs
+        ?? (missingRequiredArg
           ? translate('validation.required', { arg: formatArgReference(missingRequiredArg.arg.name, missingRequiredArg.displayIndex) })
           : translate('validation.tooFew', { count: minArgs })),
       usage

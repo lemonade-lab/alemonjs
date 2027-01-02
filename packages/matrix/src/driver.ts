@@ -52,8 +52,9 @@ export function createDriver(ctx: Context, SDK: any = matrix) {
   });
   const actions = {
     'social.directory': async ({ params: { kind } }: any) => {
-      if (kind !== 'groups') throw Error('Expected groups');
+      if (kind !== 'groups') { throw Error('Expected groups'); }
       const r = await client.getJoinedRooms();
+
       return { items: (Array.isArray(r) ? r : r.joined_rooms).map((id: string) => ({ id, name: id })) };
     },
     ...sendActions(
@@ -68,8 +69,10 @@ export function createDriver(ctx: Context, SDK: any = matrix) {
           body: ['Image', 'ImageURL', 'ImageFile', 'Audio', 'Video', 'Attachment'].includes(n.type) ? undefined : text([n])
         }));
         const prepared = [];
+
         for (const { node: n, body } of parts) {
           let content: any;
+
           if (body === undefined) {
             if (client.isRoomEncrypted(t.id)) {
               throw new Error('Encrypted media requires native SDK encryption and crypto storage');
@@ -115,15 +118,13 @@ export function createDriver(ctx: Context, SDK: any = matrix) {
     'channel.update': (p: any) => client.setRoomName(p.ChannelId, p.params.name),
     'message.get': (p: any) => client.fetchRoomEvent(p.ChannelId ?? p.event?.ChannelId ?? p.target?.targetId, p.MessageId),
     'message.delete': (p: any) => client.redactEvent(p.ChannelId ?? p.event?.ChannelId, p.MessageId),
-    'message.edit': (p: any) =>
-      client.sendMessage(p.ChannelId, {
+    'message.edit': (p: any) => client.sendMessage(p.ChannelId, {
         msgtype: 'm.text',
         body: `* ${text(p.params?.format)}`,
         'm.new_content': { msgtype: 'm.text', body: text(p.params?.format) },
         'm.relates_to': { rel_type: 'm.replace', event_id: p.MessageId }
       }),
-    'reaction.add': (p: any) =>
-      client.sendEvent(p.ChannelId, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: p.MessageId, key: p.EmojiId } }),
+    'reaction.add': (p: any) => client.sendEvent(p.ChannelId, 'm.reaction', { 'm.relates_to': { rel_type: 'm.annotation', event_id: p.MessageId, key: p.EmojiId } }),
     'history.list': (p: any) => client.createMessagesRequest(p.ChannelId, p.params?.before, p.params?.limit ?? 20, 'b')
   };
 

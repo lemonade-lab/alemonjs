@@ -66,7 +66,7 @@ export function normalizeAppsConfig(input: unknown): NormalizedAppEntry[] {
 
       return;
     }
-    if ('command' in item && item.command !== undefined) validateCommandConfig(item.command, name);
+    if ('command' in item && item.command !== undefined) { validateCommandConfig(item.command, name); }
     names.add(name);
     result.push({
       name,
@@ -75,10 +75,10 @@ export function normalizeAppsConfig(input: unknown): NormalizedAppEntry[] {
       ...('access' in item && item.access !== undefined ? { access: item.access as AccessPolicy } : {}),
       ...('command' in item && item.command !== undefined ? { command: item.command as CommandConfig } : {}),
       ...('channelMentionOnly' in item && typeof item.channelMentionOnly === 'boolean' ? { channelMentionOnly: item.channelMentionOnly } : {}),
-      ...('channelMentionOnlyByChannel' in item &&
-      item.channelMentionOnlyByChannel &&
-      typeof item.channelMentionOnlyByChannel === 'object' &&
-      !Array.isArray(item.channelMentionOnlyByChannel)
+      ...('channelMentionOnlyByChannel' in item
+      && item.channelMentionOnlyByChannel
+      && typeof item.channelMentionOnlyByChannel === 'object'
+      && !Array.isArray(item.channelMentionOnlyByChannel)
         ? { channelMentionOnlyByChannel: item.channelMentionOnlyByChannel as Record<string, boolean> }
         : {})
     });

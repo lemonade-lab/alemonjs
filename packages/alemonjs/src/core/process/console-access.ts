@@ -2,7 +2,9 @@ import type { ChildProcess } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 
 let owner: ChildProcess | undefined;
-const pending = new Map<string, (allowed: boolean) => void>();
+
+type AccessCallback = (allowed: boolean) => void;
+const pending = new Map<string, AccessCallback>();
 
 // The CBP listener and the panel run in separate processes. Only the current
 // module child can answer, and only a digest crosses the IPC boundary.

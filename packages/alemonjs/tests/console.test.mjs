@@ -168,7 +168,7 @@ test(
       const old = process.env[k];
       process.env[k] = v;
       t.after(() => {
-        if (old === undefined) delete process.env[k];
+        if (old === undefined) Reflect.deleteProperty(process.env, k);
         else process.env[k] = old;
       });
     }
@@ -425,7 +425,7 @@ test('actual processor dispatch classifies commands without exposing the message
   const name = 'trace-integration';
   const app = new ChildrenApp(name);
   const routes = Router.create({ events: ['message.create'] });
-  const results = ['未匹配', '权限拒绝', '处理异常', '已处理，未发送', '发送失败', '发送成功'];
+
   for (const n of [1, 2, 3, 4, 5]) {
     routes.use('private-probe-' + n, () => event => {
       if (n === 2) throw Error('fixture');

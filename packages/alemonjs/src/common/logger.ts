@@ -35,8 +35,10 @@ const serializeLogArgument = (argument: unknown) => {
 
 const bindLoggerMethod = (level: string, target: log4js.Logger) => {
   const method = target[level].bind(target);
+
   return (...args: any[]) => {
-    if (target.isLevelEnabled(level)) recordLog(level, args);
+    if (target.isLevelEnabled(level)) { recordLog(level, args); }
+
     return method(...args.map(serializeLogArgument));
   };
 };

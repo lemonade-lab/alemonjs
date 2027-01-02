@@ -143,11 +143,14 @@ export function sendActions(send: (target: Destination, format: any[], payload: 
         action,
         (p: any) => {
           const format = messageFormat(p.params);
+
           return send(destination(p, action), portable?.convert(format) ?? format, p);
         }
       ])
   );
-  if (portable) actions['media.resource.capabilities'] = () => portable.capabilities;
+
+  if (portable) { actions['media.resource.capabilities'] = () => portable.capabilities; }
+
   return actions;
 }
 
@@ -203,11 +206,11 @@ export class RestClient {
     const value = response.status === 204 ? {} : await response.json();
 
     if (
-      !response.ok ||
-      value.error ||
-      (value.errcode !== undefined && value.errcode !== 0) ||
-      (value.code !== undefined && typeof value.code === 'number' && value.code !== 0) ||
-      value.result === 'error'
+      !response.ok
+      || value.error
+      || (value.errcode !== undefined && value.errcode !== 0)
+      || (value.code !== undefined && typeof value.code === 'number' && value.code !== 0)
+      || value.result === 'error'
     ) {
       throw new Error(`API ${response.status}: ${value.error?.message ?? value.errmsg ?? value.msg ?? value.message ?? 'request rejected'}`);
     }

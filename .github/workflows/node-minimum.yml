@@ -1,0 +1,38 @@
+name: Minimum Node.js
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  minimum:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NX_DAEMON: 'false'
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version-file: .nvmrc
+          package-manager-cache: false
+      - run: corepack enable
+      - run: yarn install --frozen-lockfile --non-interactive
+      - run: yarn test:node-min
+      - run: yarn lint
+      - name: Check standalone templates
+        run: |
+          for template in alemonjs alemonb; do
+            dir="$RUNNER_TEMP/$template"
+            cp -R "packages-cl/create-alemonjs/template/$template" "$dir"
+            yarn --cwd "$dir" install --frozen-lockfile --non-interactive
+          done
+          yarn --cwd "$RUNNER_TEMP/alemonjs" test
+          yarn --cwd "$RUNNER_TEMP/alemonjs" build

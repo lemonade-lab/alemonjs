@@ -96,3 +96,19 @@ test('服务器和 QQ 频道管理要求可验证的成员与服务器身份', a
     );
   }
 });
+
+test('群目录拒绝空群号和空频道号，保留数值零', async () => {
+  await run(async calls => {
+    const directory = useGuildDirectory({ ...event('discord'), GuildId: '' })[0];
+    assert.equal((await directory.channels()).code, ResultCode.Fail);
+    assert.equal(calls.length, 0);
+  }, { 'channel.list': [] });
+
+  for (const id of ['', ' ', 0]) {
+    await run(async () => {
+      const result = await useGuildDirectory(event('discord'))[0].channels();
+      assert.equal(result.code, id === 0 ? ResultCode.Ok : ResultCode.Fail);
+      if (id === 0) assert.equal(result.data.items[0].id, '0');
+    }, { 'channel.list': [{ id, guild_id: '123' }] });
+  }
+});

@@ -79,10 +79,11 @@ export const start = (options: StartOptions | string = {}) => {
   }
 
   const sandbox = process.env.ALEMON_RUNTIME_KIND === 'sandbox';
+
   if (sandbox) {
     // An imported project entry may call start() again. It must never start
     // another adapter or supervisor inside the test client.
-    if (process.env.__ALEMON_IPC === '1' || sandboxStarted) return;
+    if (process.env.__ALEMON_IPC === '1' || sandboxStarted) { return; }
     sandboxStarted = true;
     options = { ...options, port: 0, serverPort: 0, autoPort: false, platform: '', login: '', url: '' };
   }

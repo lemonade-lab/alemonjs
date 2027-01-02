@@ -93,8 +93,8 @@ const markdownText = (nodes: Payload[]): string => {
       if (
         ['MD.text', 'MD.content', 'MD.title', 'MD.subtitle', 'MD.bold', 'MD.italic', 'MD.italicStar', 'MD.strikethrough', 'MD.blockquote', 'MD.code'].includes(
           node.type
-        ) &&
-        typeof node.value === 'string'
+        )
+        && typeof node.value === 'string'
       ) {
         return node.value;
       }
@@ -120,8 +120,7 @@ export class DouyinAdapter {
 
   getStatus(): ConnectionStatus {
     const bots = [...this.accounts.values()].map(
-      account =>
-        this.states.get(account.platformUid) ?? {
+      account => this.states.get(account.platformUid) ?? {
           BotId: account.platformUid,
           state: account.client.connected ? ('ready' as const) : ('idle' as const),
           transport: 'websocket'
@@ -271,8 +270,8 @@ export class DouyinAdapter {
       (builder as any).addGuild({ GuildId: address.conversationId, SpaceId: address.conversationId }).addChannel({ ChannelId: address.conversationId });
     }
     const parsed = incoming.parsed;
-    const media =
-      parsed.kind === 'image'
+    const media
+      = parsed.kind === 'image'
         ? { Type: 'image', FileId: parsed.image.oid, ...(!parsed.image.skey ? { Url: pickImageUrl(parsed.image) } : {}) }
         : parsed.kind === 'video'
         ? { Type: 'video', FileId: parsed.video.tkey }
@@ -300,8 +299,8 @@ export class DouyinAdapter {
     if ('conversationShortId' in notice) {
       this.remember(bot, { conversationId: id, conversationShortId: notice.conversationShortId, conversationType: 2 });
     }
-    const name =
-      notice.type === 'message.recall'
+    const name
+      = notice.type === 'message.recall'
         ? group
           ? 'message.delete'
           : 'private.message.delete'
@@ -357,8 +356,8 @@ export class DouyinAdapter {
     if (this.stopped) {
       return;
     }
-    const rows =
-      request.type === 'friend.request'
+    const rows
+      = request.type === 'friend.request'
         ? [{ uid: request.applicantUid, flag: request.applicantUid, groupId: '', content: request.content }]
         : (await this.accounts.get(bot).client.getGroupJoinRequests({ conversationShortId: request.conversationShortId }))
             .filter(row => row.status === 1 && (!request.requestId || row.requestId === request.requestId))
@@ -370,6 +369,7 @@ export class DouyinAdapter {
     for (const row of rows) {
       const known = this.addresses.get(bot + ':group:' + row.groupId);
       const groupId = known?.conversationId || row.groupId;
+
       this.emit(
         FormatEvent.create(request.type === 'friend.request' ? 'private.friend.add' : 'private.guild.add')
           .addPlatform({ Platform: platform, BotId: bot, value: { flag: row.flag, groupId: row.groupId }, IsPrivate: true })
@@ -473,8 +473,8 @@ export class DouyinAdapter {
     if (sources.length !== 1) {
       throw new ParamsError('url、data、filePath 必须且只能提供一个');
     }
-    const source =
-      params.url !== undefined
+    const source
+      = params.url !== undefined
         ? required(params.url, 'url')
         : params.filePath !== undefined
         ? pathToFileURL(required(params.filePath, 'filePath')).href
@@ -534,9 +534,9 @@ export class DouyinAdapter {
         }
         const nodes = params.map(node => {
           if (
-            !Array.isArray(node.content) ||
-            !node.content.length ||
-            node.content.some((item: Payload) => item.type !== 'Text' || typeof item.value !== 'string')
+            !Array.isArray(node.content)
+            || !node.content.length
+            || node.content.some((item: Payload) => item.type !== 'Text' || typeof item.value !== 'string')
           ) {
             throw new ParamsError('框架合并转发目前仅支持文本节点');
           }
@@ -628,8 +628,8 @@ export class DouyinAdapter {
               break;
             }
             try {
-              const sent =
-                'format' in item
+              const sent
+                = 'format' in item
                   ? await this.handle(action, { ...payload, params: { format: item.format } })
                   : [this.response(await client.sendMedia({ ...address, [item.type]: item.asset }), true)];
 

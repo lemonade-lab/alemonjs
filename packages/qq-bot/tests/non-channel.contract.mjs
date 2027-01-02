@@ -88,7 +88,7 @@ const expected = new Map(reference.api.map(item => [item.endpoint.replace(/\{[^}
 const handlers = new Map();
 const emitted = [];
 sdk.on = (name, fn) => handlers.set(name, fn);
-const adapter = register(sdk, { botId: 'test', cbp: { send: event => emitted.push(event), onactions() {}, onapis() {} } });
+register(sdk, { botId: 'test', cbp: { send: event => emitted.push(event), onactions() {}, onapis() {} } });
 for (const [method, args] of Object.entries(cases)) {
   await sdk[method](...args);
   const request = calls.at(-1);

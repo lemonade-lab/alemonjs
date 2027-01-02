@@ -39,15 +39,15 @@ export function publicValue(value: any, seen = new WeakSet<object>()): any {
 /** Native SDK responses stay available in value; framework hooks receive standard IDs. */
 export function standardResult(action: string, result: any, payload: any = {}) {
   if (
-    result === null ||
-    result === undefined ||
-    !/^(me\.(info|friends|guilds|threads)|user\.info|member\.(info|list)|channel\.(info|list)|guild\.(info|list)|role\.list)$/.test(action)
+    result === null
+    || result === undefined
+    || !/^(me\.(info|friends|guilds|threads)|user\.info|member\.(info|list)|channel\.(info|list)|guild\.(info|list)|role\.list)$/.test(action)
   ) {
     return result;
   }
   const value = result.data ?? result;
-  const kind =
-    action.startsWith('guild.') || action === 'me.guilds'
+  const kind
+    = action.startsWith('guild.') || action === 'me.guilds'
       ? 'guild'
       : action.startsWith('channel.') || action === 'me.threads'
       ? 'channel'
@@ -57,20 +57,20 @@ export function standardResult(action: string, result: any, payload: any = {}) {
   const item = (native: any) => {
     if (kind === 'user') {
       const n = native.user ?? native.member ?? native;
-      const id =
-        typeof n === 'string'
+      const id
+        = typeof n === 'string'
           ? n
-          : n.UserId ??
-            n.user_id ??
-            n.userId ??
-            n.open_id ??
-            n.openid ??
-            n.external_userid ??
-            n.sender_id ??
-            n.member_id ??
-            n.id ??
-            n.uin ??
-            (n.name?.startsWith('users/') ? n.name : undefined);
+          : n.UserId
+            ?? n.user_id
+            ?? n.userId
+            ?? n.open_id
+            ?? n.openid
+            ?? n.external_userid
+            ?? n.sender_id
+            ?? n.member_id
+            ?? n.id
+            ?? n.uin
+            ?? (n.name?.startsWith('users/') ? n.name : undefined);
 
       if (id === null || id === undefined) {
         return native;
@@ -88,18 +88,18 @@ export function standardResult(action: string, result: any, payload: any = {}) {
         value: native
       };
     }
-    const id =
-      typeof native === 'string'
+    const id
+      = typeof native === 'string'
         ? native
-        : native[`${kind[0].toUpperCase()}${kind.slice(1)}Id`] ??
-          native.id ??
-          native.chat_id ??
-          native.room_id ??
-          native.groupId ??
-          native.group_id ??
-          native.guild_id ??
-          native.team_id ??
-          native.name;
+        : native[`${kind[0].toUpperCase()}${kind.slice(1)}Id`]
+          ?? native.id
+          ?? native.chat_id
+          ?? native.room_id
+          ?? native.groupId
+          ?? native.group_id
+          ?? native.guild_id
+          ?? native.team_id
+          ?? native.name;
 
     if (id === null || id === undefined) {
       return native;
@@ -125,18 +125,18 @@ export function standardResult(action: string, result: any, payload: any = {}) {
   }
   let list = Array.isArray(value)
     ? value
-    : value.Items ??
-      value.items ??
-      value.users ??
-      value.members ??
-      value.memberIds ??
-      value.channels ??
-      value.spaces ??
-      value.teams ??
-      value.subscriptions ??
-      value.streams ??
-      value.joined_rooms ??
-      value.rooms;
+    : value.Items
+      ?? value.items
+      ?? value.users
+      ?? value.members
+      ?? value.memberIds
+      ?? value.channels
+      ?? value.spaces
+      ?? value.teams
+      ?? value.subscriptions
+      ?? value.streams
+      ?? value.joined_rooms
+      ?? value.rooms;
 
   if (!list && value.joined) {
     list = Object.entries(value.joined).map(([id, n]: [string, any]) => ({ user_id: id, ...n }));

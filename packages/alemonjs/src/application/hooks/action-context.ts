@@ -43,11 +43,11 @@ export const createActionCaller = (context?: ActionContext, sendScope?: MediaEve
       const explicit = 'target' in params ? params.target : undefined;
       const target = explicit ? { ...explicit, BotId: explicit.BotId ?? event.BotId } : resolveActionTarget(event);
       const BotId = target?.BotId ?? event.BotId;
-      const scopeId =
-        (action === 'media.resource.upload' || action === 'media.resource.resolve') &&
-        'usage' in params &&
-        params.usage === 'markdown' &&
-        event.Platform === 'qq-bot'
+      const scopeId
+        = (action === 'media.resource.upload' || action === 'media.resource.resolve')
+        && 'usage' in params
+        && params.usage === 'markdown'
+        && event.Platform === 'qq-bot'
           ? mediaEventId(currentAppContext()?.name, sendScope)
           : undefined;
       const results = await sendAction({
@@ -59,6 +59,7 @@ export const createActionCaller = (context?: ActionContext, sendScope?: MediaEve
           BotId
         }
       });
+
       if (scopeId && results.some(r => r.code === ResultCode.Ok && (r as { mediaScope?: string }).mediaScope === scopeId)) {
         acknowledgeMediaScope(
           scopeId,
@@ -75,5 +76,6 @@ export const createActionCaller = (context?: ActionContext, sendScope?: MediaEve
       return createResult(ResultCode.Fail, action, error) as Result<MessagingActionMap[K][1]>;
     }
   };
+
   return <K extends keyof MessagingActionMap>(action: K, params: MessagingActionMap[K][0]) => trackMediaTask(call(action, params));
 };

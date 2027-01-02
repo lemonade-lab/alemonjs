@@ -4,6 +4,7 @@ import { getQQBotConfig } from './config';
 
 export const start = () => {
   const config = getQQBotConfig();
+
   if (config.bots && Object.keys(config.bots).length > 1) {
     throw new Error('qq-bot.bots is only supported by WebSocket mode; remove route/port/ws to use the QQ WebSocket gateway');
   }

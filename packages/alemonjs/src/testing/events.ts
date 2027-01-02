@@ -14,8 +14,7 @@ export type TestEventOptions = {
 /** Framework fields are defaults; overrides allow adapter-specific payloads. */
 export function createTestEvents(now: () => number = Date.now) {
   let sequence = 0;
-  const event = <T extends EventKeys>(name: T, overrides: Partial<Events[T]> = {}): Events[T] =>
-    ({
+  const event = <T extends EventKeys>(name: T, overrides: Partial<Events[T]> = {}): Events[T] => ({
       ...FormatEvent.create(name).value,
       Platform: 'test',
       BotId: 'test-bot',
@@ -45,11 +44,8 @@ export function createTestEvents(now: () => number = Date.now) {
   return {
     event,
     groupMessage: (options: TestEventOptions = {}, overrides: Partial<Events['message.create']> = {}) => message('message.create', 'group', options, overrides),
-    channelMessage: (options: TestEventOptions = {}, overrides: Partial<Events['message.create']> = {}) =>
-      message('message.create', 'channel', options, overrides),
-    privateMessage: (options: TestEventOptions = {}, overrides: Partial<Events['private.message.create']> = {}) =>
-      message('private.message.create', 'c2c', options, overrides),
-    interaction: (options: TestEventOptions & { private?: boolean } = {}, overrides: Partial<Events['interaction.create']> = {}) =>
-      message(options.private ? 'private.interaction.create' : 'interaction.create', options.private ? 'c2c' : 'group', options, overrides)
+    channelMessage: (options: TestEventOptions = {}, overrides: Partial<Events['message.create']> = {}) => message('message.create', 'channel', options, overrides),
+    privateMessage: (options: TestEventOptions = {}, overrides: Partial<Events['private.message.create']> = {}) => message('private.message.create', 'c2c', options, overrides),
+    interaction: (options: TestEventOptions & { private?: boolean } = {}, overrides: Partial<Events['interaction.create']> = {}) => message(options.private ? 'private.interaction.create' : 'interaction.create', options.private ? 'c2c' : 'group', options, overrides)
   };
 }

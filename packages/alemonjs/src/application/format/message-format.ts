@@ -539,11 +539,11 @@ export class Format {
     }
     this.#data.push({
       type: 'Image',
-      ...(size &&
-        Number.isSafeInteger(size.width) &&
-        Number.isSafeInteger(size.height) &&
-        size.width > 0 &&
-        size.height > 0 && {
+      ...(size
+        && Number.isSafeInteger(size.width)
+        && Number.isSafeInteger(size.height)
+        && size.width > 0
+        && size.height > 0 && {
           options: { width: size.width, height: size.height }
         }),
       value: typeof val === 'string' ? val : Buffer.isBuffer(val) ? `base64://${val.toString('base64')}` : '',
@@ -655,8 +655,10 @@ export class Format {
   addLink(val: DataLink['value'], options?: DataText['options'] | DataLink['options']): this {
     if (options && 'link' in options) {
       this.#data.push({ type: 'Link', value: val, options });
+
       return this;
     }
+
     return this.addText(val, options as DataText['options']);
   }
 

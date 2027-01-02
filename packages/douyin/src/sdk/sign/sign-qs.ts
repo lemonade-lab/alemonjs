@@ -196,8 +196,8 @@ export function signPassportQuery(baseQuery: Record<string, string>, body: Recor
     if (extras?.bdmsPreset) {
       abOpts.bdmsPreset = extras.bdmsPreset;
     }
-    query.a_bogus =
-      extras?.aBogusVariant === 'jumpbyte-desktop'
+    query.a_bogus
+      = extras?.aBogusVariant === 'jumpbyte-desktop'
         ? generateJumpbyteABogus({
             userAgent: abOpts.userAgent,
             query: abOpts.query,

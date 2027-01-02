@@ -124,7 +124,7 @@ const encryptSecret = (plain, keyBase64) => {
 // 4. 过期刷新：第一个二维码过期后第二个任务完成
 {
   let taskIndex = 0;
-  let pollCount = 0;
+
   const keys = [];
 
   const request = async (path, body) => {
@@ -133,7 +133,6 @@ const encryptSecret = (plain, keyBase64) => {
       taskIndex++;
       return { retcode: 0, data: { task_id: `TASK_${taskIndex}` } };
     }
-    pollCount++;
     if (taskIndex === 1) {
       return { retcode: 0, data: { status: 3 } };
     }
